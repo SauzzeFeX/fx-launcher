@@ -2,6 +2,14 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## C4 Motion (2026-11-30)
+- **Calm mode** (`src/lib/calm.ts`): looping CSS animations (spinners, pulses, shimmer) pause while FX is hidden, or while a game it launched runs and FX's window isn't focused (window focus from Tauri, page focus as a fallback). One CSS rule on `[data-calm]`. Motion's JS loops aren't covered; the only one is a card's launch pulse, which runs while a game starts.
+- **Collapsibles:** what a Disclosure opens now slides open and shut (`Collapse` in `ui.tsx`); spacing moved inside it so nothing jumps. Instant with Performance Mode or Windows reduce-motion.
+- **"Did it help?" rail:** Applied/Noticed → Measured n of 2 sessions → Verdict → Undone. When enough sessions exist but there's no verdict yet, it points to the line below (needs sessions from before, or FX is still learning the game).
+- **Charts** draw their lines in from the left when shown, except with reduced motion (`useMotionOn` in `src/lib/motionOn.ts`: Performance Mode or Windows; motion's own setting only skips transforms).
+- Sonnet review: fixed a conditional hook (crash if Performance Mode changed with a chart open), Collapse ignoring reduced motion, calm mode relying on page focus, the rail suggesting a verdict was due when a baseline was missing, rail keys/redraws, and the motion constants module pulling in the store.
+- Not checked by eye in the running app.
+
 ## C3 Accessibility and states (2026-11-30)
 - **Focus:** dialogs, the command palette, the card menu and the version menu take focus when they open, keep Tab inside, and hand focus back on close (`src/lib/focus.ts`: `useFocusReturn`, `trapTab`). Dialogs are labelled by their title; the palette is now a labelled dialog and its Esc no longer also closes a dialog behind it. If focus falls out (a focused button got disabled), Tab brings it back.
 - **Keyboard:** Enter or Space on a focused card plays it (not when held or with a modifier; the star and Play keep their own keys). Play and the cover gradient show on keyboard focus. The menu key opens the card menu at the card.

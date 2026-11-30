@@ -206,6 +206,14 @@ textarea {
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
+/* Calm mode (src/lib/calm.ts): loops pause while FX is hidden, or while a
+   game it launched runs and FX isn't focused. */
+[data-calm] *,
+[data-calm] *::before,
+[data-calm] *::after {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shimmer::after {
     animation: none;

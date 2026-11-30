@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { Chip, LoadError, Section } from "../../components/ui";
 import { api, errorText, type Intervention, type ProofResult } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
+import { glide } from "../../lib/motion";
 
 /**
  * The Changes tab: whether each change helped (proof.rs), and the log of
@@ -65,6 +67,7 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
             <Chip tone={p.verdict === "worse" ? "warn" : undefined}>{PROOF_LABEL[p.verdict]}</Chip>
             <span className="text-small text-zinc-500">{formatRelative(p.experiment.appliedAt)}</span>
           </div>
+          <ProofRail p={p} />
           {p.games.length === 0 ? (
             <p className="text-body text-zinc-400">Play a game with a bottleneck check (3 minutes or more) to see whether this made a difference.</p>
           ) : (
@@ -90,6 +93,49 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
         </div>
       ))}
     </Section>
+  );
+}
+
+/** Sessions after a change before it's judged (proof::MIN_AFTER). */
+const MIN_AFTER = 2;
+
+/** Where a change is: made, measured, judged, and undone if it was. */
+function ProofRail({ p }: { p: ProofResult }) {
+  const judged = p.verdict !== "not_enough";
+  const measured = Math.min(MIN_AFTER, Math.max(0, ...p.games.map((g) => g.afterN)));
+  const enough = judged || measured >= MIN_AFTER;
+  // Per game when there's one; with several, each game's line below says where it is.
+  const counting = p.games.length <= 1 ? `Measured ${measured} of ${MIN_AFTER} sessions` : "Measuring";
+  const steps = [
+    { id: "made", label: p.experiment.fix.startsWith("noticed_") ? "Noticed" : "Applied", done: true },
+    { id: "measured", label: enough ? "Measured" : counting, done: enough },
+    // Enough sessions but no verdict: it needs sessions from before, or FX is still learning the game.
+    { id: "verdict", label: judged || !enough ? "Verdict" : "Verdict: see below", done: judged },
+  ];
+  if (p.experiment.undoneAt != null) steps.push({ id: "undone", label: "Undone", done: true });
+  const at = steps.findIndex((s) => !s.done);
+  return (
+    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-cap" aria-label="Progress of this change">
+      {steps.map((s, i) => (
+        <li key={s.id} className="flex items-center gap-2" aria-current={i === at ? "step" : undefined}>
+          {i > 0 && (
+            <span className="relative h-px w-5 overflow-hidden bg-white/10" aria-hidden>
+              <motion.span
+                className="absolute inset-0 origin-left bg-accent-300/70"
+                initial={false}
+                animate={{ scaleX: s.done || i === at ? 1 : 0 }}
+                transition={glide}
+              />
+            </span>
+          )}
+          <span className={`size-2 rounded-full ${s.done ? "bg-accent-300" : i === at ? "ring-1 ring-accent-300" : "bg-white/15"}`} aria-hidden />
+          <span className={s.done ? "text-zinc-300" : i === at ? "text-zinc-200" : "text-zinc-500"}>
+            <span className="sr-only">{s.done ? "Done: " : i === at ? "Now: " : "Next: "}</span>
+            {s.label}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

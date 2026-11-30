@@ -24,11 +24,13 @@ import { applyTheme } from "./lib/theme";
 import { checkAppUpdate } from "./lib/appUpdate";
 import { moduleForRoute } from "./modules";
 import { base } from "./lib/motion";
+import { useCalmMode } from "./lib/calm";
 
 export default function App() {
   const view = useStore((s) => s.view);
   const perf = useStore((s) => s.settings.reducedMotion);
   const windowEffect = useStore((s) => s.windowEffect);
+  useCalmMode();
   const [dragging, setDragging] = useState(false);
   const started = useRef(false);
 

@@ -1,8 +1,9 @@
 /** Shared building blocks, so every screen's switches, headings and menus look and behave the same. */
 import { useRef } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown } from "lucide-react";
-import { snap } from "../lib/motion";
+import { base, snap } from "../lib/motion";
+import { useMotionOn } from "../lib/motionOn";
 
 /** The on/off pill on its own: for rows that already show their own label. */
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -75,6 +76,30 @@ export function Disclosure({ open, onToggle, title, count }: { open: boolean; on
       {title}
       {count != null && <span className="font-normal text-zinc-500">({count})</span>}
     </button>
+  );
+}
+
+/**
+ * The part a Disclosure opens: slides open and shut instead of jumping.
+ * Put spacing in `className` (e.g. "grid gap-2 pt-2"), not on the parent,
+ * so the gap moves with it.
+ */
+export function Collapse({ open, className, children }: { open: boolean; className?: string; children: React.ReactNode }) {
+  // Height isn't a transform, so reduced motion has to be checked here.
+  const on = useMotionOn();
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          initial={{ height: 0, opacity: 0, overflow: "hidden" }}
+          animate={{ height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } }}
+          exit={{ height: 0, opacity: 0, overflow: "hidden" }}
+          transition={on ? { duration: base, ease: [0.2, 0, 0, 1] } : { duration: 0 }}
+        >
+          <div className={className}>{children}</div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

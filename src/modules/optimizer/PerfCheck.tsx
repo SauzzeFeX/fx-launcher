@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
-import { Chip, Disclosure, Section, Select, Toggle } from "../../components/ui";
+import { Chip, Collapse, Disclosure, Section, Select, Toggle } from "../../components/ui";
 import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
+import { useMotionOn } from "../../lib/motionOn";
 
 /**
  * Bottleneck check: measures CPU vs graphics card load while a game runs.
@@ -414,10 +415,9 @@ function ReportView({
         </p>
       ) : null}
 
-      <section className="grid gap-3">
+      <section>
         <Disclosure open={details} onToggle={() => setDetails((d) => !d)} title="Details" />
-        {details && (
-          <>
+        <Collapse open={details} className="grid gap-3 pt-3">
             {r.verdict !== "too_short" && shareRows.length > 0 && (
               <div className="grid gap-1.5">
                 <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Share of your gameplay</div>
@@ -496,8 +496,7 @@ function ReportView({
             </div>
 
             {r.addons && <AddonTimes a={r.addons} />}
-          </>
-        )}
+          </Collapse>
       </section>
 
       {r.notes.length > 0 && (
@@ -537,10 +536,9 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
   const rows = READING_ROWS.filter(([k]) => bb.usual[k] != null || bb.moments.some((m) => m.at[k] != null));
   const cell = (v: number | null | undefined, f: (v: number) => string) => (v == null ? "–" : f(v));
   return (
-    <div className="grid gap-1.5">
+    <div>
       <Disclosure open={open} onToggle={() => setOpen((o) => !o)} title="Around the worst stutters" />
-      {open && (
-        <div className="grid gap-1.5">
+      <Collapse open={open} className="grid gap-1.5 pt-1.5">
           <p className="text-small text-zinc-500">
             What the PC was doing in those seconds, next to what was usual this session. Something that stands out may
             be related, or may be a coincidence.
@@ -609,8 +607,7 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        </Collapse>
     </div>
   );
 }
@@ -754,8 +751,8 @@ function Timeline({ points }: { points: PerfPoint[] }) {
               {tMax < 180 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}` : `${Math.round(t / 60)} min`}
             </text>
           ))}
-          {hasGpu && <path d={path("gpu")} fill="none" stroke={GPU_COLOR} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />}
-          {hasThread && <path d={path("thread")} fill="none" stroke={CPU_COLOR} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />}
+          {hasGpu && <DrawnPath d={path("gpu")} stroke={GPU_COLOR} />}
+          {hasThread && <DrawnPath d={path("thread")} stroke={CPU_COLOR} />}
           {hp && (
             <g>
               <line x1={x(hp.t)} x2={x(hp.t)} y1={pad.t} y2={H - pad.b} stroke="rgba(255,255,255,0.35)" strokeWidth={1} />
@@ -902,7 +899,7 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
               {tMax < 180 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}` : `${Math.round(t / 60)} min`}
             </text>
           ))}
-          <path d={d} fill="none" stroke={FRAME_COLOR} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          <DrawnPath d={d} stroke={FRAME_COLOR} />
           {scans.map((p) => (
             <line key={`s${p.t}`} x1={x(p.t)} x2={x(p.t)} y1={H - pad.b - 8} y2={H - pad.b} stroke={SCAN_COLOR} strokeWidth={2} strokeLinecap="round" />
           ))}
@@ -1146,5 +1143,23 @@ function AddonTimes({ a }: { a: AddonStats }) {
         Measurements only: an addon that takes time isn't necessarily what caused a stutter.
       </p>
     </div>
+  );
+}
+
+/** A chart line that draws itself in from the left when shown (not with reduced motion). */
+function DrawnPath({ d, stroke }: { d: string; stroke: string }) {
+  const motionOn = useMotionOn();
+  return (
+    <motion.path
+      d={d}
+      fill="none"
+      stroke={stroke}
+      strokeWidth={2}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      initial={motionOn ? { pathLength: 0 } : false}
+      animate={{ pathLength: 1 }}
+      transition={{ duration: 0.6, ease: "easeOut" }}
+    />
   );
 }

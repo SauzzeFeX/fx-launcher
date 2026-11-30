@@ -15,7 +15,7 @@ import {
   Wand2,
   Zap,
 } from "lucide-react";
-import { Disclosure, LoadError, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
+import { Collapse, Disclosure, LoadError, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
 import { api, errorText, type Compat, type CommandOutput, type HealthCheck, type HealthReport, type OptimizerConfig, type PerfReport } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
@@ -381,9 +381,13 @@ type CardHandlers = {
 function CheckGroup({ title, checks, collapsed, ...h }: { title: string; checks: HealthCheck[]; collapsed?: boolean } & CardHandlers) {
   const [open, setOpen] = useState(!collapsed);
   return (
-    <section className="grid gap-2">
+    <section>
       <Disclosure open={open} onToggle={() => setOpen(!open)} title={title} count={checks.length} />
-      {open && checks.map((c, i) => <CheckCard key={c.id} c={c} index={i} {...h} />)}
+      <Collapse open={open} className="grid gap-2 pt-2">
+        {checks.map((c, i) => (
+          <CheckCard key={c.id} c={c} index={i} {...h} />
+        ))}
+      </Collapse>
     </section>
   );
 }
@@ -477,10 +481,9 @@ function AdvancedTools({
   };
 
   return (
-    <section className="grid gap-3">
+    <section>
       <Disclosure open={open} onToggle={() => setOpen(!open)} title="Advanced: connect your own tools" />
-      {open && (
-        <>
+      <Collapse open={open} className="grid gap-3 pt-3">
           <p className="px-1 text-body text-zinc-400">
             Only for people who already use their own tweak or benchmark scripts. FX Launcher can run them for you before a boosted game starts,
             after it closes, or on demand. Leave these empty if you're not sure: nothing here is needed for the health check.
@@ -538,8 +541,7 @@ function AdvancedTools({
               </pre>
             </div>
           )}
-        </>
-      )}
+        </Collapse>
     </section>
   );
 }

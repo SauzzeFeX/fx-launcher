@@ -94,8 +94,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | done | See PAST.md |
 | A7 | Overlay and interferer inventory per session (process list, overlay settings) | done | See PAST.md. Overlay settings not read (needs the user's OK). Swap-chain heuristic only after a real capture shows it works |
 | C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | done | See PAST.md. Not checked by eye in the running app |
-| C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | active | |
-| A4 | Stutter labels in the black box | pending | Display only, synthetic tests; no kernel trace until real sessions exist |
+| C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | done | See PAST.md. Not checked by eye; calm mode's focus signal untested in the real window |
+| A4 | Stutter labels in the black box | active | Display only, synthetic tests; no kernel trace until real sessions exist |
 | A5 | Workload regimes | pending | Shadow only; doesn't replace the `proof.rs` floor |
 | A6 | Smoothness budget | pending | Display only |
 | W0 | Wi-Fi self-test: non-admin scan hold set/readback, revert on handle close, scans stop | blocked | The user turns the radio on. Run from medium integrity. If handle-close revert fails, Wi-Fi ships advise-only |
