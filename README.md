@@ -73,6 +73,7 @@ You need **Node 22+** and **Rust (stable)**.
 
 ```sh
 npm install
+node scripts/fetch-presentmon.mjs   # once: downloads the bundled PresentMon (frame timing)
 npm run tauri dev      # run the app with hot reload
 npm run build          # type-check and build the UI
 cd src-tauri && cargo test

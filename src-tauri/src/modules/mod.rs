@@ -6,6 +6,7 @@
 pub mod health;
 pub mod optimizer;
 pub mod perfcheck;
+pub mod proof;
 
 use std::collections::HashMap;
 use std::sync::Arc;

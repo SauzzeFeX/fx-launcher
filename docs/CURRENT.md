@@ -20,10 +20,10 @@ Approved by the user. Resume from the first unchecked item. Commit after each st
 - [x] 3. Stats: avg FPS, 1%/0.1% lows, stutter count (frame > 2.5× rolling median), skipping paused gaps. Unit tests.
 - [x] 4. Feed into the verdict and report; permission check plus the "Enable frame timing" fix in health (undoable).
 - [x] 5. UI: live FPS line, report frame-time chart with stutter markers, lows in the stats row, fallback label.
-- [ ] 6. Review, fixes, build and tests green, commit.
+- [x] 6. Review, fixes, build and tests green, commit.
 
 ## Part 2: proof-of-fix
-- [ ] 7. Store frame stats and a fingerprint (driver, resolution, power plan) with each report.
+- [x] 7. Store frame stats and a fingerprint (driver, resolution, power plan) with each report.
 - [ ] 8. `modules/proof.rs` and an `experiments` table: record a fix with its before session; the next qualifying session becomes after.
 - [ ] 9. Comparison: medians, a noise band from past sessions, verdicts helped / no clear change / worse / not enough data. Unit tests.
 - [ ] 10. Undo from a "worse" result through the existing health undo or an optimizer toggle; never automatic.
@@ -32,3 +32,4 @@ Approved by the user. Resume from the first unchecked item. Commit after each st
 
 ## Progress log
 - 2026-11-29: Part 1 items 1-5 built (commits 99e1b6b + UI). The live capture can't be tested here: the user isn't in Performance Log Users and games must not be launched. Parsing is tested on real PresentMon output. Next: Sonnet review (item 6).
+- Part 1 reviewed (Sonnet); fixed: swap-chain re-pick, System32 via API, u16 clamp, denied match. Part 2: proof.rs comparison + fingerprint done; next commands/hooks/UI (8, 10, 11).

@@ -22,7 +22,8 @@ const PRESENTMON_SHA256: &str = "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993
 const PERF_LOG_USERS: &str = "S-1-5-32-559";
 const HIGH_INTEGRITY: &str = "S-1-16-12288";
 /// Frames longer than this are pauses (alt-tab, loading), not stutters.
-const MAX_FRAME_MS: f32 = 1000.0;
+/// Also keeps values inside the u16 storage (max 655 ms).
+const MAX_FRAME_MS: f32 = 650.0;
 /// Frame times are stored in hundredths of a millisecond.
 pub const UNIT: f32 = 100.0;
 
@@ -152,7 +153,7 @@ pub struct FrameTap {
     exe: PathBuf,
     state: TapState,
     /// Frames seen per (pid, swap chain), to pick the game's main window.
-    chains: HashMap<(u32, String), u64>,
+    chains: HashMap<(u32, String), f32>,
     pub got_frames: bool,
 }
 
@@ -161,6 +162,8 @@ pub fn presentmon_path() -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
+/// Guards against a damaged or swapped file. Not a strong boundary: the
+/// per-user install folder is writable by the same user as the app itself.
 fn sha256_ok(p: &std::path::Path) -> bool {
     use sha2::{Digest, Sha256};
     let Ok(bytes) = std::fs::read(p) else { return false };
@@ -250,7 +253,7 @@ impl FrameTap {
     pub fn state(&mut self) -> TapState {
         if self.state == TapState::Running {
             if let Some(Ok(Some(code))) = self.child.as_mut().map(|c| c.try_wait()) {
-                let denied = self.shared.lock().unwrap_or_else(|e| e.into_inner()).stderr.contains("access denied");
+                let denied = self.shared.lock().unwrap_or_else(|e| e.into_inner()).stderr.to_ascii_lowercase().contains("access denied");
                 self.state = if code.code() == Some(6) || denied { TapState::NotEnabled } else { TapState::Failed };
             }
         }
@@ -262,10 +265,16 @@ impl FrameTap {
     pub fn drain(&mut self, pids: &HashSet<u32>) -> Vec<u16> {
         let frames = std::mem::take(&mut self.shared.lock().unwrap_or_else(|e| e.into_inner()).frames);
         let mine: Vec<Frame> = frames.into_iter().filter(|f| pids.contains(&f.pid)).collect();
-        for f in &mine {
-            *self.chains.entry((f.pid, f.swap.clone())).or_default() += 1;
+        // Recent counts only (they fade each second), so a swap chain the
+        // game recreates (resolution change, fullscreen toggle) takes over fast.
+        for n in self.chains.values_mut() {
+            *n *= 0.5;
         }
-        let Some(main) = self.chains.iter().max_by_key(|(_, n)| **n).map(|(k, _)| k.clone()) else { return Vec::new() };
+        self.chains.retain(|_, n| *n >= 0.5);
+        for f in &mine {
+            *self.chains.entry((f.pid, f.swap.clone())).or_default() += 1.0;
+        }
+        let Some(main) = self.chains.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(k, _)| k.clone()) else { return Vec::new() };
         let out: Vec<u16> = mine
             .iter()
             .filter(|f| f.pid == main.0 && f.swap == main.1 && f.ms <= MAX_FRAME_MS)
@@ -303,9 +312,13 @@ pub struct Permission {
 
 /// A Windows tool by full path, so a same-named program on PATH (Git's
 /// whoami, for one) is never picked up instead.
+/// Uses GetSystemDirectoryW, not the SystemRoot variable, which a process
+/// environment could point elsewhere (this path is also run elevated).
 pub fn system32(exe: &str) -> PathBuf {
-    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    root.join("System32").join(exe)
+    let mut buf = [0u16; 260];
+    let n = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buf)) } as usize;
+    let dir = if n > 0 && n < buf.len() { PathBuf::from(String::from_utf16_lossy(&buf[..n])) } else { PathBuf::from(r"C:\Windows\System32") };
+    dir.join(exe)
 }
 
 fn whoami(args: &[&str]) -> Option<String> {
@@ -329,8 +342,7 @@ pub fn user_sid() -> Option<String> {
 }
 
 pub fn valid_sid(s: &str) -> bool {
-    s.starts_with("S-1-") && s.len() < 200 && s.bytes().all(|b| b.is_ascii_digit() || b == b'-' || b == b'S')
-        && s[1..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+    s.starts_with("S-1-") && s.len() < 200 && s[1..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
 }
 
 pub const GROUP_SID: &str = PERF_LOG_USERS;

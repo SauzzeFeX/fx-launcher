@@ -302,6 +302,10 @@ pub struct Report {
     /// "ok" | "not_enabled" | "missing" | "failed" | "no_frames"; empty in old reports.
     #[serde(default)]
     pub frame_timing: String,
+    /// Driver, display mode and power plan, so before/after comparisons can
+    /// tell when something else changed too. None in older reports.
+    #[serde(default)]
+    pub fingerprint: Option<super::proof::Fingerprint>,
 }
 
 /// Everything about the session that isn't a per-second sample.
@@ -324,6 +328,7 @@ pub struct Ctx {
     pub created_at: i64,
     pub session_s: u32,
     pub frame_timing: String,
+    pub fingerprint: Option<super::proof::Fingerprint>,
 }
 
 fn dur(secs: usize) -> String {
@@ -615,6 +620,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         notes,
         timeline: downsample(samples, &counted, &stutter, TIMELINE_POINTS),
         frame_timing: ctx.frame_timing.clone(),
+        fingerprint: ctx.fingerprint.clone(),
     }
 }
 
@@ -911,6 +917,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         cpu_name: si.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_default(),
         adapters: sys::adapters(),
         monitor_hz: win::displays().iter().map(|d| d.max_hz).max(),
+        fingerprint: Some(super::proof::fingerprint()),
         created_at: now_unix(),
         ..Default::default()
     };

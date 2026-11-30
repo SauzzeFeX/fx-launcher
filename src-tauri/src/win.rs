@@ -291,7 +291,7 @@ pub fn run_elevated(exe: &str, args: &str, timeout: std::time::Duration) -> Resu
         let got = GetExitCodeProcess(h, &mut code);
         let _ = CloseHandle(h);
         if waited != WAIT_OBJECT_0 {
-            return Err(anyhow!("the change took too long and was abandoned"));
+            return Err(anyhow!("the change is taking too long. Run the PC check again in a minute to see if it went through"));
         }
         got.map_err(|e| anyhow!("couldn't read the result: {e}"))?;
         Ok(code)
