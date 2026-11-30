@@ -304,6 +304,8 @@ export interface StutterMoment {
   topProgramCpu?: number | null;
   /** A Wi-Fi scan ran around then; null when not on Wi-Fi. */
   wifiScan?: boolean | null;
+  /** What stood out in that second (fixed labels, blackbox.rs). Missing in older reports. */
+  signs?: string[];
 }
 
 export interface BlackBox {

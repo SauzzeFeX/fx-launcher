@@ -2,6 +2,13 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## A4 Stutter signs (2026-11-30)
+- Each of the black box's worst stutters now lists what **stood out** in that second (`signs` in `perfcheck/blackbox.rs`). The labels are: game thread maxed out, loading from disk, video memory full, processor held below full speed, drivers busy (DPC), another program busy, RAM nearly full, Wi-Fi searching for networks, Wi-Fi resending data.
+- A sign needs a reading that is high on its own **and** well above that session's usual, so a PC that always runs that way is never flagged. Wording names what was seen, not a cause. Video memory is skipped on built-in graphics. A Wi-Fi search isn't a sign when searches happen in 20% or more of seconds.
+- UI: a "Stood out" row in the moments table, and one line when the same sign shows at 2 or more of the worst stutters ("That may be related, or a coincidence."). Display only: no verdict or score uses it. Not in the upload whitelist.
+- Sonnet review fixes: RAM and another-program signs had no above-usual gate; the page-read floor was 300/s (raised to 1500/s, since streaming games run in the hundreds); "heat or power" and "Driver delay" implied causes; added routine Wi-Fi searches, "always hot PC gives no signs", and old-moment loading tests.
+- Thresholds are set from synthetic tests only; tune them once real sessions exist.
+
 ## C4 Motion (2026-11-30)
 - **Calm mode** (`src/lib/calm.ts`): looping CSS animations (spinners, pulses, shimmer) pause while FX is hidden, or while a game it launched runs and FX's window isn't focused (window focus from Tauri, page focus as a fallback). One CSS rule on `[data-calm]`. Motion's JS loops aren't covered; the only one is a card's launch pulse, which runs while a game starts.
 - **Collapsibles:** what a Disclosure opens now slides open and shut (`Collapse` in `ui.tsx`); spacing moved inside it so nothing jumps. Instant with Performance Mode or Windows reduce-motion.

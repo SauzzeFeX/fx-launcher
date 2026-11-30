@@ -530,14 +530,29 @@ const READING_ROWS: [keyof Readings, string, (v: number) => string][] = [
   ["wifiRetry", "Wi-Fi data resent", (v) => `${Math.round(v)}%`],
 ];
 
+/** The sign seen at the most stutter moments, when it's at least two of them. */
+function commonSign(moments: BlackBox["moments"]): { sign: string; n: number } | null {
+  const count = new Map<string, number>();
+  for (const m of moments) for (const s of m.signs ?? []) count.set(s, (count.get(s) ?? 0) + 1);
+  let best: { sign: string; n: number } | null = null;
+  for (const [sign, n] of count) if (n >= 2 && (!best || n > best.n)) best = { sign, n };
+  return best;
+}
+
 /** The worst stutter seconds, next to what was usual. Describes, doesn't diagnose. */
 function StutterMoments({ bb }: { bb: BlackBox }) {
   const [open, setOpen] = useState(false);
   const rows = READING_ROWS.filter(([k]) => bb.usual[k] != null || bb.moments.some((m) => m.at[k] != null));
   const cell = (v: number | null | undefined, f: (v: number) => string) => (v == null ? "–" : f(v));
+  const common = commonSign(bb.moments);
   return (
     <div>
       <Disclosure open={open} onToggle={() => setOpen((o) => !o)} title="Around the worst stutters" />
+      {common && (
+        <p className="pt-1 text-small text-zinc-400">
+          Stood out at {common.n} of the {bb.moments.length} worst stutters: {common.sign}. That may be related, or a coincidence.
+        </p>
+      )}
       <Collapse open={open} className="grid gap-1.5 pt-1.5">
           <p className="text-small text-zinc-500">
             What the PC was doing in those seconds, next to what was usual this session. Something that stands out may
@@ -557,6 +572,17 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
                 </tr>
               </thead>
               <tbody className="text-zinc-200">
+                {bb.moments.some((m) => m.signs?.length) && (
+                  <tr>
+                    <td className="pr-4 align-top whitespace-nowrap text-zinc-500">Stood out</td>
+                    <td className="pr-4 text-right align-top">–</td>
+                    {bb.moments.map((m) => (
+                      <td key={m.t} className="pr-4 text-right align-top text-zinc-100">
+                        {m.signs?.length ? m.signs.map((s) => <div key={s}>{s}</div>) : "–"}
+                      </td>
+                    ))}
+                  </tr>
+                )}
                 <tr>
                   <td className="pr-4 whitespace-nowrap text-zinc-500">Slowest frame</td>
                   <td className="pr-4 text-right">–</td>

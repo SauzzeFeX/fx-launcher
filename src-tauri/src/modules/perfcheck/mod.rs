@@ -818,7 +818,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         timeline: downsample(samples, &counted, &stutter, TIMELINE_POINTS),
         frame_timing: ctx.frame_timing.clone(),
         fingerprint: ctx.fingerprint.clone(),
-        black_box: blackbox::black_box(samples, &counted, &stutter),
+        black_box: blackbox::black_box(samples, &counted, &stutter, real_vram),
         frames_v: FRAMES_VERSION,
         auto: ctx.auto,
         addons: None,

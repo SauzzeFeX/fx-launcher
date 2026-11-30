@@ -1,7 +1,8 @@
 //! Stutter black box: what the PC was doing in the seconds with the worst
 //! stutters, next to what was usual for the session. Built only from the
 //! per-second samples FX already records. It describes; it doesn't claim a
-//! cause, and the verdict doesn't use it.
+//! cause, and the verdict doesn't use it. Each moment lists what stood out
+//! (`signs`): a reading both high and well above usual, as a fixed label.
 
 use std::collections::HashSet;
 
@@ -46,6 +47,9 @@ pub struct Moment {
     pub top_program_cpu: Option<f32>,
     /// A Wi-Fi background scan ran around then. None when not on Wi-Fi.
     pub wifi_scan: Option<bool>,
+    /// What stood out in that second (see `signs`). May be a coincidence.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub signs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -81,6 +85,60 @@ pub fn scan_near(samples: &[Sample], i: usize) -> Option<bool> {
     Some(window.filter(|s| (t - 1.0..=t + 4.0).contains(&s.t)).any(|s| s.wifi.is_some_and(|w| w.scans > 0)))
 }
 
+// A sign needs a reading that is high on its own and well above the
+// session's usual, so a PC that always runs that way isn't flagged at
+// every stutter. Kept strict: a missed sign costs less than a wrong one.
+const THREAD_MAXED: f32 = 95.0;
+const DISK_BUSY: f32 = 60.0;
+/// Page reads a second, PC-wide (\Memory\Page Reads/sec): games that stream
+/// assets run in the hundreds, so only a lot well above usual counts.
+const PAGE_READS: f32 = 1500.0;
+const VRAM_FULL: f32 = 95.0;
+const SHARED_SPILL_MB: f32 = 256.0;
+const SPEED_LIMITED: f32 = 15.0;
+const DPC_HIGH: f32 = 2.0;
+const BG_BUSY: f32 = 15.0;
+const RAM_FULL: f32 = 92.0;
+const WIFI_RESENT: f32 = 20.0;
+/// Share of seconds with a Wi-Fi search above which searches are routine on
+/// this PC, so one near a stutter isn't a sign.
+const SCANS_ROUTINE: f32 = 0.2;
+
+/// The session's usual values, including ones the report doesn't show.
+struct Usual {
+    shown: Readings,
+    shared_vram: Option<f32>,
+    /// The busiest other program's CPU share (0 when none was busy).
+    bg: Option<f32>,
+    /// Wi-Fi searches happen often enough to be routine.
+    scans_routine: bool,
+}
+
+/// What stood out in sample `s` against `u`. `real_vram`: the game's card
+/// has its own memory (built-in chips read as full all the time).
+fn signs(s: &Sample, u: &Usual, real_vram: bool, wifi_scan: Option<bool>) -> Vec<String> {
+    // High on its own, and at least `by` above usual.
+    let up = |at: Option<f32>, usual: Option<f32>, min: f32, by: f32| at.is_some_and(|a| a >= min && a >= usual.unwrap_or(0.0) + by);
+    // High on its own, and at least `k` times usual.
+    let times = |at: Option<f32>, usual: Option<f32>, min: f32, k: f32| at.is_some_and(|a| a >= min && a >= usual.unwrap_or(0.0) * k);
+    let w = &u.shown;
+    let checks = [
+        (up(s.thread, w.thread, THREAD_MAXED, 10.0), "Game thread maxed out"),
+        (up(s.disk, w.disk, DISK_BUSY, 30.0) || times(s.hard_faults, w.hard_faults, PAGE_READS, 5.0), "Loading from disk"),
+        (
+            real_vram && s.vram.is_some_and(|v| v >= VRAM_FULL) && up(s.shared_vram, u.shared_vram, SHARED_SPILL_MB, SHARED_SPILL_MB),
+            "Video memory full",
+        ),
+        (up(s.perf_limit, w.perf_limit, SPEED_LIMITED, 10.0), "Processor held below full speed"),
+        (times(s.dpc, w.dpc, DPC_HIGH, 3.0), "Drivers busy (DPC)"),
+        (up(s.top_bg.as_ref().map(|(_, c)| *c), u.bg, BG_BUSY, 10.0), "Another program busy"),
+        (up(s.ram, w.ram, RAM_FULL, 3.0), "RAM nearly full"),
+        (wifi_scan == Some(true) && !u.scans_routine, "Wi-Fi searching for networks"),
+        (up(s.wifi.and_then(|x| x.retry), w.wifi_retry, WIFI_RESENT, 15.0), "Wi-Fi resending data"),
+    ];
+    checks.into_iter().filter(|(hit, _)| *hit).map(|(_, l)| l.to_string()).collect()
+}
+
 pub(super) fn median(mut v: Vec<f32>) -> Option<f32> {
     if v.is_empty() {
         return None;
@@ -91,7 +149,8 @@ pub(super) fn median(mut v: Vec<f32>) -> Option<f32> {
 
 /// `stutters` is per sample (same indexes as `samples`); only `counted`
 /// samples are considered. None when no counted second had a stutter.
-pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32]) -> Option<BlackBox> {
+/// `real_vram`: the game's graphics card has its own memory.
+pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32], real_vram: bool) -> Option<BlackBox> {
     let worst = |s: &Sample| s.frames.iter().max().map(|&w| w as f32 / frames::UNIT);
     let mut cands: Vec<(usize, f32)> = (0..samples.len())
         .filter(|i| counted.contains(i) && stutters.get(*i).copied().unwrap_or(0) > 0)
@@ -126,10 +185,18 @@ pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32])
         wifi_signal: med(|s| s.wifi.and_then(|w| w.rssi).map(|v| v as f32)),
         wifi_retry: med(|s| s.wifi.and_then(|w| w.retry)),
     };
+    let wifi_secs: Vec<bool> = used.iter().filter_map(|s| s.wifi.map(|w| w.scans > 0)).collect();
+    let all = Usual {
+        shown: usual.clone(),
+        shared_vram: med(|s| s.shared_vram),
+        bg: med(|s| Some(s.top_bg.as_ref().map_or(0.0, |(_, c)| *c))),
+        scans_routine: !wifi_secs.is_empty() && wifi_secs.iter().filter(|x| **x).count() as f32 / wifi_secs.len() as f32 >= SCANS_ROUTINE,
+    };
     let moments = picked
         .into_iter()
         .map(|(i, w)| {
             let s = &samples[i];
+            let wifi_scan = scan_near(samples, i);
             Moment {
                 t: s.t.max(0.0) as u32,
                 stutters: stutters[i],
@@ -137,7 +204,8 @@ pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32])
                 at: readings(s),
                 top_program: s.top_bg.as_ref().map(|(n, _)| n.clone()),
                 top_program_cpu: s.top_bg.as_ref().map(|(_, c)| *c),
-                wifi_scan: scan_near(samples, i),
+                wifi_scan,
+                signs: signs(s, &all, real_vram, wifi_scan),
             }
         })
         .collect();
@@ -168,7 +236,7 @@ mod tests {
         }
         samples[30].top_bg = Some(("updater.exe".into(), 12.5));
         let counted: HashSet<usize> = (0..60).collect();
-        let bb = black_box(&samples, &counted, &stutters).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
         let ts: Vec<u32> = bb.moments.iter().map(|m| m.t).collect();
         assert_eq!(ts, vec![10, 20, 30, 40], "t=11 merges into t=10, sorted by time");
         assert_eq!(bb.moments[0].worst_ms, 80.0);
@@ -182,10 +250,10 @@ mod tests {
         let samples: Vec<Sample> = (0..100).map(|t| smp(t as f32, 30.0 + t as f32, 1.0)).collect();
         let stutters = vec![1u32; 100];
         let counted: HashSet<usize> = (0..50).collect();
-        let bb = black_box(&samples, &counted, &stutters).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
         assert_eq!(bb.moments.len(), MAX_MOMENTS);
         assert!(bb.moments.iter().all(|m| m.t < 50));
-        assert!(black_box(&samples, &counted, &[0; 100]).is_none());
+        assert!(black_box(&samples, &counted, &[0; 100], true).is_none());
     }
 
     #[test]
@@ -206,7 +274,7 @@ mod tests {
         samples[25] = smp(25.0, 90.0, 2.0);
         stutters[25] = 1;
         let counted: HashSet<usize> = (0..30).collect();
-        let bb = black_box(&samples, &counted, &stutters).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
         let scans: Vec<Option<bool>> = bb.moments.iter().map(|m| m.wifi_scan).collect();
         assert_eq!(scans, vec![Some(true), Some(false), None]);
         assert_eq!(bb.moments[0].at.wifi_signal, Some(-75.0));
@@ -214,9 +282,124 @@ mod tests {
         assert_eq!(bb.usual.wifi_retry, Some(4.0));
     }
 
+    /// A quiet second: nothing stands out.
+    fn calm(t: usize) -> Sample {
+        Sample {
+            thread: Some(70.0),
+            hard_faults: Some(20.0),
+            vram: Some(80.0),
+            shared_vram: Some(300.0),
+            perf_limit: Some(0.0),
+            dpc: Some(0.3),
+            ram: Some(60.0),
+            ..smp(t as f32, 10.0, 5.0)
+        }
+    }
+
+    type Change<'a> = &'a dyn Fn(&mut Sample);
+
+    /// `calm` seconds, each changed by `every`, with stutters at the given
+    /// seconds changed by their own function.
+    fn session(n: usize, hitches: &[(usize, Change)], every: Change) -> (Vec<Sample>, Vec<u32>) {
+        let mut samples: Vec<Sample> = (0..n).map(calm).collect();
+        samples.iter_mut().for_each(every);
+        let mut stutters = vec![0u32; n];
+        for (t, f) in hitches {
+            samples[*t].frames = vec![1000, 9000];
+            f(&mut samples[*t]);
+            stutters[*t] = 1;
+        }
+        (samples, stutters)
+    }
+
+    #[test]
+    fn signs_need_a_reading_high_and_above_usual() {
+        use crate::wifi::Second;
+        let (samples, stutters) = session(
+            100,
+            &[
+                (10, &|s| s.thread = Some(99.0)),
+                (20, &|s| s.disk = Some(85.0)),
+                (30, &|s| (s.vram, s.shared_vram) = (Some(98.0), Some(900.0))),
+                (40, &|s| (s.perf_limit, s.dpc) = (Some(30.0), Some(2.5))),
+                (50, &|s| (s.top_bg, s.ram) = (Some(("x.exe".into(), 20.0)), Some(95.0))),
+                // Just under every threshold: nothing stands out.
+                (60, &|s| {
+                    (s.thread, s.disk, s.hard_faults, s.perf_limit, s.dpc, s.ram) = (Some(94.0), Some(59.0), Some(1499.0), Some(14.0), Some(1.9), Some(91.0));
+                    s.top_bg = Some(("x.exe".into(), 14.0));
+                }),
+            ],
+            &|_| {},
+        );
+        let counted: HashSet<usize> = (0..100).collect();
+        assert_eq!(stutters.iter().sum::<u32>(), 6);
+        let all = |real: bool| -> Vec<Vec<String>> {
+            // Check each hitch on its own so the moment cap doesn't hide one.
+            [10, 20, 30, 40, 50, 60]
+                .iter()
+                .map(|&t| {
+                    let one: Vec<u32> = (0..100).map(|i| if i == t { 1 } else { 0 }).collect();
+                    black_box(&samples, &counted, &one, real).unwrap().moments[0].signs.clone()
+                })
+                .collect()
+        };
+        let want: Vec<Vec<&str>> = vec![
+            vec!["Game thread maxed out"],
+            vec!["Loading from disk"],
+            vec!["Video memory full"],
+            vec!["Processor held below full speed", "Drivers busy (DPC)"],
+            vec!["Another program busy", "RAM nearly full"],
+            vec![],
+        ];
+        assert_eq!(all(true), want);
+        // Built-in graphics: memory reads as full all the time, so no sign.
+        assert!(all(false)[2].is_empty());
+
+        // A PC whose game thread is always maxed: not a sign at a stutter.
+        // Page reads 5x usual and over the floor are.
+        let (samples, stutters) = session(60, &[(30, &|s| s.thread = Some(100.0)), (45, &|s| s.hard_faults = Some(2000.0))], &|s| s.thread = Some(98.0));
+        let counted: HashSet<usize> = (0..60).collect();
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        assert!(bb.moments[0].signs.is_empty());
+        assert_eq!(bb.moments[1].signs, ["Loading from disk"]);
+
+        // Wi-Fi: a scan nearby, and resends well above usual.
+        let wifi = |retry: f32, scans: u32| Some(Second { rssi: Some(-60), retry: Some(retry), scans });
+        let (samples, stutters) = session(30, &[(10, &|s| s.wifi = wifi(40.0, 1))], &|s| s.wifi = wifi(3.0, 0));
+        let counted: HashSet<usize> = (0..30).collect();
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        assert_eq!(bb.moments[0].signs, ["Wi-Fi searching for networks", "Wi-Fi resending data"]);
+
+        // Searches in a third of all seconds are routine here: not a sign.
+        let (samples, stutters) = session(30, &[(9, &|s| s.wifi = wifi(3.0, 1))], &|s| s.wifi = wifi(3.0, u32::from((s.t as usize).is_multiple_of(3))));
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        assert_eq!(bb.moments[0].wifi_scan, Some(true));
+        assert!(bb.moments[0].signs.is_empty());
+    }
+
+    #[test]
+    fn a_pc_that_always_runs_hot_gets_no_signs() {
+        use crate::wifi::Second;
+        // Each reading high all session, and a little higher at the stutter,
+        // but not well above usual.
+        let hot = |s: &mut Sample, more: f32| {
+            (s.thread, s.disk, s.perf_limit, s.dpc, s.ram) = (Some(96.0 + more), Some(80.0 + more), Some(30.0 + more), Some(3.0 + more), Some(93.0 + more));
+            (s.hard_faults, s.vram, s.shared_vram) = (Some(2000.0 + 100.0 * more), Some(97.0), Some(900.0 + 10.0 * more));
+            s.top_bg = Some(("x.exe".into(), 20.0 + more));
+            s.wifi = Some(Second { rssi: Some(-60), retry: Some(40.0 + more), scans: 0 });
+        };
+        let (samples, stutters) = session(40, &[(20, &|s| hot(s, 2.0))], &|s| hot(s, 0.0));
+        let counted: HashSet<usize> = (0..40).collect();
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        assert!(bb.moments[0].signs.is_empty(), "{:?}", bb.moments[0].signs);
+    }
+
     #[test]
     fn old_reports_without_it_still_load() {
         let bb: BlackBox = serde_json::from_str("{}").unwrap();
         assert!(bb.moments.is_empty());
+        // A moment saved before signs existed.
+        let m: Moment = serde_json::from_str(r#"{"t":5,"stutters":1,"worstMs":40.0}"#).unwrap();
+        assert!(m.signs.is_empty());
     }
 }
