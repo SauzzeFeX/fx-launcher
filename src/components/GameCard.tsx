@@ -8,6 +8,7 @@ import { accentFor } from "../lib/color";
 import { useStore } from "../lib/store";
 import { launch, openStore, storeName, toggleFavorite } from "../lib/actions";
 import { currentVariant, hasPicker, pendingUpdate } from "./GameVersions";
+import { glide } from "../lib/motion";
 
 const MAX_TILT = 6;
 const tiltSpring = { stiffness: 260, damping: 22, mass: 0.6 };
@@ -57,7 +58,7 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
       initial={{ opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.94 }}
-      transition={{ type: "spring", stiffness: 380, damping: 32 }}
+      transition={glide}
       className="group relative [perspective:900px]"
     >
       <motion.div
@@ -137,13 +138,13 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
                 openStore(item);
               }}
               onDoubleClick={(e) => e.stopPropagation()}
-              className="flex h-6 items-center gap-1 rounded-md bg-amber-400/90 px-1.5 text-[11px] font-semibold text-zinc-950 shadow shadow-black/40 hover:bg-amber-300"
+              className="flex h-6 items-center gap-1 rounded-md bg-amber-400/90 px-1.5 text-cap font-semibold text-zinc-950 shadow shadow-black/40 hover:bg-amber-300"
             >
               <CircleArrowDown size={13} /> Update
             </button>
           )}
           {item.optimizeOnLaunch && (
-            <span title="Optimizer runs on launch" className="grid size-6 place-items-center rounded-md bg-black/55 text-accent2-300 backdrop-blur-sm">
+            <span title="Game boost on" className="grid size-6 place-items-center rounded-md bg-black/55 text-accent2-300 backdrop-blur-sm">
               <Zap size={13} fill="currentColor" />
             </span>
           )}
@@ -155,10 +156,10 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              className="absolute top-2 right-2 flex items-center gap-1.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-zinc-100 backdrop-blur-sm"
+              className="absolute top-2 right-2 flex items-center gap-1.5 rounded-full bg-black/65 px-2 py-0.5 text-cap font-medium text-zinc-100 backdrop-blur-sm"
             >
               <span className={`size-1.5 rounded-full ${running ? "bg-emerald-400" : "animate-pulse bg-accent-300"}`} />
-              {state === "optimizing" ? "Optimizing" : running ? "Running" : "Launching"}
+              {state === "optimizing" ? "Boosting" : running ? "Running" : "Launching"}
             </motion.div>
           )}
         </AnimatePresence>
@@ -190,8 +191,8 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
         >
           <Layers size={15} className="shrink-0 text-accent-300" />
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="block truncate text-[13px] font-semibold text-zinc-100">{variant?.name ?? "Choose version"}</span>
-            {version && <span className="block truncate text-[10.5px] text-zinc-400">{version}</span>}
+            <span className="block truncate text-body font-semibold text-zinc-100">{variant?.name ?? "Choose version"}</span>
+            {version && <span className="block truncate text-cap text-zinc-400">{version}</span>}
           </span>
           <ChevronDown size={16} className="shrink-0 text-zinc-300" />
         </button>
@@ -199,11 +200,11 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
 
       {showTitles && (
       <div className="mt-2 px-0.5">
-        <p className="truncate text-[13px] font-medium text-zinc-200">{item.name}</p>
-        <p className="truncate text-[11px] text-zinc-500">
+        <p className="truncate text-body font-medium text-zinc-200">{item.name}</p>
+        <p className="truncate text-cap text-zinc-500">
           {item.totalPlaytimeSeconds > 0 ? formatPlaytime(item.totalPlaytimeSeconds) + " played" : item.kind === "app" ? "App" : "Not played yet"}
         </p>
-        {version && !hasPicker(info) && <p className="truncate text-[11px] text-zinc-600" title={`Installed version ${version}`}>Version {version}</p>}
+        {version && !hasPicker(info) && <p className="truncate text-cap text-zinc-600" title={`Installed version ${version}`}>Version {version}</p>}
       </div>
       )}
     </motion.div>

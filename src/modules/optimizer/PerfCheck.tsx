@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Activity, ChevronDown, ChevronRight, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
-import { Section } from "../../views/SettingsView";
-import { Toggle } from "../../components/LaunchProfileModal";
+import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
+import { Disclosure, Section, Select, Toggle } from "../../components/ui";
 import { api, errorText, type AddonStats, type Baseline, type BlackBox, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
@@ -115,10 +114,10 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
 
   return (
     <Section title="Bottleneck check">
-      <p className="px-1 text-[13px] leading-relaxed text-zinc-400">
+      <p className="px-1 text-body leading-relaxed text-zinc-400">
         Finds out whether your <span className="text-zinc-200">processor</span> or your <span className="text-zinc-200">graphics card</span> is holding a game back,
-        and what to do about it. Pick a game, play normally for 5 to 10 minutes, then quit. The result shows up here. It only reads Windows' own performance
-        counters: nothing is added to or changed in the game.
+        and what to do about it. Pick a game, play normally for 5 to 10 minutes, then quit. The result shows up here. It only watches from outside the game,
+        through Windows' own performance counters and frame timing: nothing is added to or changed in the game.
       </p>
 
       {live ? (
@@ -130,23 +129,18 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
           <label className="sr-only" htmlFor="perf-game">
             Game to check
           </label>
-          <select
-            id="perf-game"
-            value={chosen ?? ""}
-            onChange={(e) => setPick(Number(e.target.value))}
-            className="min-w-0 flex-1 rounded-lg bg-black/30 px-3 py-2 text-[13px] text-zinc-100 outline-none inner-line focus:ring-2 focus:ring-accent-400/50"
-          >
+          <Select id="perf-game" value={chosen ?? ""} onChange={(e) => setPick(Number(e.target.value))} size="lg" className="min-w-0 flex-1">
             {games.map((g) => (
               <option key={g.id} value={g.id} className="bg-zinc-900">
                 {g.name}
                 {g.kind !== "game" ? " (app)" : ""}
               </option>
             ))}
-          </select>
+          </Select>
           <button className="btn btn-primary" onClick={start} disabled={starting || healthBusy || chosen == null} title={healthBusy ? "Wait for the PC check to finish" : undefined}>
             {starting ? <Loader2 size={15} className="animate-spin" /> : <MonitorPlay size={15} />} Play & check
           </button>
-          <p className="basis-full text-[12px] text-zinc-500">Already playing? Pick the game anyway: it's measured without starting it again.</p>
+          <p className="basis-full text-small text-zinc-500">Already playing? Pick the game anyway: it's measured without starting it again.</p>
         </div>
       )}
 
@@ -216,12 +210,12 @@ function LiveCard({ live }: { live: PerfLive }) {
       <div className="flex items-center gap-3">
         <Activity size={17} className="shrink-0 animate-pulse text-accent-300" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13.5px] font-medium text-zinc-100">
+          <div className="truncate text-lead font-medium text-zinc-100">
             {live.auto ? "Measuring" : "Checking"} {live.game}
           </div>
-          <div className="text-[12.5px] text-zinc-400">{status}</div>
+          <div className="text-body text-zinc-400">{status}</div>
         </div>
-        <button className="btn !py-1 text-[12px]" onClick={finish} disabled={stopping}>
+        <button className="btn !py-1 text-small" onClick={finish} disabled={stopping}>
           {stopping ? <Loader2 size={13} className="animate-spin" /> : <Square size={12} />} {live.auto ? "Stop measuring" : "Finish check"}
         </button>
       </div>
@@ -229,7 +223,7 @@ function LiveCard({ live }: { live: PerfLive }) {
       {live.phase !== "waiting" && (
         <>
           <div>
-            <div className="mb-1 flex justify-between text-[11.5px] text-zinc-500">
+            <div className="mb-1 flex justify-between text-small text-zinc-500">
               <span>Gameplay counted: {mmss(live.measuredS)}</span>
               <span>Aim for 5 min+</span>
             </div>
@@ -238,7 +232,7 @@ function LiveCard({ live }: { live: PerfLive }) {
               <div className="absolute top-0 h-full w-px bg-zinc-400/60" style={{ left: `${(MIN_S / GOOD_S) * 100}%` }} title="Minimum for a result" />
             </div>
           </div>
-          <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12.5px]">
+          <div className="flex flex-wrap gap-x-6 gap-y-1 text-body">
             <LiveNum color={GPU_COLOR} label="Graphics card" value={live.gpu} />
             <LiveNum color={CPU_COLOR} label="Busiest processor thread" value={live.thread} />
             <LiveNum label="Whole processor" value={live.cpu} />
@@ -252,22 +246,22 @@ function LiveCard({ live }: { live: PerfLive }) {
       )}
 
       {warning && (
-        <div className="flex items-start gap-2 text-[12.5px] text-amber-300">
+        <div className="flex items-start gap-2 text-body text-amber-300">
           <TriangleAlert size={14} className="mt-0.5 shrink-0" /> {warning}
         </div>
       )}
       {confirm && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-black/20 px-3 py-2 text-[12.5px] text-zinc-300">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-black/20 px-3 py-2 text-body text-zinc-300">
           Only {mmss(live.measuredS)} counted so far, which isn't enough for a result. Finish anyway?
-          <button className="btn !py-0.5 text-[12px]" onClick={finish}>
+          <button className="btn !py-0.5 text-small" onClick={finish}>
             Finish anyway
           </button>
-          <button className="btn btn-primary !py-0.5 text-[12px]" onClick={() => setConfirm(false)}>
+          <button className="btn btn-primary !py-0.5 text-small" onClick={() => setConfirm(false)}>
             Keep measuring
           </button>
         </div>
       )}
-      <p className="text-[11.5px] text-zinc-500">Finishing the check doesn't close your game.</p>
+      <p className="text-small text-zinc-500">Finishing the check doesn't close your game.</p>
     </motion.div>
   );
 }
@@ -309,10 +303,10 @@ function ReportRow({
     <div className="rounded-xl bg-white/[0.03] inner-line">
       <button className="flex w-full items-center gap-3 px-4 py-2.5 text-left" onClick={onToggle} aria-expanded={open}>
         <VerdictIcon v={r.verdict} />
-        <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-200">{r.game}</span>
-        {r.auto && <span className="text-[11px] text-zinc-500">While playing</span>}
-        <span className="text-[12px] text-zinc-300">{VERDICT_LABEL[r.verdict]}</span>
-        <span className="w-24 text-right text-[11.5px] text-zinc-500">{formatRelative(r.createdAt)}</span>
+        <span className="min-w-0 flex-1 truncate text-body text-zinc-200">{r.game}</span>
+        {r.auto && <span className="text-cap text-zinc-500">While playing</span>}
+        <span className="text-small text-zinc-300">{VERDICT_LABEL[r.verdict]}</span>
+        <span className="w-24 text-right text-small text-zinc-500">{formatRelative(r.createdAt)}</span>
         <ChevronDown size={14} className={`text-zinc-500 transition-transform ${open ? "" : "-rotate-90"}`} />
       </button>
       {open && <ReportView r={r} proofs={proofs} wow={wow} reloadWow={reloadWow} onDelete={onDelete} />}
@@ -358,9 +352,9 @@ function ReportView({
           {r.verdict !== "too_short" && r.verdict !== "unknown" && <Chip>{CONFIDENCE_LABEL[r.confidence]}</Chip>}
           {r.partial && <Chip tone="warn">Didn't finish</Chip>}
         </div>
-        <p className="mt-1 text-[13px] leading-relaxed text-zinc-300">{r.summary}</p>
+        <p className="mt-1 text-body leading-relaxed text-zinc-300">{r.summary}</p>
         {since.map(({ id, label, g }) => (
-          <p key={id} className="mt-1 text-[12.5px] text-zinc-400">
+          <p key={id} className="mt-1 text-body text-zinc-400">
             <span className="text-zinc-200">Since “{label}”:</span> {g.text}
           </p>
         ))}
@@ -368,7 +362,7 @@ function ReportView({
 
       {important.length > 0 && (
         <div className="grid gap-2">
-          <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Fix this first</div>
+          <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Fix this first</div>
           {important.map((f) => (
             <FindingCard key={f.id} f={f} />
           ))}
@@ -376,7 +370,7 @@ function ReportView({
       )}
 
       {r.tips.length > 0 && (
-        <ul className="grid list-disc gap-1 pl-5 text-[12.5px] leading-relaxed text-zinc-300">
+        <ul className="grid list-disc gap-1 pl-5 text-body leading-relaxed text-zinc-300">
           {r.tips.map((t) => (
             <li key={t}>{t}</li>
           ))}
@@ -385,9 +379,9 @@ function ReportView({
 
       {r.verdict !== "too_short" && shareRows.length > 0 && (
         <div className="grid gap-1.5">
-          <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Share of your gameplay</div>
+          <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Share of your gameplay</div>
           {shareRows.map(([label, v]) => (
-            <div key={label} className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-[12.5px]">
+            <div key={label} className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-body">
               <span className="truncate text-zinc-400">{label}</span>
               <div className="h-2 rounded-full bg-white/[0.05]">
                 <div className="h-full rounded-full bg-zinc-300/70" style={{ width: `${Math.max(2, v * 100)}%` }} />
@@ -404,7 +398,7 @@ function ReportView({
       {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} />}
       {r.blackBox && r.blackBox.moments.length > 0 && <StutterMoments bb={r.blackBox} />}
 
-      <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-lg bg-black/20 px-3 py-2.5 text-[12.5px]">
+      <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-lg bg-black/20 px-3 py-2.5 text-body">
         <Stat label="Played">{mmss(r.sessionS)}</Stat>
         <Stat label="Gameplay counted">{mmss(r.measuredS)}</Stat>
         {s.gpuName && <Stat label="Graphics card">{s.gpuName}</Stat>}
@@ -442,7 +436,7 @@ function ReportView({
           </Stat>
         )}
         {measuredOnly && (
-          <p className="col-span-2 pt-1 text-[11px] text-zinc-500">
+          <p className="col-span-2 pt-1 text-cap text-zinc-500">
             Processor limit, driver, disk-paging and frame-delivery lines are measurements only. They don't change the
             verdict above yet.
           </p>
@@ -451,7 +445,7 @@ function ReportView({
 
       {other.length > 0 && (
         <div className="grid gap-2">
-          <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Also found</div>
+          <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Also found</div>
           {other.map((f) => (
             <FindingCard key={f.id} f={f} />
           ))}
@@ -463,14 +457,14 @@ function ReportView({
       ) : wow && (wow.state === "missing" || wow.state === "outdated") ? (
         <WowAddonAlert s={wow} reload={reloadWow} />
       ) : wow?.state === "installed" ? (
-        <p className="text-[12px] text-zinc-500">
+        <p className="text-small text-zinc-500">
           No addon times for this session. WoW saves them when you log out, exit or /reload, so a check stopped while you're
           still logged in has none.
         </p>
       ) : null}
 
       {r.notes.length > 0 && (
-        <ul className="grid gap-0.5 text-[11.5px] text-zinc-500">
+        <ul className="grid gap-0.5 text-small text-zinc-500">
           {r.notes.map((n) => (
             <li key={n}>{n}</li>
           ))}
@@ -478,7 +472,7 @@ function ReportView({
       )}
 
       <div>
-        <button className="btn !py-1 text-[12px]" onClick={onDelete}>
+        <button className="btn !py-1 text-small" onClick={onDelete}>
           <Trash2 size={13} /> Delete this result
         </button>
       </div>
@@ -488,7 +482,7 @@ function ReportView({
 
 function Chip({ children, tone }: { children: React.ReactNode; tone?: "warn" }) {
   return (
-    <span className={`rounded-full px-2 py-0.5 text-[11px] ${tone === "warn" ? "bg-amber-400/10 text-amber-300" : "bg-white/[0.06] text-zinc-300"}`}>{children}</span>
+    <span className={`rounded-full px-2 py-0.5 text-cap ${tone === "warn" ? "bg-amber-400/10 text-amber-300" : "bg-white/[0.06] text-zinc-300"}`}>{children}</span>
   );
 }
 
@@ -510,21 +504,15 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
   const cell = (v: number | null | undefined, f: (v: number) => string) => (v == null ? "–" : f(v));
   return (
     <div className="grid gap-1.5">
-      <button
-        aria-expanded={open}
-        className="flex items-center gap-1 text-left text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase"
-        onClick={() => setOpen((o) => !o)}
-      >
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Around the worst stutters
-      </button>
+      <Disclosure open={open} onToggle={() => setOpen((o) => !o)} title="Around the worst stutters" />
       {open && (
         <div className="grid gap-1.5">
-          <p className="text-[11.5px] text-zinc-500">
+          <p className="text-small text-zinc-500">
             What the PC was doing in those seconds, next to what was usual this session. Something that stands out may
             be related, or may be a coincidence.
           </p>
           <div className="overflow-x-auto">
-            <table className="text-[12px] tabular-nums">
+            <table className="text-small tabular-nums">
               <thead>
                 <tr className="text-zinc-500">
                   <th className="pr-4 text-left font-normal" />
@@ -598,22 +586,22 @@ function FindingCard({ f }: { f: PerfFinding }) {
     <div className="flex items-start gap-3 rounded-lg bg-white/[0.03] px-3.5 py-2.5 inner-line">
       {f.important ? <OctagonAlert size={16} className="mt-0.5 shrink-0 text-amber-400" /> : <TriangleAlert size={16} className="mt-0.5 shrink-0 text-sky-300" />}
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-zinc-100">{f.title}</div>
-        <p className="mt-0.5 text-[12.5px] leading-relaxed text-zinc-400 select-text">{f.detail}</p>
+        <div className="text-body font-medium text-zinc-100">{f.title}</div>
+        <p className="mt-0.5 text-body leading-relaxed text-zinc-400 select-text">{f.detail}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {f.link && (
-            <button className="btn !py-1 text-[12px]" onClick={() => api.healthOpenLink(f.link!).catch((e) => toast(errorText(e), "error"))}>
+            <button className="btn !py-1 text-small" onClick={() => api.healthOpenLink(f.link!).catch((e) => toast(errorText(e), "error"))}>
               <ExternalLink size={13} /> {f.id === "wrong_gpu" ? "Open Graphics settings" : "Open Power settings"}
             </button>
           )}
           {f.steps.length > 0 && (
-            <button className="btn !py-1 text-[12px]" onClick={() => setSteps(!steps)}>
+            <button className="btn !py-1 text-small" onClick={() => setSteps(!steps)}>
               <ListChecks size={13} /> {steps ? "Hide steps" : "What to do"}
             </button>
           )}
         </div>
         {steps && (
-          <ol className="mt-2 grid list-decimal gap-1 pl-5 text-[12.5px] text-zinc-300 select-text">
+          <ol className="mt-2 grid list-decimal gap-1 pl-5 text-body text-zinc-300 select-text">
             {f.steps.map((s) => (
               <li key={s}>{s}</li>
             ))}
@@ -679,8 +667,8 @@ function Timeline({ points }: { points: PerfPoint[] }) {
 
   return (
     <div className="grid gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-zinc-400">
-        <span className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">During your game</span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-zinc-400">
+        <span className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">During your game</span>
         {hasGpu && (
           <span className="flex items-center gap-1.5">
             <span className="h-0.5 w-3 rounded" style={{ background: GPU_COLOR }} /> Graphics card
@@ -739,7 +727,7 @@ function Timeline({ points }: { points: PerfPoint[] }) {
             return (
               <span
                 key={k}
-                className="pointer-events-none absolute text-[10.5px] text-zinc-300"
+                className="pointer-events-none absolute text-cap text-zinc-300"
                 style={{ right: 0, top: `${(y(p[k]!) / H) * 100}%`, transform: `translateY(${k === "gpu" ? -110 : 10}%)` }}
               >
                 {k === "gpu" ? "Graphics" : "Thread"}
@@ -748,7 +736,7 @@ function Timeline({ points }: { points: PerfPoint[] }) {
           })}
         {hp && (
           <div
-            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-[11.5px] shadow-lg inner-line"
+            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-small shadow-lg inner-line"
             style={{ left: `${(x(hp.t) / W) * 100}%`, transform: `translateX(${x(hp.t) > W / 2 ? "calc(-100% - 8px)" : "8px"})` }}
           >
             <div className="text-zinc-400">{mmss(hp.t)}</div>
@@ -781,9 +769,9 @@ function FrameRow({ f }: { f: FrameStats }) {
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {tiles.map(([label, value, sub]) => (
         <div key={label} className="rounded-lg bg-black/20 px-3 py-2">
-          <div className="text-[11px] text-zinc-500">{label}</div>
+          <div className="text-cap text-zinc-500">{label}</div>
           <div className="text-[20px] leading-tight font-semibold text-zinc-50 tabular-nums">{value}</div>
-          <div className="text-[11px] text-zinc-500">{sub}</div>
+          <div className="text-cap text-zinc-500">{sub}</div>
         </div>
       ))}
     </div>
@@ -832,8 +820,8 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
 
   return (
     <div className="grid gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-zinc-400">
-        <span className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Slowest frame (ms, lower is smoother)</span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-zinc-400">
+        <span className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Slowest frame (ms, lower is smoother)</span>
         {marks.length > 0 && (
           <span className="flex items-center gap-1.5">
             <span className="size-2 rounded-full" style={{ background: STUTTER_COLOR }} /> Stutter
@@ -871,7 +859,7 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
         </svg>
         {hp && (
           <div
-            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-[11.5px] shadow-lg inner-line"
+            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-small shadow-lg inner-line"
             style={{ left: `${(x(hp.t) / W) * 100}%`, transform: `translateX(${x(hp.t) > W / 2 ? "calc(-100% - 8px)" : "8px"})` }}
           >
             <div className="text-zinc-400">{mmss(hp.t)}</div>
@@ -915,12 +903,12 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
         detail="When you start a game from FX Launcher or the dock, it's measured quietly in the background, the same way as Play & check, with nothing added to the game. After 3 sessions of 3 minutes or more, FX knows the game's normal ups and downs, so it can tell whether a change really helped. Measuring uses about 1 to 2% of the processor. It needs frame timing, which Check my PC sets up. Games started from another launcher aren't measured."
       />
       {on && skip && (
-        <p className="pl-[26px] text-[12px] text-zinc-400">
+        <p className="pl-[26px] text-small text-zinc-400">
           Last time ({skipWhen(skip.at)}): {skip.message}
         </p>
       )}
       {shown.length > 0 && (
-        <div className="grid gap-1 rounded-xl bg-white/[0.03] px-4 py-2.5 text-[12.5px] inner-line">
+        <div className="grid gap-1 rounded-xl bg-white/[0.03] px-4 py-2.5 text-body inner-line">
           {shown.map((b) => (
             <div key={b.itemId} className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-zinc-200">{b.game}:</span>
@@ -963,32 +951,32 @@ function ProofList({ proofs, reload }: { proofs: ProofResult[]; reload: () => vo
   };
   return (
     <div className="grid gap-2">
-      <div className="px-1 text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Did it help?</div>
+      <div className="px-1 text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Did it help?</div>
       {proofs.map((p) => (
         <div key={p.experiment.id} className="grid gap-1.5 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-100">{p.experiment.label}</span>
+            <span className="min-w-0 flex-1 truncate text-body font-medium text-zinc-100">{p.experiment.label}</span>
             <Chip tone={p.verdict === "worse" ? "warn" : undefined}>{PROOF_LABEL[p.verdict]}</Chip>
-            <span className="text-[11.5px] text-zinc-500">{formatRelative(p.experiment.appliedAt)}</span>
+            <span className="text-small text-zinc-500">{formatRelative(p.experiment.appliedAt)}</span>
           </div>
           {p.games.length === 0 ? (
-            <p className="text-[12.5px] text-zinc-400">Play a game with a performance check (3 minutes or more) to see whether this made a difference.</p>
+            <p className="text-body text-zinc-400">Play a game with a bottleneck check (3 minutes or more) to see whether this made a difference.</p>
           ) : (
             p.games.map((g) => (
-              <div key={g.itemId} className="text-[12.5px] leading-relaxed text-zinc-400">
+              <div key={g.itemId} className="text-body leading-relaxed text-zinc-400">
                 <span className="text-zinc-200">{g.game}:</span> {g.text}
                 {g.caveat && <span className="block text-zinc-500">{g.caveat}</span>}
               </div>
             ))
           )}
-          {p.experiment.undoneAt != null && <p className="text-[11.5px] text-zinc-500">Undone {formatRelative(p.experiment.undoneAt)}.</p>}
+          {p.experiment.undoneAt != null && <p className="text-small text-zinc-500">Undone {formatRelative(p.experiment.undoneAt)}.</p>}
           <div className="flex flex-wrap gap-2">
             {p.verdict === "worse" && p.canUndo && (
-              <button className="btn !py-1 text-[12px]" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofUndo, "Change undone.")}>
+              <button className="btn !py-1 text-small" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofUndo, "Change undone.")}>
                 Undo this change
               </button>
             )}
-            <button className="btn !py-1 text-[12px]" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofDismiss)}>
+            <button className="btn !py-1 text-small" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofDismiss)}>
               Hide
             </button>
           </div>
@@ -1007,7 +995,7 @@ function WowAddons({ statuses, reload }: { statuses: WowAddonStatus[]; reload: (
         s.state === "missing" || s.state === "outdated" ? (
           <WowAddonAlert key={s.itemId} s={s} reload={reload} />
         ) : (
-          <div key={s.itemId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-white/[0.03] px-4 py-2.5 text-[12.5px] inner-line">
+          <div key={s.itemId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-white/[0.03] px-4 py-2.5 text-body inner-line">
             <span className="text-zinc-200">{s.game}:</span>
             <span className="min-w-0 flex-1 text-zinc-400">
               {s.state === "foreign"
@@ -1029,12 +1017,12 @@ function WowAddonAlert({ s, reload }: { s: WowAddonStatus; reload: () => void })
       <div className="flex items-start gap-2.5">
         <TriangleAlert size={16} className="mt-0.5 shrink-0 text-amber-300" />
         <div className="grid min-w-0 flex-1 gap-1">
-          <p className="text-[13px] text-zinc-100">
+          <p className="text-body text-zinc-100">
             {outdated
               ? `${s.game}: the FX addon needs updating for this WoW version, or WoW may skip it as out of date.`
               : `${s.game}: the FX addon isn't installed, so reports can't show which addons take frame time.`}
           </p>
-          <p className="text-[12px] leading-relaxed text-zinc-400">
+          <p className="text-small leading-relaxed text-zinc-400">
             It adds one small folder, Interface\AddOns\FXLauncher. When you log out, it saves WoW's own per-addon timings, and
             FX Launcher reads them after WoW closes. FX Launcher never talks to the running game. If WoW is open, type /reload
             after installing.
@@ -1071,7 +1059,7 @@ function AddonButton({ s, install, reload }: { s: WowAddonStatus; install: boole
   };
   const label = !install ? "Remove FX addon" : s.state === "outdated" ? "Update FX addon" : "Install FX addon";
   return (
-    <button className={`btn ${install ? "btn-primary" : ""} !py-1 text-[12px]`} onClick={run} disabled={busy}>
+    <button className={`btn ${install ? "btn-primary" : ""} !py-1 text-small`} onClick={run} disabled={busy}>
       {busy && <Loader2 size={13} className="animate-spin" />} {label}
     </button>
   );
@@ -1086,24 +1074,24 @@ function AddonTimes({ a }: { a: AddonStats }) {
   const [all, setAll] = useState(false);
   if (!a.profilerOn) {
     return (
-      <p className="text-[12px] text-zinc-500">
+      <p className="text-small text-zinc-500">
         WoW didn't report addon times for this session: its addon profiler was off, or this edition of WoW doesn't have one.
       </p>
     );
   }
-  if (a.addons.length === 0) return <p className="text-[12px] text-zinc-500">No addon took measurable time this session.</p>;
+  if (a.addons.length === 0) return <p className="text-small text-zinc-500">No addon took measurable time this session.</p>;
   const pct = (v: number) => Math.round((v / (a.frameMs ?? 1)) * 1000) / 10;
   const boss = a.addons.some((x) => x.bossMs > 0);
   const rows = all ? a.addons : a.addons.slice(0, 8);
   return (
     <div className="grid gap-2">
-      <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Addons: time per frame</div>
-      <p className="text-[12.5px] text-zinc-300">
+      <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Addons: time per frame</div>
+      <p className="text-body text-zinc-300">
         All addons together: {ms(a.totalMs)} ms per frame
         {a.frameMs ? `, ${pct(a.totalMs)}% of the average frame (${ms(a.frameMs)} ms)` : ""}.
       </p>
       <div className="overflow-x-auto">
-        <table className="w-full text-[12px] tabular-nums">
+        <table className="w-full text-small tabular-nums">
           <thead className="text-left text-zinc-500">
             <tr>
               <th className="py-1 pr-3 font-medium">Addon</th>
@@ -1127,11 +1115,11 @@ function AddonTimes({ a }: { a: AddonStats }) {
         </table>
       </div>
       {a.addons.length > 8 && (
-        <button className="justify-self-start text-[12px] text-zinc-400 hover:text-zinc-200" onClick={() => setAll(!all)}>
+        <button className="justify-self-start text-small text-zinc-400 hover:text-zinc-200" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${a.addons.length}`}
         </button>
       )}
-      <p className="text-[11px] text-zinc-500">
+      <p className="text-cap text-zinc-500">
         From WoW's own addon profiler, saved by the FX addon when you logged out
         {a.loads > 1 ? ` (${a.loads} logins or reloads combined)` : ""}.{a.more > 0 ? ` ${a.more} more addons took less time.` : ""}{" "}
         Measurements only: an addon that takes time isn't necessarily what caused a stutter.

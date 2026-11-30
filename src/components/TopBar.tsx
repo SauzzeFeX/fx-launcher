@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, FolderSearch, Plus, Radar, Search, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
+import { glide, pop } from "../lib/motion";
 
 export default function TopBar() {
   const query = useStore((s) => s.query);
@@ -59,7 +60,7 @@ export default function TopBar() {
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
                 exit={{ scale: 0 }}
-                transition={{ type: "spring", stiffness: 600, damping: 20 }}
+                transition={pop}
                 className="absolute -top-1 -right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-gradient-to-br from-accent-400 to-accent2-300 px-1 text-[10px] font-bold text-zinc-950 shadow-[0_0_12px_var(--color-accent-400)]"
               >
                 {newCount > 99 ? "99+" : newCount}
@@ -78,7 +79,7 @@ export default function TopBar() {
                 initial={{ opacity: 0, scale: 0.95, y: -4 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: -4 }}
-                transition={{ type: "spring", stiffness: 520, damping: 34 }}
+                transition={glide}
                 style={{ transformOrigin: "top right" }}
                 className="glass absolute top-12 right-0 z-30 w-60 rounded-xl p-1.5 shadow-2xl shadow-black/50"
               >
@@ -123,8 +124,8 @@ function MenuEntry({ icon, label, hint, onClick }: { icon: React.ReactNode; labe
     <button onClick={onClick} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/[0.07]">
       <span className="text-zinc-400">{icon}</span>
       <span className="flex-1">
-        <span className="block text-[13px] text-zinc-100">{label}</span>
-        <span className="block text-[11px] text-zinc-500">{hint}</span>
+        <span className="block text-body text-zinc-100">{label}</span>
+        <span className="block text-cap text-zinc-500">{hint}</span>
       </span>
     </button>
   );

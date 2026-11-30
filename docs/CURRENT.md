@@ -86,8 +86,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | # | Item | Status | Notes |
 |---|---|---|---|
 | H0 | Docs split into CURRENT / PAST / FUTURE | done | |
-| C1 | GUI foundations: shared Toggle/Section/Collapsible/Select, motion and type tokens, focus ring, dead code (grep each before deleting), stale copy, `FX_*` env copies | active | |
-| A1 | PresentMon latency, animation-error and frame-type columns; normal range for latency; label sessions with driver frame generation | pending | Check real CSV output and flags first. Fields are `Option` with serde default; `FRAMES_VERSION` stays unless counted frames change |
+| C1 | GUI foundations: shared Toggle/Section/Collapsible/Select, motion and type tokens, focus ring, dead code (grep each before deleting), stale copy, `FX_*` env copies | done | See PAST.md |
+| A1 | PresentMon latency, animation-error and frame-type columns; normal range for latency; label sessions with driver frame generation | active | Check real CSV output and flags first. Fields are `Option` with serde default; `FRAMES_VERSION` stays unless counted frames change |
 | A3 | Warm-up tag after a driver or game-build change; within-session drift | pending | |
 | W1 | Wi-Fi passive sensing (WlanQueryInterface link quality/RSSI/rate, ACM scan notifications) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | pending | No real-time ETW (untested for WLAN-AutoConfig); no SSID/BSSID; never asks for location |
 | C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | pending | |
@@ -108,7 +108,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 
 ## Ideas found along the way
 Collected for the end-of-queue presentation; not approved.
-- (none yet)
+- **Per-frame CPU vs GPU verdict.** PresentMon 2.6 already gives `MsCPUBusy` and `MsCPUWait` for every frame (seen in real output, 2026-11-30). Next to `MsGPUBusy`, that names the limit frame by frame, from the game's own frames, instead of from whole-PC load counters. Could make the bottleneck verdict sharper and per-moment (e.g. "graphics-limited in town, processor-limited in raids").
+- **Latency without watching input.** `MsPCLatency` comes from the game's own Reflex markers (WoW has a low-latency setting), so FX can show latency without tracking keyboard or mouse at all. Click-to-photon needs input tracking, which FX keeps off.
 
 ## Roadmap phases and gates
 | Phase | Content | Status |

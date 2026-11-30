@@ -5,6 +5,7 @@ import Modal from "./Modal";
 import { api, errorText, fileUrl, steamCapsule, type Candidate, type Kind } from "../lib/api";
 import { hueFor, monogram, SOURCE_LABELS } from "../lib/format";
 import { useStore, type DiscoveryTab } from "../lib/store";
+import { Select } from "./ui";
 
 const PAGE = 120;
 
@@ -139,7 +140,7 @@ export default function DiscoveryModal() {
           <button className="btn" onClick={() => setChecked(allChecked ? new Set() : new Set(visible.map((r) => r.key)))} disabled={!visible.length}>
             {allChecked ? "Deselect All" : "Select All"}
           </button>
-          <span className="ml-2 text-[12px] tabular-nums text-zinc-500">{checked.size} selected</span>
+          <span className="ml-2 text-small tabular-nums text-zinc-500">{checked.size} selected</span>
           <span className="flex-1" />
           {tab === "new" ? (
             <button className="btn" onClick={ignoreSelected} disabled={!checked.size || !!busy}>
@@ -168,7 +169,7 @@ export default function DiscoveryModal() {
             role="tab"
             aria-selected={tab === t}
             onClick={() => switchTab(t)}
-            className={`rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+            className={`rounded-md px-3 py-1.5 text-body font-medium transition-colors ${
               tab === t ? "bg-white/[0.08] text-zinc-100" : "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300"
             }`}
           >
@@ -177,7 +178,7 @@ export default function DiscoveryModal() {
         ))}
       </div>
       {visible.length === 0 ? (
-        <p className="px-6 py-10 text-center text-[13px] text-zinc-500">
+        <p className="px-6 py-10 text-center text-body text-zinc-500">
           {tab === "new" ? "Nothing new here." : "Nothing ignored. Items you ignore show up here so you can undo it."}
         </p>
       ) : (
@@ -227,22 +228,18 @@ const Row = memo(function Row({
       <Preview c={c} />
       <button className="min-w-0 flex-1 text-left" onClick={() => onToggle(c.key)}>
         <div className="flex items-center gap-2">
-          <span className="truncate text-[13.5px] font-medium text-zinc-100">{c.name}</span>
+          <span className="truncate text-lead font-medium text-zinc-100">{c.name}</span>
           {c.verified && <BadgeCheck size={14} className="shrink-0 text-emerald-400" aria-label="Verified store install" />}
         </div>
-        <p className="truncate font-mono text-[11px] text-zinc-500" title={c.path ?? c.launchUri ?? ""}>
+        <p className="truncate font-mono text-cap text-zinc-500" title={c.path ?? c.launchUri ?? ""}>
           {c.installDir ?? c.path ?? c.launchUri}
         </p>
       </button>
-      <span className="shrink-0 rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-zinc-300">{SOURCE_LABELS[c.source] ?? c.source}</span>
-      <select
-        value={c.kind}
-        onChange={(e) => onKind(c.key, e.target.value as Kind)}
-        className="shrink-0 rounded-md bg-black/40 px-2 py-1 text-[12px] text-zinc-300 outline-none inner-line"
-      >
+      <span className="shrink-0 rounded-md bg-white/[0.06] px-2 py-0.5 text-cap font-medium text-zinc-300">{SOURCE_LABELS[c.source] ?? c.source}</span>
+      <Select value={c.kind} onChange={(e) => onKind(c.key, e.target.value as Kind)} size="sm" className="shrink-0">
         <option value="game">Game</option>
         <option value="app">App</option>
-      </select>
+      </Select>
     </motion.li>
   );
 });
@@ -287,7 +284,7 @@ function Preview({ c }: { c: Candidate }) {
       ) : icon ? (
         <img src={icon} alt="" className="size-7 object-contain" />
       ) : (
-        <span className="text-[13px] font-bold text-white/75">{monogram(c.name)}</span>
+        <span className="text-body font-bold text-white/75">{monogram(c.name)}</span>
       )}
     </div>
   );

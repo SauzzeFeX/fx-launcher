@@ -91,7 +91,7 @@ fn run_session(app: &AppHandle, item: Item) {
         let mut notes: Vec<String> = states.values().filter_map(|v| v.get("notice").and_then(|n| n.as_str())).map(String::from).collect();
         hook_states = states;
         if !errors.is_empty() {
-            notes.push(format!("Optimizer warnings: {}", errors.join("; ")));
+            notes.push(format!("Game boost warnings: {}", errors.join("; ")));
         }
         if !notes.is_empty() {
             emit(app, item.id, "optimizing", Some(notes.join(" ")));

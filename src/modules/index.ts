@@ -18,23 +18,3 @@ export const MODULES: AppModule[] = [
 export function moduleForRoute(route: string): AppModule | undefined {
   return MODULES.find((m) => m.route === route);
 }
-
-export async function runBeforeLaunch(ctx: Parameters<NonNullable<AppModule["onBeforeLaunch"]>>[0]) {
-  for (const m of MODULES) {
-    try {
-      await m.onBeforeLaunch?.(ctx);
-    } catch (e) {
-      console.warn(`[module:${m.id}] onBeforeLaunch failed`, e);
-    }
-  }
-}
-
-export async function runAfterExit(ctx: Parameters<NonNullable<AppModule["onAfterExit"]>>[0]) {
-  for (const m of MODULES) {
-    try {
-      await m.onAfterExit?.(ctx);
-    } catch (e) {
-      console.warn(`[module:${m.id}] onAfterExit failed`, e);
-    }
-  }
-}

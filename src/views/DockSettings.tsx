@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Keyboard, RotateCcw } from "lucide-react";
-import { Toggle } from "../components/LaunchProfileModal";
+import { Select, Toggle } from "../components/ui";
 import { ColorField, Slider } from "./AppearanceSettings";
 import { api, type DockSettings as Dock, type MonitorInfo } from "../lib/api";
 import { useStore } from "../lib/store";
@@ -81,10 +81,9 @@ export default function DockSettings() {
           </Row>
           {monitors.length > 1 && (
             <Row label="Monitor">
-              <select
+              <Select
                 value={d.monitor}
                 onChange={(e) => update({ monitor: e.target.value }, true)}
-                className="rounded-md bg-black/40 px-2 py-1.5 text-[13px] text-zinc-200 outline-none inner-line"
               >
                 <option value="">Primary display</option>
                 {monitors.map((m, i) => (
@@ -93,7 +92,7 @@ export default function DockSettings() {
                     {m.primary ? " (primary)" : ""}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Row>
           )}
           <Slider label="Size" value={d.size} min={70} max={140} unit="%" onChange={(v) => update({ size: v })} />
@@ -110,7 +109,7 @@ export default function DockSettings() {
           </Row>
 
           <div className="grid gap-2">
-            <span className="text-[13px] text-zinc-300">Paper</span>
+            <span className="text-body text-zinc-300">Paper</span>
             <div className="grid grid-cols-3 gap-2">
               {PAPERS.map(([id, label, detail]) => {
                 const pp = paperFor({ ...settings, dock: { ...d, paper: id } });
@@ -126,8 +125,8 @@ export default function DockSettings() {
                       <span className="flex-1" style={{ background: pp.p2 }} />
                       <span className="flex-1" style={{ background: pp.p3 }} />
                     </span>
-                    <span className="text-[12.5px] font-medium text-zinc-100">{label}</span>
-                    <span className="text-[11px] leading-snug text-zinc-500">{detail}</span>
+                    <span className="text-body font-medium text-zinc-100">{label}</span>
+                    <span className="text-cap leading-snug text-zinc-500">{detail}</span>
                     {active && (
                       <span className="absolute top-1.5 right-1.5 grid size-4 place-items-center rounded-full bg-accent-400 text-zinc-950">
                         <Check size={11} strokeWidth={3} />
@@ -144,12 +143,12 @@ export default function DockSettings() {
                 <ColorField label="Shortcuts strip" value={d.color3} onChange={(v) => update({ color3: v })} />
               </div>
             )}
-            {d.paper === "custom" && <p className="text-[11.5px] text-zinc-500">Text colour on each strip is picked automatically so it stays readable. Highlights use <span style={{ color: p.accent }}>this colour</span>.</p>}
+            {d.paper === "custom" && <p className="text-small text-zinc-500">Text colour on each strip is picked automatically so it stays readable. Highlights use <span style={{ color: p.accent }}>this colour</span>.</p>}
           </div>
 
           <Row label="Shortcut" detail={hotkeyErr ?? "Opens and closes the dock from anywhere. Click, then press the keys. Backspace clears it."}>
             <button
-              className={`btn min-w-40 justify-center font-mono text-[12.5px] ${recording ? "ring-1 ring-accent-400" : ""} ${hotkeyErr ? "text-rose-300" : ""}`}
+              className={`btn min-w-40 justify-center font-mono text-body ${recording ? "ring-1 ring-accent-400" : ""} ${hotkeyErr ? "text-rose-300" : ""}`}
               onClick={() => setRecording(true)}
               onBlur={() => setRecording(false)}
               onKeyDown={(e) => {
@@ -208,8 +207,8 @@ function Row({ label, detail, children }: { label: string; detail?: string; chil
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="grid gap-0.5">
-        <span className="text-[13px] text-zinc-300">{label}</span>
-        {detail && <span className="max-w-sm text-[11.5px] text-zinc-500">{detail}</span>}
+        <span className="text-body text-zinc-300">{label}</span>
+        {detail && <span className="max-w-sm text-small text-zinc-500">{detail}</span>}
       </span>
       {children}
     </div>
@@ -223,7 +222,7 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
         <button
           key={id}
           onClick={() => onChange(id)}
-          className={`rounded-md px-3 py-1.5 text-[12.5px] transition-colors ${value === id ? "bg-white/[0.1] text-zinc-50" : "text-zinc-400 hover:text-zinc-200"}`}
+          className={`rounded-md px-3 py-1.5 text-body transition-colors ${value === id ? "bg-white/[0.1] text-zinc-50" : "text-zinc-400 hover:text-zinc-200"}`}
         >
           {label}
         </button>

@@ -7,6 +7,7 @@ import Modal from "./Modal";
 import type { Item, ItemInfo } from "../lib/api";
 import { useStore } from "../lib/store";
 import { checkUpdates, launch, openStore, selectVariant, storeName } from "../lib/actions";
+import { snap, fast } from "../lib/motion";
 
 /** Show the picker for games that have editions, even with just one installed
  *  (WoW: so people learn Classic etc. can be added from Battle.net). */
@@ -73,16 +74,16 @@ export function VersionMenu() {
           key={item.id + ":" + menu.x + ":" + menu.y}
           initial={{ opacity: 0, scale: 0.94 }}
           animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.1 } }}
-          transition={{ type: "spring", stiffness: 600, damping: 36 }}
+          exit={{ opacity: 0, scale: 0.96, transition: { duration: fast } }}
+          transition={snap}
           style={{ left: pos.x, top: pos.y, transformOrigin: "top left" }}
           className="glass fixed z-[60] w-72 rounded-xl p-1.5 shadow-2xl shadow-black/60"
           role="dialog"
           aria-label={`Game version for ${item.name}`}
           onContextMenu={(e) => e.preventDefault()}
         >
-          <p className="truncate px-3 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">{item.name} · version</p>
-          {busy && <p className="px-3 pb-1 text-[11.5px] text-zinc-400">Close the game to switch versions.</p>}
+          <p className="truncate px-3 pt-1.5 pb-1 text-cap font-semibold tracking-wide text-zinc-500 uppercase">{item.name} · version</p>
+          {busy && <p className="px-3 pb-1 text-small text-zinc-400">Close the game to switch versions.</p>}
           {variants.map((v) => (
             <button
               key={v.product}
@@ -96,10 +97,10 @@ export function VersionMenu() {
             >
               <span className="mt-0.5 w-4 text-accent-300">{v.selected && <Check size={15} />}</span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-zinc-100">{v.name}</span>
-                <span className="block text-[11.5px] text-zinc-500">{v.version ? `Version ${v.version}` : "Version unknown"}</span>
+                <span className="block text-body font-medium text-zinc-100">{v.name}</span>
+                <span className="block text-small text-zinc-500">{v.version ? `Version ${v.version}` : "Version unknown"}</span>
                 {v.updateTo && (
-                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-cap font-medium text-amber-200">
                     <CircleArrowDown size={12} /> Update to {v.updateTo}
                   </span>
                 )}
@@ -107,12 +108,12 @@ export function VersionMenu() {
             </button>
           ))}
           <div className="my-1 h-px bg-white/[0.06]" />
-          <p className="px-3 pt-1 pb-2 text-[11.5px] leading-snug text-zinc-400">
+          <p className="px-3 pt-1 pb-2 text-small leading-snug text-zinc-400">
             Other versions (like Classic) are installed from Battle.net, then show up here. Switching accounts happens in Battle.net, not here.
           </p>
           <div className="flex gap-1.5 px-1.5 pb-1.5">
             <button
-              className="btn flex-1 justify-center text-[12.5px]"
+              className="btn flex-1 justify-center text-body"
               onClick={() => {
                 set({ versionMenu: null });
                 openStore(item);
@@ -121,7 +122,7 @@ export function VersionMenu() {
               <ExternalLink size={14} /> Open Battle.net
             </button>
             <button
-              className="btn flex-1 justify-center text-[12.5px]"
+              className="btn flex-1 justify-center text-body"
               disabled={checking}
               onClick={async () => {
                 setChecking(true);
@@ -184,7 +185,7 @@ export function UpdatePrompt() {
         </>
       }
     >
-      <div className="grid gap-2 p-6 text-[13.5px] leading-relaxed text-zinc-300">
+      <div className="grid gap-2 p-6 text-lead leading-relaxed text-zinc-300">
         <p>
           {info?.update?.latest ? (
             <>

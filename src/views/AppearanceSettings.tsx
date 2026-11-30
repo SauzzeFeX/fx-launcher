@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import { Check, RotateCcw } from "lucide-react";
-import { Toggle } from "../components/LaunchProfileModal";
+import { Select, Toggle } from "../components/ui";
 import { useStore } from "../lib/store";
 import { DEFAULT_APPEARANCE, FONTS, THEME_PRESETS } from "../lib/theme";
 import type { Appearance } from "../lib/api";
@@ -38,7 +38,7 @@ export default function AppearanceSettings() {
               key={p.id}
               whileTap={{ scale: 0.96 }}
               onClick={() => update({}, p.id)}
-              className={`relative flex flex-col items-center gap-2 rounded-xl p-3 text-[12px] transition-colors inner-line ${
+              className={`relative flex flex-col items-center gap-2 rounded-xl p-3 text-small transition-colors inner-line ${
                 active ? "bg-white/[0.08] text-zinc-50" : "bg-white/[0.03] text-zinc-400 hover:bg-white/[0.05]"
               }`}
             >
@@ -60,7 +60,7 @@ export default function AppearanceSettings() {
           <ColorField label="Secondary" value={a.accent2} onChange={(v) => update({ accent2: v }, "custom")} />
           <ColorField label="Background" value={a.background} onChange={(v) => update({ background: v })} />
         </div>
-        <p className="-mt-1 text-[11.5px] text-zinc-500">Picking an accent or secondary color switches to the Custom theme.</p>
+        <p className="-mt-1 text-small text-zinc-500">Picking an accent or secondary color switches to the Custom theme.</p>
 
         <Slider label="Panel opacity" value={a.glassOpacity} min={20} max={100} unit="%" onChange={(v) => update({ glassOpacity: v })} />
         <Slider
@@ -84,19 +84,18 @@ export default function AppearanceSettings() {
           note={settings.reducedMotion ? "Off while Performance Mode is on" : undefined}
         />
 
-        <label className="flex items-center justify-between gap-3 text-[13px] text-zinc-300">
+        <label className="flex items-center justify-between gap-3 text-body text-zinc-300">
           Font
-          <select
+          <Select
             value={a.font}
             onChange={(e) => update({ font: e.target.value })}
-            className="rounded-md bg-black/40 px-2 py-1.5 text-[13px] text-zinc-200 outline-none inner-line"
           >
             {Object.entries(FONTS).map(([id, f]) => (
               <option key={id} value={id}>
                 {f.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -106,7 +105,7 @@ export default function AppearanceSettings() {
         <button className="btn" onClick={() => update({ ...DEFAULT_APPEARANCE }, "aurora")}>
           <RotateCcw size={15} /> Reset appearance
         </button>
-        <span className="text-[12px] text-zinc-500">
+        <span className="text-small text-zinc-500">
           Window material: <span className="text-zinc-300">{windowEffect === "none" ? "solid (Mica/Acrylic unavailable)" : windowEffect}</span>
         </span>
       </div>
@@ -117,10 +116,10 @@ export default function AppearanceSettings() {
 export function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <label className="grid gap-1.5">
-      <span className="text-[12px] text-zinc-400">{label}</span>
+      <span className="text-small text-zinc-400">{label}</span>
       <span className="flex items-center gap-2 rounded-lg bg-black/35 px-2 py-1.5 inner-line">
         <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="size-6 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0" />
-        <span className="font-mono text-[12px] text-zinc-300 uppercase">{value}</span>
+        <span className="font-mono text-small text-zinc-300 uppercase">{value}</span>
       </span>
     </label>
   );
@@ -145,12 +144,12 @@ export function Slider({
 }) {
   return (
     <label className="grid gap-1.5">
-      <span className="flex items-baseline justify-between text-[13px] text-zinc-300">
+      <span className="flex items-baseline justify-between text-body text-zinc-300">
         <span>
           {label}
-          {note && <span className="ml-2 text-[11px] text-zinc-500">{note}</span>}
+          {note && <span className="ml-2 text-cap text-zinc-500">{note}</span>}
         </span>
-        <span className="font-mono text-[12px] tabular-nums text-zinc-400">
+        <span className="font-mono text-small tabular-nums text-zinc-400">
           {value}
           {unit}
         </span>

@@ -22,7 +22,8 @@ import { useStore, type View } from "./lib/store";
 import { addPaths, applyInfo, launch, openStore, refreshInfo, storeName } from "./lib/actions";
 import { applyTheme } from "./lib/theme";
 import { checkAppUpdate } from "./lib/appUpdate";
-import { moduleForRoute, runAfterExit } from "./modules";
+import { moduleForRoute } from "./modules";
+import { base } from "./lib/motion";
 
 export default function App() {
   const view = useStore((s) => s.view);
@@ -82,7 +83,6 @@ export default function App() {
         if (payload.state === "exited" || payload.state === "untracked" || payload.state === "error") {
           const { [payload.id]: _, ...rest } = st.launch;
           st.set({ launch: rest });
-          if (item && payload.state === "exited") runAfterExit({ item });
           if (payload.state === "error") st.toast(payload.message ?? `${item?.name ?? "Item"} failed to launch.`, "error");
           else if (payload.state === "untracked" && payload.message) st.toast(payload.message, "info");
         } else {
@@ -195,7 +195,7 @@ export default function App() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.18, ease: "easeOut" }}
+              transition={{ duration: base, ease: "easeOut" }}
             >
               {view === "settings" ? <SettingsView /> : ModuleView ? <ModuleView /> : <Library />}
             </motion.div>

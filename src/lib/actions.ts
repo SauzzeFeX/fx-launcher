@@ -2,7 +2,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type Item, type ItemInfo } from "./api";
 import { useStore } from "./store";
-import { runBeforeLaunch } from "../modules";
 
 /** `anyway`: skip the "update waiting" question. */
 /** Resolves false only when the launch itself failed. */
@@ -27,7 +26,6 @@ export async function launch(item: Item, anyway = false): Promise<boolean> {
   }
   const st = useStore.getState();
   st.set({ launch: { ...st.launch, [item.id]: "launching" } });
-  await runBeforeLaunch({ item });
   try {
     const notice = await api.launchItem(item.id);
     if (notice) {

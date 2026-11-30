@@ -2,6 +2,16 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## C1 GUI foundations (2026-11-30)
+- `src/components/ui.tsx`: shared Switch, Toggle, Section, Disclosure (collapsible heading) and Select (sizes sm/md/lg, keyboard focus ring). Screens no longer import Toggle from LaunchProfileModal or Section from SettingsView.
+- `src/lib/motion.ts`: springs `snap` (menus, highlights), `glide` (panels, cards), `pop` (badges) and fades `fast`/`base` replace nine hand-set configs. The card tilt spring and the slow ambient animations stay local.
+- Type scale in `@theme`: `text-cap` 11, `text-small` 12, `text-body` 13, `text-lead` 14 (font size only). Display sizes and the 10px count badge stay.
+- Global `:focus-visible` outline in the base layer, so elements with their own ring keep it.
+- Removed: `.btn-danger`, the unused frontend launch hooks, needless exports.
+- Wording: "Game boost" in the launch profile, "Boosting" on cards, the bottleneck check intro (frame timing too), readable fix names and a plainer change-log line, one name for the bottleneck check.
+- User commands get `FX_*` variables; `NEXUS_*` still set (test `commands_see_new_and_old_variable_names`).
+- Sonnet review: no bugs. Nits fixed: dropdown sizes (the game picker kept its larger look), DiscoveryModal uses Select, change-log wording.
+
 ## Independent review fixes (2026-11-30)
 A Fable review of the work against the roadmap found these; all fixed except where noted. Sonnet reviewed the fixes: no significant bugs.
 - **Noise floor too tight:** now 2 × sample standard deviation (see Normal-play noise floor), and "Did it help?" needs 2 sessions after a change.

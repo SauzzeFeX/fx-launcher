@@ -39,7 +39,7 @@ export default function Cover({ item, className = "" }: { item: Item; className?
       ) : (
         <span className="font-display text-[clamp(1.6rem,4vw,2.6rem)] font-bold tracking-tight text-white/85">{monogram(item.name)}</span>
       )}
-      <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/70 to-transparent px-3 pt-8 pb-3 text-center text-[12px] font-medium text-white/90">
+      <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/70 to-transparent px-3 pt-8 pb-3 text-center text-small font-medium text-white/90">
         {item.name}
       </span>
     </div>

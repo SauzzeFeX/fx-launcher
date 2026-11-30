@@ -15,7 +15,7 @@ const TITLES: Record<string, string> = {
   recent: "Recently Played",
 };
 
-export function itemsForView(items: Item[], view: View): Item[] {
+function itemsForView(items: Item[], view: View): Item[] {
   const visible = items.filter((i) => !i.hidden);
   switch (view) {
     case "games":

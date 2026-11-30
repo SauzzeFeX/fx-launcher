@@ -92,7 +92,7 @@ pub struct CommandOutput {
     pub timed_out: bool,
 }
 
-/// Item details reach the user's command line through `%NEXUS_*%`, which cmd
+/// Item details reach the user's command line through `%FX_*%`, which cmd
 /// expands *before* parsing, so a game named `A & calc` would run `calc`.
 /// Strip the characters cmd treats as syntax.
 fn cmd_safe(v: &str) -> String {
@@ -100,20 +100,26 @@ fn cmd_safe(v: &str) -> String {
 }
 
 /// Runs a user-configured command line through `cmd /C` with a timeout.
-/// Item details are exposed as NEXUS_* environment variables.
+/// Item details are exposed as FX_* environment variables, and under the
+/// older NEXUS_* names so existing scripts keep working.
 pub fn run_command_line(line: &str, phase: &str, item: Option<&Item>, timeout: Duration) -> Result<CommandOutput> {
     let mut cmd = Command::new("cmd.exe");
     cmd.raw_arg(format!("/D /S /C \"{line}\""))
-        .env("NEXUS_PHASE", phase)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW);
+    let mut vars = vec![("PHASE", phase.to_string())];
     if let Some(i) = item {
-        cmd.env("NEXUS_ITEM_ID", i.id.to_string())
-            .env("NEXUS_ITEM_NAME", cmd_safe(&i.name))
-            .env("NEXUS_ITEM_PATH", cmd_safe(i.path.as_deref().unwrap_or("")))
-            .env("NEXUS_ITEM_URI", cmd_safe(i.launch_uri.as_deref().unwrap_or("")));
+        vars.extend([
+            ("ITEM_ID", i.id.to_string()),
+            ("ITEM_NAME", cmd_safe(&i.name)),
+            ("ITEM_PATH", cmd_safe(i.path.as_deref().unwrap_or(""))),
+            ("ITEM_URI", cmd_safe(i.launch_uri.as_deref().unwrap_or(""))),
+        ]);
+    }
+    for (k, v) in vars {
+        cmd.env(format!("FX_{k}"), &v).env(format!("NEXUS_{k}"), v);
     }
     let mut child = cmd.spawn().map_err(|e| anyhow!("could not start command: {e}"))?;
     let mut out = child.stdout.take();
@@ -301,6 +307,12 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn commands_see_new_and_old_variable_names() {
+        let o = run_command_line("echo %FX_PHASE%-%NEXUS_PHASE%", "scan", None, Duration::from_secs(10)).unwrap();
+        assert_eq!(o.stdout.trim(), "scan-scan");
+    }
 
     #[test]
     fn parses_powercfg_output() {

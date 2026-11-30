@@ -3,7 +3,7 @@ import { Eye, EyeOff, ImageDown, KeyRound, RefreshCw, RotateCcw } from "lucide-r
 import { getVersion } from "@tauri-apps/api/app";
 import Logo from "../components/Logo";
 import { checkAppUpdate } from "../lib/appUpdate";
-import { Toggle } from "../components/LaunchProfileModal";
+import { Section, Toggle } from "../components/ui";
 import AppearanceSettings from "./AppearanceSettings";
 import DockSettings from "./DockSettings";
 import { api, errorText } from "../lib/api";
@@ -77,14 +77,14 @@ export default function SettingsView() {
 
         <Section title="Artwork">
           <label className="grid gap-1.5 rounded-xl bg-white/[0.03] p-4 inner-line">
-            <span className="flex items-center gap-2 text-[13.5px] font-medium text-zinc-100">
+            <span className="flex items-center gap-2 text-lead font-medium text-zinc-100">
               <KeyRound size={15} className="text-accent-300" /> SteamGridDB API key (optional)
             </span>
-            <span className="text-[12px] text-zinc-400">
+            <span className="text-small text-zinc-400">
               Unlocks community covers for non-Steam games. Get a free key at steamgriddb.com → Preferences → API. Stored locally only.
             </span>
             <input
-              className="field mt-2 font-mono text-[13px]"
+              className="field mt-2 font-mono text-body"
               type="password"
               value={key}
               placeholder="Paste your key"
@@ -152,8 +152,8 @@ export default function SettingsView() {
           <div className="flex items-center gap-4 rounded-xl bg-white/[0.03] p-4 inner-line">
             <Logo size={40} />
             <div className="min-w-0 flex-1">
-              <p className="text-[13.5px] font-semibold text-zinc-100">{appName}</p>
-              <p className="text-[12px] text-zinc-400">{version ? `Version ${version}` : ""} · Updates install automatically when you accept them.</p>
+              <p className="text-lead font-semibold text-zinc-100">{appName}</p>
+              <p className="text-small text-zinc-400">{version ? `Version ${version}` : ""} · Updates install automatically when you accept them.</p>
             </div>
             <button
               className="btn"
@@ -170,14 +170,5 @@ export default function SettingsView() {
         </Section>
       </div>
     </div>
-  );
-}
-
-export function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="grid gap-3">
-      <h2 className="px-1 text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">{title}</h2>
-      {children}
-    </section>
   );
 }

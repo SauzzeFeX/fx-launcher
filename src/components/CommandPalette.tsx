@@ -8,6 +8,7 @@ import { launch, pickAndAddApp, scanCustomFolder } from "../lib/actions";
 import { MODULES } from "../modules";
 import type { Item } from "../lib/api";
 import { formatPlaytime } from "../lib/format";
+import { snap, glide, fast } from "../lib/motion";
 
 type Entry =
   | { type: "item"; id: string; label: string; item: Item }
@@ -90,13 +91,13 @@ export default function CommandPalette() {
   return (
     <AnimatePresence>
       {open && (
-        <motion.div className="fixed inset-0 z-[55] flex justify-center pt-[12vh]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}>
+        <motion.div className="fixed inset-0 z-[55] flex justify-center pt-[12vh]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: fast }}>
           <div className="absolute inset-0 bg-black/50" onClick={close} />
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: -10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: -6 }}
-            transition={{ type: "spring", stiffness: 520, damping: 34 }}
+            transition={glide}
             className="glass relative flex h-fit max-h-[60vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl shadow-2xl shadow-black/60"
           >
             <div className="flex items-center gap-3 border-b border-white/[0.06] px-4">
@@ -121,7 +122,7 @@ export default function CommandPalette() {
                   onClick={() => activate(e)}
                   className={`relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left ${sel === idx ? "text-zinc-50" : "text-zinc-300"}`}
                 >
-                  {sel === idx && <motion.span layoutId="palette-sel" transition={{ type: "spring", stiffness: 700, damping: 45 }} className="absolute inset-0 rounded-lg bg-white/[0.08]" />}
+                  {sel === idx && <motion.span layoutId="palette-sel" transition={snap} className="absolute inset-0 rounded-lg bg-white/[0.08]" />}
                   {e.type === "item" ? (
                     <span className="relative h-9 w-6 shrink-0 overflow-hidden rounded-[4px]">
                       <Cover item={e.item} />
@@ -131,9 +132,9 @@ export default function CommandPalette() {
                       <e.icon size={16} />
                     </span>
                   )}
-                  <span className="relative flex-1 truncate text-[13.5px]">{e.label}</span>
+                  <span className="relative flex-1 truncate text-lead">{e.label}</span>
                   {e.type === "item" && (
-                    <span className="relative text-[11px] text-zinc-500">
+                    <span className="relative text-cap text-zinc-500">
                       {e.item.totalPlaytimeSeconds > 0 ? formatPlaytime(e.item.totalPlaytimeSeconds) : "Launch"}
                     </span>
                   )}

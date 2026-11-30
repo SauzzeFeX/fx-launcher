@@ -94,14 +94,14 @@ export default function ArtworkPicker() {
       <div className="flex gap-6 p-6">
         {item && (
           <div className="w-36 shrink-0">
-            <p className="mb-2 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">Current</p>
+            <p className="mb-2 text-cap font-semibold tracking-wide text-zinc-500 uppercase">Current</p>
             <div className="aspect-[2/3] overflow-hidden rounded-lg inner-line">
               <Cover item={item} />
             </div>
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <p className="mb-2 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">Online covers</p>
+          <p className="mb-2 text-cap font-semibold tracking-wide text-zinc-500 uppercase">Online covers</p>
           {options === null ? (
             <div className="flex items-center gap-2 py-10 text-sm text-zinc-400">
               <Loader2 size={16} className="animate-spin" /> Looking for covers…
@@ -124,7 +124,7 @@ export default function ArtworkPicker() {
                   className="group relative aspect-[2/3] overflow-hidden rounded-lg bg-zinc-900 inner-line"
                 >
                   <img src={o.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-full object-cover" />
-                  <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-zinc-300">{o.source}</span>
+                  <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 py-0.5 text-cap text-zinc-300">{o.source}</span>
                   <span className="absolute inset-0 grid place-items-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
                     {busy === o.url ? <Loader2 className="animate-spin" /> : <Check />}
                   </span>
@@ -133,7 +133,7 @@ export default function ArtworkPicker() {
             </div>
           )}
           {!hasKey && options && options.length > 0 && (
-            <p className="mt-4 text-[12px] text-zinc-500">Tip: a SteamGridDB API key (Settings) unlocks community covers for non-Steam games.</p>
+            <p className="mt-4 text-small text-zinc-500">Tip: a SteamGridDB API key (Settings) unlocks community covers for non-Steam games.</p>
           )}
         </div>
       </div>

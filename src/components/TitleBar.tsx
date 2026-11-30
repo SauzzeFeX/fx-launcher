@@ -25,7 +25,7 @@ export default function TitleBar() {
 
   return (
     <div data-tauri-drag-region className="relative z-40 flex h-9 shrink-0 items-center justify-between pl-4">
-      <div data-tauri-drag-region className="pointer-events-none flex items-center gap-2 text-[12px] font-semibold tracking-wide text-zinc-300">
+      <div data-tauri-drag-region className="pointer-events-none flex items-center gap-2 text-small font-semibold tracking-wide text-zinc-300">
         <Logo size={18} />
         {appName}
       </div>
