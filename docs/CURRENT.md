@@ -1,6 +1,6 @@
 # Roadmap: Autonomous Gaming Runtime (approved 2026-11-30)
 
-**Now (2026-12-01, session 06011ec5):** building the P2 stutter black box (passive, from data FX already collects). A resume job should not start parallel work on this repo while this line is here.
+**Status (2026-11-30): nothing actionable; blocked on the user.** P1 and the passive P2 stutter black box are done. Every remaining item needs a game session, Performance Log Users, admin, or a system change (see Gates). A resume job should do nothing until the user unblocks a gate.
 **Do not start without the user:** network ETW lane (S0-1), change-point regression alerts (needs the noise floor), anything in P3 (EcoQoS, action registry, upload shaping), P4 and later.
 The user approved the whole roadmap without approval between phases, provided each phase passes its gates. Stop and ask on: significant architecture changes, unresolved anti-cheat concerns, security or privacy risks, destructive changes, or failed gates that can't be resolved safely. Research features stay separate from production until shown feasible and safe.
 
@@ -51,6 +51,12 @@ Gates. "Blocked" means it needs a game launch, Performance Log Users, admin, or 
 - Independent review (Sonnet): no important findings. Fixed: misplaced doc comment, unreadable log rows now skipped instead of emptying the list, "Applied." outcome on fix rows, unknown present modes no longer counted as "Other", one percentile helper, clearer GPU-busy label.
 - Also fixed after review: enabling frame timing when it was already on is now logged as Skipped ("Already on; nothing changed."), not Applied; the external scan row is Persistent scope (FX can't undo it).
 - Known limits, left as is: frame pacing is computed across the gaps between counted samples (small effect); FX memory sums working sets (shared WebView pages counted twice, so it is an upper bound); the CPU delta per pid has no creation-time check inside one 1 s tick; the log keeps the newest 2000 rows; turning off optimize-on-launch from "Did it help?" is a setting change with no log row; the change log refreshes when opened, not after an undo elsewhere.
+
+## P2 stutter black box (2026-11-30, commit 2c478b2 + review fixes)
+- `perfcheck/blackbox.rs`: up to 5 of the worst stutter seconds (by slowest frame, at least 5 s apart, counted gameplay only), each with that second's readings next to the session medians and the busiest other program (summed per program name). Built only from the per-second samples FX already records. Shown as "Around the worst stutters" (collapsed), worded as what was happening, not the cause. Not used by the verdict; not in the opt-in summary. About 1.5 KB per report.
+- Unverified live: needs a game session with stutters. Unit tests use synthetic samples. This PC has no saved reports, so old-report loading is covered by serde defaults and a unit test only.
+- Review (Sonnet): no important findings. Fixed: busiest program summed per name; Skipped frame-timing rows say there is nothing to undo; table labels don't wrap; `aria-expanded` on the toggle.
+- Not built (gated): network ETW lane (S0-1), change-point regression alerts (needs the noise floor).
 
 # Previous work: frame timing + proof-of-fix (started 2026-11-29)
 
@@ -114,3 +120,9 @@ Release-blocking. FX never reads or writes game memory, injects code, hooks grap
 - Review (Sonnet) fixed: release workflow wasn't running the binary check; `SendInput` source rule; incomplete scans now Strict, depth 6, more markers; mapped-drive games fall back to name matching; snapshot failures end a session after ~5 min; chip renamed. Not changed: failed path lookups stay cached per process (low); FX can no longer pull itself in front of a fullscreen game (by design).
 - `sysinfo` was removed (it opened processes with `PROCESS_VM_READ` and enumerated modules).
 - Still to do: official compatibility guidance from Riot, Easy Anti-Cheat, BattlEye, Activision and Blizzard; no game was launched to test.
+
+## Design notes for gated phases (not built)
+- **Experiments (P4).** Within-session A/B blocks of a few minutes, order randomized per session (ABBA-style counterbalancing), a washout period discarded after each switch (carryover), block-level means instead of per-second values (autocorrelation), blocks rejected when workload markers differ (scene/FPS cap/resolution/background load), one primary metric per experiment with Holm correction when several are reported, sequential stopping with a pre-set alpha-spending rule, and a minimum meaningful effect taken from the per-game noise floor (G0). Nothing starts until the noise floor is measured.
+- **Regression alerts (P2, held).** Change-point detection needs the same noise floor to set its false-alarm rate, so it waits on G0.
+- **Research track (separate from production).** Game-state recognition without capture, Windows ML/NPU, digital twins. Post-session computer vision only on recordings the user makes, never real-time assistance. Each needs its own feasibility and safety gate before touching production code.
+- **Collective learning (future, opt-in).** Local only. `perfcheck/schema.rs` fixes the shape: numbers and closed-list values, no names, paths, hardware names, timestamps, ids or gameplay content. Nothing writes or sends it; any sharing feature is a new decision for the user.

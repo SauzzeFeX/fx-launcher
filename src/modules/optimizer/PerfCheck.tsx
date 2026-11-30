@@ -449,6 +449,7 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
   return (
     <div className="grid gap-1.5">
       <button
+        aria-expanded={open}
         className="flex items-center gap-1 text-left text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase"
         onClick={() => setOpen((o) => !o)}
       >
@@ -475,7 +476,7 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
               </thead>
               <tbody className="text-zinc-200">
                 <tr>
-                  <td className="pr-4 text-zinc-500">Slowest frame</td>
+                  <td className="pr-4 whitespace-nowrap text-zinc-500">Slowest frame</td>
                   <td className="pr-4 text-right">–</td>
                   {bb.moments.map((m) => (
                     <td key={m.t} className="pr-4 text-right">
@@ -485,7 +486,7 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
                 </tr>
                 {rows.map(([k, label, f]) => (
                   <tr key={k}>
-                    <td className="pr-4 text-zinc-500">{label}</td>
+                    <td className="pr-4 whitespace-nowrap text-zinc-500">{label}</td>
                     <td className="pr-4 text-right">{cell(bb.usual[k], f)}</td>
                     {bb.moments.map((m) => (
                       <td key={m.t} className="pr-4 text-right">
@@ -495,7 +496,7 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
                   </tr>
                 ))}
                 <tr>
-                  <td className="pr-4 text-zinc-500">Busiest other program</td>
+                  <td className="pr-4 whitespace-nowrap text-zinc-500">Busiest other program</td>
                   <td className="pr-4 text-right">–</td>
                   {bb.moments.map((m) => (
                     <td key={m.t} className="max-w-[9rem] truncate pr-4 text-right" title={m.topProgram ?? undefined}>

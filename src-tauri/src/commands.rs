@@ -499,6 +499,7 @@ pub async fn health_apply_fix(state: State<'_, AppState>, id: String) -> CmdResu
         if id == "frametiming" && db.get_setting(health::FRAMETIMING_KEY).ok().flatten().as_deref() == Some("existing") {
             let mut skipped = entry().outcome("Already on; nothing changed.");
             skipped.event = Event::Skipped;
+            skipped.rollback = "Nothing to undo: FX didn't change anything.".into();
             interventions::log(&db, skipped);
             return Ok(());
         }

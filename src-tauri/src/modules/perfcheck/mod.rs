@@ -1172,7 +1172,12 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         // The first tick after the game appears has no earlier snapshot to
         // compare with; skip it rather than record a half sample.
         if s.cpu.is_some() || snap.is_none() {
-            s.top_bg = bg_cpu_now.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, v)| (n.clone(), *v as f32));
+            // Per program, not per process, so multi-process apps aren't understated.
+            let mut by_name: HashMap<&str, f64> = HashMap::new();
+            for (n, v) in &bg_cpu_now {
+                *by_name.entry(n.as_str()).or_default() += v;
+            }
+            s.top_bg = by_name.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, v)| (n.to_string(), v as f32));
             if count_bg && s.rendering {
                 ctx.bg_samples += 1;
                 for (n, v) in bg_cpu_now {
