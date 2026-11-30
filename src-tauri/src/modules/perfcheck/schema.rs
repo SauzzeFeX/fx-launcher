@@ -130,6 +130,8 @@ mod tests {
                 addons: vec![crate::wow_addon::AddonTime { name: secret.into(), avg_ms: 1.0, ..Default::default() }],
                 ..Default::default()
             }),
+            // Game settings stay local too.
+            game_settings: Some([("graphicsviewdistance".to_string(), "1".to_string())].into()),
         }
     }
 

@@ -925,7 +925,8 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
                 </span>
               ) : (
                 <span className="text-zinc-400">
-                  learning its normal range, {Math.min(b.sessions, b.needed)} of {b.needed} sessions.
+                  learning its normal range{b.settingsChanged ? " at your current graphics settings" : ""}, {Math.min(b.sessions, b.needed)} of {b.needed}{" "}
+                  sessions.
                 </span>
               )}
             </div>

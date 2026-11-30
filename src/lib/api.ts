@@ -211,6 +211,8 @@ export interface Baseline {
   needed: number;
   avgFps: number | null;
   floor: NoiseFloor | null;
+  /** Learning restarted because the game's graphics settings changed. */
+  settingsChanged: boolean;
 }
 
 export interface PerfFinding {

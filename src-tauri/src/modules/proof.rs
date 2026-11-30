@@ -239,6 +239,17 @@ pub struct Baseline {
     /// Median of the recent sessions' average FPS.
     pub avg_fps: Option<f32>,
     pub floor: Option<Floor>,
+    /// Older sessions were left out because the game's graphics settings
+    /// changed since; learning restarted at the current settings.
+    pub settings_changed: bool,
+}
+
+/// The sessions that ran at the same game settings as the last one. Sessions
+/// at other settings aren't the same normal range. Games FX can't read
+/// settings for all match (None).
+fn same_settings<'a>(sorted: &[&'a Report]) -> Vec<&'a Report> {
+    let Some(last) = sorted.last() else { return Vec::new() };
+    sorted.iter().copied().filter(|r| r.game_settings == last.game_settings).collect()
 }
 
 pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
@@ -248,8 +259,9 @@ pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
     let mut out: Vec<Baseline> = ids
         .into_iter()
         .map(|id| {
-            let mut mine: Vec<&Report> = reports.iter().filter(|r| r.item_id == id && usable(r)).collect();
-            mine.sort_by_key(|r| r.created_at);
+            let mut all: Vec<&Report> = reports.iter().filter(|r| r.item_id == id && usable(r)).collect();
+            all.sort_by_key(|r| r.created_at);
+            let mine = same_settings(&all);
             let game = reports.iter().filter(|r| r.item_id == id).max_by_key(|r| r.created_at).map(|r| r.game.clone()).unwrap_or_default();
             let recent: Vec<&Report> = mine.iter().rev().take(LEARN_WINDOW).copied().collect();
             Baseline {
@@ -259,6 +271,7 @@ pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
                 needed: LEARN_SESSIONS,
                 avg_fps: metrics(&recent).map(|m| m.avg_fps),
                 floor: noise_floor(&mine),
+                settings_changed: mine.len() < all.len(),
             }
         })
         .collect();
@@ -300,9 +313,18 @@ fn pct_change(a: f32, b: f32) -> String {
 }
 
 fn caveat(fix: &str, before: &[&Report], after: &[&Report]) -> Option<String> {
-    let fp = |rs: &[&Report]| rs.iter().rev().find_map(|r| r.fingerprint.clone());
-    let (Some(a), Some(b)) = (fp(before), fp(after)) else { return None };
     let mut what = Vec::new();
+    // Before and after each come from one settings group (history is
+    // filtered); after can still differ.
+    if let (Some(b), Some(a)) = (before.last(), after.last()) {
+        if b.game_settings.is_some() && a.game_settings.is_some() && b.game_settings != a.game_settings {
+            what.push("the game's graphics settings");
+        }
+    }
+    let fp = |rs: &[&Report]| rs.iter().rev().find_map(|r| r.fingerprint.clone());
+    let (Some(a), Some(b)) = (fp(before), fp(after)) else {
+        return (!what.is_empty()).then(|| format!("{} also changed in between, so part of the difference may come from that.", capitalize(&what.join(" and "))));
+    };
     if a.gpu_driver != b.gpu_driver && !a.gpu_driver.is_empty() && !b.gpu_driver.is_empty() {
         what.push("your graphics driver");
     }
@@ -325,6 +347,7 @@ pub fn compare_game(e: &Experiment, item_id: i64, reports: &[Report]) -> GameRes
     let mut mine: Vec<&Report> = reports.iter().filter(|r| r.item_id == item_id && usable(r)).collect();
     mine.sort_by_key(|r| r.created_at);
     let history: Vec<&Report> = mine.iter().copied().filter(|r| r.created_at < e.applied_at).collect();
+    let history = same_settings(&history);
     let before: Vec<&Report> = history.iter().rev().take(PER_SIDE).rev().copied().collect();
     let after: Vec<&Report> = mine
         .iter()
@@ -591,5 +614,38 @@ mod tests {
         b.fingerprint = Some(Fingerprint { gpu_driver: "2".into(), display: "d".into(), power_plan: "q".into() });
         let c = caveat("boost", &[&a], &[&b]).unwrap();
         assert!(c.starts_with("Your graphics driver also changed"), "{c}");
+    }
+
+    fn with_settings(mut r: Report, view: &str) -> Report {
+        r.game_settings = Some([("graphicsviewdistance".to_string(), view.to_string())].into());
+        r
+    }
+
+    #[test]
+    fn learning_restarts_when_game_settings_change() {
+        // Two sessions before FX read settings, then two at new settings.
+        let rs = vec![
+            rep(1, 6, 10, 95.0, 37.0, 55.0),
+            rep(2, 6, 20, 96.0, 38.0, 54.0),
+            with_settings(rep(3, 6, 30, 80.0, 36.0, 56.0), "1"),
+            with_settings(rep(4, 6, 40, 82.0, 36.0, 50.0), "1"),
+        ];
+        let b = &baselines(&rs)[0];
+        assert_eq!((b.sessions, b.settings_changed, b.floor.is_none()), (2, true, true));
+        // A change judged against history keeps only the latest settings group.
+        let g = compare_game(&exp(35), 6, &rs);
+        assert!(g.text.contains("1 of 3"), "{}", g.text);
+        // Unchanged settings: nothing is left out.
+        let same: Vec<Report> = rs[2..].to_vec();
+        assert!(!baselines(&same)[0].settings_changed);
+    }
+
+    #[test]
+    fn caveat_names_changed_game_settings() {
+        let a = with_settings(rep(1, 7, 10, 100.0, 70.0, 1.0), "1");
+        let b = with_settings(rep(2, 7, 50, 100.0, 70.0, 1.0), "3");
+        let c = caveat("gamemode", &[&a], &[&b]).unwrap();
+        assert!(c.starts_with("The game's graphics settings also changed"), "{c}");
+        assert!(caveat("gamemode", &[&a], &[&a]).is_none());
     }
 }

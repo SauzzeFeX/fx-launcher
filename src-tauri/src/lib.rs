@@ -12,6 +12,7 @@ mod scanners;
 mod tray;
 mod versions;
 mod wow_addon;
+mod wow_config;
 mod win;
 
 use std::collections::HashSet;

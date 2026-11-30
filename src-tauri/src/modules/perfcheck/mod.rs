@@ -354,6 +354,10 @@ pub struct Report {
     /// saved file. None for other games, or when nothing was saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addons: Option<crate::wow_addon::AddonStats>,
+    /// WoW only: the graphics settings the session ran at (a fixed list from
+    /// Config.wtf). Sessions at different settings aren't one normal range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_settings: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Bumped when a change makes frame numbers incomparable with older reports.
@@ -707,6 +711,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         frames_v: FRAMES_VERSION,
         auto: ctx.auto,
         addons: None,
+        game_settings: None,
     }
 }
 
@@ -1369,6 +1374,21 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     // session count.
     let until = now_unix();
     report.addons = crate::wow_addon::session_stats(item, until - fs.elapsed().as_secs() as i64 - 60, until + 60);
+    // WoW writes Config.wtf on exit, so this is what the session ran at.
+    report.game_settings = crate::wow_config::read(item);
+    if let Some(now) = &report.game_settings {
+        let prev = reports(&st)
+            .ok()
+            .and_then(|rs| rs.into_iter().filter(|r| r.item_id == item.id && !r.partial && r.game_settings.is_some()).max_by_key(|r| r.created_at))
+            .and_then(|r| r.game_settings);
+        let what = prev.as_ref().map(|p| crate::wow_config::changed(p, now)).unwrap_or_default();
+        if !what.is_empty() {
+            report.notes.push(format!(
+                "Graphics settings changed since the last session ({}). Sessions at the old settings don't count toward this game's normal range.",
+                what.join(", ")
+            ));
+        }
+    }
     // A background session that can't teach anything (too short, no frame
     // timing) isn't kept, so quick launches don't fill the list.
     if ctx.auto && !super::proof::usable(&report) {
