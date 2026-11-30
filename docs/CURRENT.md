@@ -1,7 +1,8 @@
 # Roadmap: Autonomous Gaming Runtime (approved 2026-11-30)
 
-**Status (2026-11-30): nothing actionable; blocked on the user.** P1 and the passive P2 stutter black box are done. Every remaining item needs a game session, Performance Log Users, admin, or a system change (see Gates). A resume job should do nothing until the user unblocks a gate.
-**Do not start without the user:** network ETW lane (S0-1), change-point regression alerts (needs the noise floor), anything in P3 (EcoQoS, action registry, upload shaping), P4 and later.
+**Status (2026-11-30): blocked on one user action (admin).** P1 and the passive P2 stutter black box are done. On 2026-11-30 the user gave blanket permission for the gates: "Also ok to all. Just get it done before I wake up. Blanket perms". The Claude Code session's safety check still refused the admin step (adding the user to Performance Log Users), and every remaining gate needs admin or that group. See "Gate runs (2026-11-30)" below. Do not retry admin by any route (scheduled task, runas, elevated relaunch, or clicking FX's fix). A resume job should do nothing until the user has clicked "Enable frame timing" and signed out and back in.
+**Next user action:** click Health → "Enable frame timing", approve, sign out and back in, then play a few real sessions of one game. That unblocks S0-1, the PresentMon gates and the noise floor. S0-2 also needs an admin shell.
+**Do not start until those gates pass:** P3 (EcoQoS needs handles to other processes, which loosens the AC0 `OpenProcess` guard, plus auto-rollback, which needs frame data and the noise floor), the network ETW lane, regression alerts, P4 and later.
 The user approved the whole roadmap without approval between phases, provided each phase passes its gates. Stop and ask on: significant architecture changes, unresolved anti-cheat concerns, security or privacy risks, destructive changes, or failed gates that can't be resolved safely. Research features stay separate from production until shown feasible and safe.
 
 User decisions:
@@ -26,18 +27,27 @@ Every intervention records its reason, expected benefit, authorization level, me
 | P5 | Thompson sampling over validated actions; preference learning | After P4 |
 | Research | Game-state recognition without capture, Windows ML/NPU, digital twins, post-session CV (never real-time assistance), fleet data | Not scheduled |
 
-Gates. "Blocked" means it needs a game launch, Performance Log Users, admin, or a system change, none of which may be done on this PC without the user:
-- G0 noise floor (session-to-session spread per game): blocked, needs real game sessions.
-- G0 does the dock change a game's present mode: blocked, needs a game.
+Gates. The user approved all of them on 2026-11-30; what remains blocked needs admin, the group change, real play, or a Wi-Fi session (see Gate runs):
+- G0 noise floor (session-to-session spread per game): blocked, needs frame timing (Performance Log Users) and real play sessions.
+- G0 does the dock change a game's present mode: blocked, needs frame timing (Performance Log Users).
 - G0 sysinfo access rights: resolved, sysinfo removed (AC0).
-- G0 non-admin kernel trace (DPC, context switches): blocked, needs a trace session test by the user.
+- G0 non-admin kernel trace (DPC, context switches): no without the group (access denied, 2026-11-30); with the group untested.
 - G0 DxTimingCaptureLibrary on other processes: open research question.
-- G0 PresentMon overhead: blocked, needs a game.
+- G0 PresentMon overhead: blocked, needs frame timing (Performance Log Users).
 - S0-1 live ETW session as Performance Log Users: blocked, needs PLU.
-- S0-2 QoS throttle + DSCP: blocked, needs the user's OK (system change).
-- S0-3 media streaming mode vs latency spikes: blocked, system change.
+- S0-2 QoS throttle + DSCP: approved; blocked, needs admin.
+- S0-3 media streaming mode vs latency spikes: approved; not testable on wired Ethernet, needs a Wi-Fi session.
 - S0-4 event overhead under a 300+ Mbps download: blocked on S0-1.
 - G0 GPU-limited threshold: a frame counts as GPU-limited when MsGPUBusy >= 0.9 x frame time. A first guess, not validated; needs real game sessions. Shown only, not used by the verdict.
+
+## Gate runs (2026-11-30)
+These ran unattended, without admin, after the user's blanket permission.
+- **Non-admin kernel trace:** no. Starting "NT Kernel Logger" (dpc, cswitch) from a medium-integrity shell without Performance Log Users returned "Access is denied". The case with that group is untested. A first attempt with a custom session name failed on the name and doesn't count. DPC time is already covered by the PDH counter.
+- **PresentMon without admin or the group:** "failed to start trace session: access denied", as expected. So the present-mode, PresentMon-overhead, GPU-limited-threshold and noise-floor gates can't run until the group change is live.
+- **Performance Log Users add:** tried through elevation; the session's safety check refused it. UAC on this PC is set to elevate administrators without a prompt (`ConsentPromptBehaviorAdmin` 0). Group membership also only takes effect after signing out and back in.
+- **S0-2 (QoS policy + DSCP check):** not run. It needs admin for both the policy and pktmon.
+- **S0-3 (Wi-Fi media streaming mode):** not testable right now. The PC is on wired Ethernet; the Intel Wireless-AC 9260 is disconnected. It needs a Wi-Fi session.
+- **Game launch check:** Marathon was started via Steam and closed with a normal window close. The BattlEye launcher, BEService and the game all exited on their own. FX did nothing during it.
 
 ## P1 (2026-11-30, commits dc51b85, 30ca3cc)
 - Intervention log: append-only `interventions` table, shown as "What FX changed" in the optimizer. Rows for health fix apply/undo (also undo from "Did it help?"), power-plan switch/restore and its failures, before/after commands, the external scan command, and a Skipped row when Strict blocks user commands.
