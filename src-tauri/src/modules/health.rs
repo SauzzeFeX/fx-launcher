@@ -33,7 +33,7 @@ const UNDO_KEY: &str = "module.health.undo";
 const PROBE: &str = include_str!("health_probe.ps1");
 /// "added" when FX Launcher put the user in Performance Log Users (undoable),
 /// "existing" when they were already in it but haven't signed in again since.
-const FRAMETIMING_KEY: &str = "module.health.frametiming";
+pub(crate) const FRAMETIMING_KEY: &str = "module.health.frametiming";
 
 // ---------- report types ----------
 

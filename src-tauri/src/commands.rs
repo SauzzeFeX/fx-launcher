@@ -495,6 +495,13 @@ pub async fn health_apply_fix(state: State<'_, AppState>, id: String) -> CmdResu
             interventions::log(&db, failed);
             return Err(e);
         }
+        // Frame timing was already on: nothing changed, so don't log it as applied.
+        if id == "frametiming" && db.get_setting(health::FRAMETIMING_KEY).ok().flatten().as_deref() == Some("existing") {
+            let mut skipped = entry().outcome("Already on; nothing changed.");
+            skipped.event = Event::Skipped;
+            interventions::log(&db, skipped);
+            return Ok(());
+        }
         // Bookkeeping only: never report a fix that worked as failed.
         let exp = proof::record(&db, &id, proof::label(&id), None, now_unix()).ok().flatten();
         interventions::log(&db, entry().experiment(exp).outcome("Applied."));
@@ -613,6 +620,8 @@ pub async fn optimizer_run_scan_command(state: State<'_, AppState>) -> CmdResult
         let res = optimizer::run_command_line(&cfg.scan_command, "scan", None, timeout);
         let mut e = optimizer::command_entry("scan_command", None, &res);
         e.authorization = Authorization::Click;
+        // Not tied to a game session, and FX can't undo it.
+        e.scope = Scope::Persistent;
         e.reason = "You clicked Run external scan.".into();
         e.rollback = "Whatever your command does; FX can't undo it.".into();
         interventions::log(&db, e);

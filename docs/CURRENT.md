@@ -1,4 +1,7 @@
 # Roadmap: Autonomous Gaming Runtime (approved 2026-11-30)
+
+**Now (2026-12-01, session 06011ec5):** building the P2 stutter black box (passive, from data FX already collects). A resume job should not start parallel work on this repo while this line is here.
+**Do not start without the user:** network ETW lane (S0-1), change-point regression alerts (needs the noise floor), anything in P3 (EcoQoS, action registry, upload shaping), P4 and later.
 The user approved the whole roadmap without approval between phases, provided each phase passes its gates. Stop and ask on: significant architecture changes, unresolved anti-cheat concerns, security or privacy risks, destructive changes, or failed gates that can't be resolved safely. Research features stay separate from production until shown feasible and safe.
 
 User decisions:
@@ -46,7 +49,8 @@ Gates. "Blocked" means it needs a game launch, Performance Log Users, admin, or 
 - `perfcheck/schema.rs`: opt-in-ready session summary, numbers and closed-list values only, with a key-allowlist and leak test. Nothing writes or sends it.
 - Not done (needs gates): one-clock ETW timeline (S0-1), overhead budget (G0 PresentMon overhead).
 - Independent review (Sonnet): no important findings. Fixed: misplaced doc comment, unreadable log rows now skipped instead of emptying the list, "Applied." outcome on fix rows, unknown present modes no longer counted as "Other", one percentile helper, clearer GPU-busy label.
-- Known limits, left as is: FX memory sums working sets (shared WebView pages counted twice, so it is an upper bound); the CPU delta per pid has no creation-time check inside one 1 s tick; the log keeps the newest 2000 rows; turning off optimize-on-launch from "Did it help?" is a setting change with no log row; the change log refreshes when opened, not after an undo elsewhere.
+- Also fixed after review: enabling frame timing when it was already on is now logged as Skipped ("Already on; nothing changed."), not Applied; the external scan row is Persistent scope (FX can't undo it).
+- Known limits, left as is: frame pacing is computed across the gaps between counted samples (small effect); FX memory sums working sets (shared WebView pages counted twice, so it is an upper bound); the CPU delta per pid has no creation-time check inside one 1 s tick; the log keeps the newest 2000 rows; turning off optimize-on-launch from "Did it help?" is a setting change with no log row; the change log refreshes when opened, not after an undo elsewhere.
 
 # Previous work: frame timing + proof-of-fix (started 2026-11-29)
 
