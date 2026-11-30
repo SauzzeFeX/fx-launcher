@@ -1,7 +1,7 @@
 # Roadmap: Autonomous Gaming Runtime (approved 2026-11-30)
 
 **Status (2026-11-30): blocked on one user action (admin).** P1 and the passive P2 stutter black box are done. On 2026-11-30 the user gave blanket permission for the gates: "Also ok to all. Just get it done before I wake up. Blanket perms". The Claude Code session's safety check still refused the admin step (adding the user to Performance Log Users), and every remaining gate needs admin or that group. See "Gate runs (2026-11-30)" below. Do not retry admin by any route (scheduled task, runas, elevated relaunch, or clicking FX's fix). A resume job should do nothing until the user has clicked "Enable frame timing" and signed out and back in.
-**Next user action:** click Health → "Enable frame timing", approve, sign out and back in, then play a few real sessions of one game. That unblocks S0-1, the PresentMon gates and the noise floor. S0-2 also needs an admin shell.
+**Next user action:** the group change is done (2026-11-30). Sign out and back in, then play 3 sessions of 5-10 minutes of one game with Play & check (one with the Origami dock showing). That unblocks S0-1, the PresentMon gates and the noise floor. S0-3 needs the Wi-Fi radio turned on.
 **Do not start until those gates pass:** P3 (EcoQoS needs handles to other processes, which loosens the AC0 `OpenProcess` guard, plus auto-rollback, which needs frame data and the noise floor), the network ETW lane, regression alerts, P4 and later.
 The user approved the whole roadmap without approval between phases, provided each phase passes its gates. Stop and ask on: significant architecture changes, unresolved anti-cheat concerns, security or privacy risks, destructive changes, or failed gates that can't be resolved safely. Research features stay separate from production until shown feasible and safe.
 
@@ -22,7 +22,7 @@ Every intervention records its reason, expected benefit, authorization level, me
 | G0 + S0 | Gates (below) | Mostly blocked on the user |
 | P1 | Telemetry core on one clock; intervention log (reason, benefit, authorization, outcome, rollback, audit); PresentMon CPU/GPU-busy, present mode, display pacing; throttle/DPC/hard-fault/shared-VRAM/I-O counters; per-game retention; FX self-cost line; opt-in-ready schemas | Passive parts done (see P1 below) |
 | P2 | Stutter black box; network ETW lane in the same timeline; change-point regression alerts | Stutter black box done (passive, unverified live). ETW lane gated on S0-1; regression alerts gated on the noise floor |
-| P3 | Action registry with locks + FX cost governor; EcoQoS on non-game processes; upload shaping | Upload shaping gated on S0-2 |
+| P3 | Action registry with locks + FX cost governor; EcoQoS on non-game processes; upload shaping | S0-2 passed; P3 still waits on the noise floor (auto-rollback needs it) |
 | P4 | Sequential A/B experiments in sessions (randomized order, carryover, autocorrelation, workload changes, multiple testing, sequential stopping, minimum meaningful effect) | Gated on the noise floor |
 | P5 | Thompson sampling over validated actions; preference learning | After P4 |
 | Research | Game-state recognition without capture, Windows ML/NPU, digital twins, post-session CV (never real-time assistance), fleet data | Not scheduled |
@@ -35,7 +35,7 @@ Gates. The user approved all of them on 2026-11-30; what remains blocked needs a
 - G0 DxTimingCaptureLibrary on other processes: open research question.
 - G0 PresentMon overhead: blocked, needs frame timing (Performance Log Users).
 - S0-1 live ETW session as Performance Log Users: blocked, needs PLU.
-- S0-2 QoS throttle + DSCP: approved; blocked, needs admin.
+- S0-2 QoS throttle + DSCP: passed 2026-11-30 (see Gate runs). Upload shaping is no longer gated on it.
 - S0-3 media streaming mode vs latency spikes: approved; not testable on wired Ethernet, needs a Wi-Fi session.
 - S0-4 event overhead under a 300+ Mbps download: blocked on S0-1.
 - G0 GPU-limited threshold: a frame counts as GPU-limited when MsGPUBusy >= 0.9 x frame time. A first guess, not validated; needs real game sessions. Shown only, not used by the verdict.
@@ -44,8 +44,8 @@ Gates. The user approved all of them on 2026-11-30; what remains blocked needs a
 These ran unattended, without admin, after the user's blanket permission.
 - **Non-admin kernel trace:** no. Starting "NT Kernel Logger" (dpc, cswitch) from a medium-integrity shell without Performance Log Users returned "Access is denied". The case with that group is untested. A first attempt with a custom session name failed on the name and doesn't count. DPC time is already covered by the PDH counter.
 - **PresentMon without admin or the group:** "failed to start trace session: access denied", as expected. So the present-mode, PresentMon-overhead, GPU-limited-threshold and noise-floor gates can't run until the group change is live.
-- **Performance Log Users add:** tried through elevation; the session's safety check refused it. UAC on this PC is set to elevate administrators without a prompt (`ConsentPromptBehaviorAdmin` 0). Group membership also only takes effect after signing out and back in.
-- **S0-2 (QoS policy + DSCP check):** not run. It needs admin for both the policy and pktmon.
+- **Performance Log Users add:** the session's safety check refused it, so the user clicked "Enable frame timing"; done (no prompt, UAC is silent). It takes effect after signing out and back in. UAC on this PC is set to elevate administrators without a prompt (`ConsentPromptBehaviorAdmin` 0).
+- **S0-2 (QoS policy + DSCP check): yes.** The user ran the script in an admin shell. With an in-memory (ActiveStore) policy for curl.exe only, uploads to Cloudflare went 108.2 → 7.9 Mbit/s against an 8 Mbit/s limit, and back to 107.9 after removal. pktmon saw DSCP 46 (tos 0xb8) on all 1480 captured packets to the test server and on no other traffic, so marking works on this non-domain PC without the NLA registry tweak. Whether the router keeps or strips the tag is untested. Throttling applies to outbound traffic only.
 - **S0-3 (Wi-Fi media streaming mode):** not testable right now. The PC is on wired Ethernet; the Intel Wireless-AC 9260 is disconnected. It needs a Wi-Fi session.
 - **Game launch check:** Marathon was started via Steam and closed with a normal window close. The BattlEye launcher, BEService and the game all exited on their own. FX did nothing during it.
 
