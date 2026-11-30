@@ -1,0 +1,101 @@
+import { useMemo } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { FolderSearch, Plus, Radar } from "lucide-react";
+import GameCard from "./GameCard";
+import { useStore, type View } from "../lib/store";
+import { fuzzyFilter } from "../lib/fuzzy";
+import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
+import type { Item } from "../lib/api";
+
+const TITLES: Record<string, string> = {
+  all: "All Items",
+  games: "Games",
+  apps: "Apps",
+  favorites: "Favorites",
+  recent: "Recently Played",
+};
+
+export function itemsForView(items: Item[], view: View): Item[] {
+  const visible = items.filter((i) => !i.hidden);
+  switch (view) {
+    case "games":
+      return visible.filter((i) => i.kind === "game");
+    case "apps":
+      return visible.filter((i) => i.kind === "app");
+    case "favorites":
+      return visible.filter((i) => i.favorite);
+    case "recent":
+      return visible.filter((i) => i.lastPlayed).sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0));
+    default:
+      return visible;
+  }
+}
+
+export default function Library() {
+  const items = useStore((s) => s.items);
+  const view = useStore((s) => s.view);
+  const query = useStore((s) => s.query);
+  const runScan = useStore((s) => s.runScan);
+  const scanning = useStore((s) => s.scanning);
+
+  const shown = useMemo(() => {
+    const base = itemsForView(items, view);
+    if (query.trim()) return fuzzyFilter(base, query, (i) => i.name);
+    if (view === "recent") return base;
+    return base.slice().sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name));
+  }, [items, view, query]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-baseline gap-3 px-8 pt-2 pb-5">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">{query ? `Results for "${query}"` : TITLES[view]}</h1>
+        <span className="text-sm tabular-nums text-zinc-500">{shown.length}</span>
+      </div>
+
+      {shown.length === 0 ? (
+        <EmptyState hasItems={items.length > 0} query={query} scanning={scanning} onScan={() => runScan()} />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
+          <motion.div layout className="grid grid-cols-[repeat(auto-fill,minmax(var(--card-min),1fr))] gap-x-5 gap-y-6">
+            <AnimatePresence mode="popLayout">
+              {shown.map((item) => (
+                <GameCard key={item.id} item={item} />
+              ))}
+            </AnimatePresence>
+          </motion.div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EmptyState({ hasItems, query, scanning, onScan }: { hasItems: boolean; query: string; scanning: boolean; onScan: () => void }) {
+  if (query || hasItems) {
+    return <p className="px-8 text-sm text-zinc-500">{query ? "Nothing matches that search." : "Nothing here yet."}</p>;
+  }
+  return (
+    <div className="grid flex-1 place-items-center pb-20">
+      <div className="max-w-md text-center">
+        <div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-gradient-to-br from-accent-500/20 to-accent2-400/20 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]">
+          <Radar className="text-accent-300" size={28} />
+        </div>
+        <h2 className="font-display text-xl font-semibold text-zinc-100">Your library is empty</h2>
+        <p className="mt-2 text-sm text-zinc-400">
+          Scan this PC for Steam, Epic, GOG, Battle.net, Riot, Ubisoft and EA games, or add programs yourself. You can also drop .exe files onto
+          this window.
+        </p>
+        <div className="mt-6 flex justify-center gap-2">
+          <button className="btn btn-primary" onClick={onScan} disabled={scanning}>
+            <Radar size={15} /> {scanning ? "Scanning…" : "Scan PC"}
+          </button>
+          <button className="btn" onClick={() => scanCustomFolder()}>
+            <FolderSearch size={15} /> Scan Folder
+          </button>
+          <button className="btn" onClick={() => pickAndAddApp()}>
+            <Plus size={15} /> Add App
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

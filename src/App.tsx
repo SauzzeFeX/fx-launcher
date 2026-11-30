@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { getName } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { FilePlus2 } from "lucide-react";
+import TitleBar from "./components/TitleBar";
+import Sidebar from "./components/Sidebar";
+import TopBar from "./components/TopBar";
+import Library from "./components/Library";
+import AmbientBackdrop from "./components/AmbientBackdrop";
+import CommandPalette from "./components/CommandPalette";
+import ContextMenu from "./components/ContextMenu";
+import DiscoveryModal from "./components/DiscoveryModal";
+import ArtworkPicker from "./components/ArtworkPicker";
+import LaunchProfileModal from "./components/LaunchProfileModal";
+import Toasts from "./components/Toasts";
+import { UpdatePrompt, VersionMenu } from "./components/GameVersions";
+import SettingsView from "./views/SettingsView";
+import { api, errorText, type Item, type ItemInfo, type LaunchEvent, type PerfDone, type PerfLive, type UpdateAlert } from "./lib/api";
+import { useStore } from "./lib/store";
+import { addPaths, applyInfo, openStore, refreshInfo, storeName } from "./lib/actions";
+import { applyTheme } from "./lib/theme";
+import { checkAppUpdate } from "./lib/appUpdate";
+import { moduleForRoute, runAfterExit } from "./modules";
+
+export default function App() {
+  const view = useStore((s) => s.view);
+  const perf = useStore((s) => s.settings.reducedMotion);
+  const windowEffect = useStore((s) => s.windowEffect);
+  const [dragging, setDragging] = useState(false);
+  const started = useRef(false);
+
+  // One-time startup: load state, then the first-run or background scan.
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const s = useStore.getState();
+    (async () => {
+      try {
+        const [items, settings, appName, effect, running, notices] = await Promise.all([
+          api.getItems(),
+          api.getSettings(),
+          getName(),
+          api.windowEffect(),
+          api.runningItems(),
+          api.startupNotices(),
+        ]);
+        s.set({
+          items,
+          settings,
+          appName,
+          windowEffect: effect,
+          launch: Object.fromEntries(running.map((id) => [id, "running" as const])),
+        });
+        // A check may still be running if the window was reloaded.
+        api.perfStatus().then((perfLive) => useStore.getState().set({ perfLive })).catch(() => {});
+        refreshInfo();
+        // Release builds only: dev builds aren't installed copies.
+        if (!import.meta.env.DEV) setTimeout(() => checkAppUpdate(true), 8000);
+        document.title = appName;
+        notices.forEach((n) => s.toast(n, "info"));
+
+        if (!settings.firstRunDone) {
+          await useStore.getState().saveSettings({ firstRunDone: true });
+          await useStore.getState().runScan({ open: true });
+        } else if (settings.autoScanOnStartup) {
+          await useStore.getState().runScan({ auto: true });
+        }
+      } catch (e) {
+        s.toast(`Startup failed: ${errorText(e)}`, "error");
+      }
+    })();
+  }, []);
+
+  // Backend events.
+  useEffect(() => {
+    const offs: Promise<() => void>[] = [
+      listen<LaunchEvent>("launch-state", ({ payload }) => {
+        const st = useStore.getState();
+        const item = st.items.find((i) => i.id === payload.id);
+        if (payload.state === "exited" || payload.state === "untracked" || payload.state === "error") {
+          const { [payload.id]: _, ...rest } = st.launch;
+          st.set({ launch: rest });
+          if (item && payload.state === "exited") runAfterExit({ item });
+          if (payload.state === "error") st.toast(payload.message ?? `${item?.name ?? "Item"} failed to launch.`, "error");
+          else if (payload.state === "untracked" && payload.message) st.toast(payload.message, "info");
+        } else {
+          st.set({ launch: { ...st.launch, [payload.id]: payload.state } });
+          if (payload.message) st.toast(payload.message, "info");
+        }
+      }),
+      listen<Item>("item-updated", ({ payload }) => useStore.getState().upsertItem(payload)),
+      listen<ItemInfo[]>("game-info", ({ payload }) => applyInfo(payload)),
+      listen<UpdateAlert[]>("game-updates", ({ payload }) => {
+        const st = useStore.getState();
+        for (const a of payload) {
+          const item = st.items.find((i) => i.id === a.itemId);
+          const text =
+            a.store === "steam"
+              ? `${a.game} has an update queued in Steam.`
+              : `Update available for ${a.game}${a.latest ? ` (version ${a.latest})` : ""}.`;
+          st.toast(text, "info", item ? { label: `Open ${storeName(a.store)}`, run: () => openStore(item) } : undefined);
+        }
+      }),
+      listen<PerfLive>("perf-live", ({ payload }) => useStore.getState().set({ perfLive: payload })),
+      listen<PerfDone>("perf-done", ({ payload }) => {
+        const st = useStore.getState();
+        st.set({ perfLive: null, perfVersion: st.perfVersion + 1 });
+        if (payload.reportId != null) {
+          const id = payload.reportId;
+          const view = () => useStore.getState().set({ view: "module:optimizer", perfOpen: id });
+          if (st.view === "module:optimizer") st.set({ perfOpen: id });
+          st.toast(payload.message ?? `Bottleneck check for ${payload.game} is ready.`, "success", { label: "View", run: view });
+        } else if (payload.message) {
+          st.toast(payload.message, "info");
+        }
+      }),
+      getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (payload.type === "enter" || payload.type === "over") setDragging(true);
+        else if (payload.type === "leave") setDragging(false);
+        else if (payload.type === "drop") {
+          setDragging(false);
+          addPaths(payload.paths);
+        }
+      }),
+    ];
+    return () => offs.forEach((p) => p.then((off) => off()));
+  }, []);
+
+  // Ctrl+K palette.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const st = useStore.getState();
+        st.set({ paletteOpen: !st.paletteOpen, menu: null });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const settings = useStore((s) => s.settings);
+  useEffect(() => applyTheme(settings, windowEffect), [settings, windowEffect]);
+
+  const mod = view.startsWith("module:") ? moduleForRoute(view) : undefined;
+  const ModuleView = mod?.uiComponent;
+  const pageKey = view === "settings" ? "settings" : mod ? mod.id : "library";
+
+  return (
+    <div className={`relative flex h-full flex-col overflow-hidden ${perf ? "perf" : ""}`}>
+      <AmbientBackdrop />
+      <TitleBar />
+      <div className="relative flex min-h-0 flex-1">
+        <Sidebar />
+        <main className="flex min-w-0 flex-1 flex-col">
+          <TopBar />
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={pageKey}
+              className="flex min-h-0 flex-1 flex-col"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+            >
+              {view === "settings" ? <SettingsView /> : ModuleView ? <ModuleView /> : <Library />}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
+
+      <AnimatePresence>
+        {dragging && (
+          <motion.div
+            className="pointer-events-none fixed inset-3 z-[80] grid place-items-center rounded-2xl border-2 border-dashed border-accent-300/60 bg-accent-500/10"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <div className="flex items-center gap-3 text-lg font-medium text-accent-100">
+              <FilePlus2 /> Drop .exe or shortcut files to add them
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <DiscoveryModal />
+      <ArtworkPicker />
+      <LaunchProfileModal />
+      <CommandPalette />
+      <ContextMenu />
+      <VersionMenu />
+      <UpdatePrompt />
+      <Toasts />
+    </div>
+  );
+}

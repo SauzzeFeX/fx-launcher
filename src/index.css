@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+@theme static {
+  --color-base: #09090b;
+  --color-surface: rgb(24 24 27 / 0.55);
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-line-strong: rgb(255 255 255 / 0.12);
+  /* Accent palette. Overridden per theme below via [data-theme]. */
+  --color-accent-100: #ede9fe;
+  --color-accent-200: #ddd6fe;
+  --color-accent-300: #c4b5fd;
+  --color-accent-400: #a78bfa;
+  --color-accent-500: #8b5cf6;
+  --color-accent2-200: #a5f3fc;
+  --color-accent2-300: #67e8f9;
+  --color-accent2-400: #22d3ee;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+}
+
+
+/* Themes: accent ramp + secondary gradient color. "aurora" is the @theme default. */
+[data-theme="ember"] {
+  --color-accent-100: #ffedd5; --color-accent-200: #fed7aa; --color-accent-300: #fdba74; --color-accent-400: #fb923c; --color-accent-500: #f97316;
+  --color-accent2-200: #fecdd3; --color-accent2-300: #fda4af; --color-accent2-400: #fb7185;
+}
+[data-theme="verdant"] {
+  --color-accent-100: #d1fae5; --color-accent-200: #a7f3d0; --color-accent-300: #6ee7b7; --color-accent-400: #34d399; --color-accent-500: #10b981;
+  --color-accent2-200: #d9f99d; --color-accent2-300: #bef264; --color-accent2-400: #a3e635;
+}
+[data-theme="ocean"] {
+  --color-accent-100: #e0f2fe; --color-accent-200: #bae6fd; --color-accent-300: #7dd3fc; --color-accent-400: #38bdf8; --color-accent-500: #0ea5e9;
+  --color-accent2-200: #c7d2fe; --color-accent2-300: #a5b4fc; --color-accent2-400: #818cf8;
+}
+[data-theme="sakura"] {
+  --color-accent-100: #fce7f3; --color-accent-200: #fbcfe8; --color-accent-300: #f9a8d4; --color-accent-400: #f472b6; --color-accent-500: #ec4899;
+  --color-accent2-200: #ddd6fe; --color-accent2-300: #c4b5fd; --color-accent2-400: #a78bfa;
+}
+[data-theme="mono"] {
+  --color-accent-100: #f4f4f5; --color-accent-200: #e4e4e7; --color-accent-300: #d4d4d8; --color-accent-400: #a1a1aa; --color-accent-500: #71717a;
+  --color-accent2-200: #fafafa; --color-accent2-300: #f4f4f5; --color-accent2-400: #e4e4e7;
+}
+
+:root {
+  color-scheme: dark;
+  /* Overridden at runtime depending on Mica/Acrylic availability. */
+  --app-bg: #09090b;
+  --glass-alpha: 55%;
+  --glass-blur: 18px;
+  --card-radius: 12px;
+  --card-min: 156px;
+  --ambient-strength: 1;
+  --font-ui: var(--font-sans);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--app-bg);
+  color: #e4e4e7;
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent-400) 35%, transparent);
+}
+
+/* Slim scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
+
+/* Glass surface with a 1px inner highlight */
+.glass {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #27272a var(--glass-alpha), transparent),
+    color-mix(in srgb, #18181b var(--glass-alpha), transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.06),
+    inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+}
+
+.perf .glass {
+  backdrop-filter: none;
+  background: rgb(24 24 27 / 0.96);
+}
+
+.inner-line {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+}
+
+.field {
+  width: 100%;
+  border-radius: 0.6rem;
+  background: rgb(0 0 0 / 0.35);
+  padding: 0.55rem 0.75rem;
+  font-size: 0.875rem;
+  color: #f4f4f5;
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  transition: box-shadow 120ms;
+}
+
+.field:focus {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--color-accent-400) 70%, transparent),
+    0 0 0 3px color-mix(in oklab, var(--color-accent-400) 15%, transparent);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 0.6rem;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #e4e4e7;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  transition:
+    background 120ms,
+    transform 120ms;
+}
+
+.btn:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.btn-primary {
+  color: #0b0b0f;
+  background: linear-gradient(135deg, var(--color-accent-300), var(--color-accent2-300));
+  box-shadow: 0 6px 20px -8px color-mix(in oklab, var(--color-accent-400) 70%, transparent);
+}
+
+.btn-primary:hover {
+  background: linear-gradient(135deg, var(--color-accent-200), var(--color-accent2-200));
+}
+
+.btn-danger {
+  color: #fecaca;
+  background: rgb(239 68 68 / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(239 68 68 / 0.25);
+}
+
+.kbd {
+  font-family: ui-monospace, "Cascadia Mono", monospace;
+  font-size: 0.7rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.3rem;
+  background: rgb(255 255 255 / 0.07);
+  box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08);
+  color: #a1a1aa;
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.22) 50%, transparent 70%);
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer::after {
+    animation: none;
+  }
+}

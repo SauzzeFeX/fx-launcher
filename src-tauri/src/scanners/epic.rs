@@ -1,0 +1,92 @@
+use std::path::Path;
+
+use serde::Deserialize;
+
+use crate::models::Candidate;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Manifest {
+    display_name: Option<String>,
+    install_location: Option<String>,
+    launch_executable: Option<String>,
+    app_name: Option<String>,
+    catalog_namespace: Option<String>,
+    catalog_item_id: Option<String>,
+    #[serde(default)]
+    app_categories: Vec<String>,
+    #[serde(default)]
+    b_is_incomplete_install: bool,
+}
+
+pub fn parse_item(src: &str) -> Option<Candidate> {
+    let m: Manifest = serde_json::from_str(src).ok()?;
+    if m.b_is_incomplete_install {
+        return None;
+    }
+    let cats: Vec<String> = m.app_categories.iter().map(|c| c.to_ascii_lowercase()).collect();
+    if cats.iter().any(|c| c == "plugins" || c == "engines" || c == "addons") {
+        return None;
+    }
+    let name = m.display_name?.trim().to_string();
+    let install = m.install_location.filter(|s| !s.is_empty());
+    let exe = match (&install, &m.launch_executable) {
+        (Some(dir), Some(exe)) if !exe.is_empty() => Some(Path::new(dir).join(exe).to_string_lossy().to_string()),
+        _ => None,
+    };
+    let uri = match (&m.catalog_namespace, &m.catalog_item_id, &m.app_name) {
+        (Some(ns), Some(id), Some(app)) => Some(format!(
+            "com.epicgames.launcher://apps/{ns}%3A{id}%3A{app}?action=launch&silent=true"
+        )),
+        (_, _, Some(app)) => Some(format!("com.epicgames.launcher://apps/{app}?action=launch&silent=true")),
+        _ => None,
+    };
+    if uri.is_none() && exe.is_none() {
+        return None;
+    }
+    Some(Candidate {
+        key: Candidate::make_key(uri.as_deref(), exe.as_deref(), None),
+        name,
+        kind: "game".into(),
+        source: "epic".into(),
+        path: exe,
+        launch_uri: uri,
+        args: None,
+        working_dir: None,
+        install_dir: install,
+        steam_appid: None,
+        verified: true,
+        ignored: false,
+    })
+}
+
+pub fn scan() -> Vec<Candidate> {
+    let dir = Path::new(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests");
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    rd.flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("item")))
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .filter_map(|s| parse_item(&s))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_game_manifest() {
+        let src = r#"{"DisplayName":"Fortnite","InstallLocation":"C:\\Program Files\\Epic Games\\Fortnite",
+            "LaunchExecutable":"FortniteGame/Binaries/Win64/FortniteLauncher.exe","AppName":"Fortnite",
+            "CatalogNamespace":"fn","CatalogItemId":"4fe7","AppCategories":["public","games","applications"]}"#;
+        let c = parse_item(src).unwrap();
+        assert_eq!(c.name, "Fortnite");
+        assert!(c.launch_uri.unwrap().starts_with("com.epicgames.launcher://apps/fn%3A4fe7%3AFortnite"));
+    }
+
+    #[test]
+    fn skips_engines() {
+        let src = r#"{"DisplayName":"Unreal Engine","AppName":"UE_5","AppCategories":["engines"]}"#;
+        assert!(parse_item(src).is_none());
+    }
+}

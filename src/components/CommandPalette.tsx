@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { Clock, FolderSearch, Gamepad2, LayoutGrid, Plus, Radar, Search, Settings, Star, type LucideIcon } from "lucide-react";
+import Cover from "./Cover";
+import { useStore, type View } from "../lib/store";
+import { fuzzyFilter } from "../lib/fuzzy";
+import { launch, pickAndAddApp, scanCustomFolder } from "../lib/actions";
+import { MODULES } from "../modules";
+import type { Item } from "../lib/api";
+import { formatPlaytime } from "../lib/format";
+
+type Entry =
+  | { type: "item"; id: string; label: string; item: Item }
+  | { type: "action"; id: string; label: string; icon: LucideIcon; run: () => void };
+
+export default function CommandPalette() {
+  const open = useStore((s) => s.paletteOpen);
+  const items = useStore((s) => s.items);
+  const set = useStore((s) => s.set);
+  const runScan = useStore((s) => s.runScan);
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setQ("");
+      setSel(0);
+      setTimeout(() => inputRef.current?.focus(), 0);
+    }
+  }, [open]);
+
+  const close = () => set({ paletteOpen: false });
+  const go = (view: View) => () => set({ view, query: "" });
+
+  const entries = useMemo<Entry[]>(() => {
+    const actions: Entry[] = [
+      { type: "action", id: "a:scan", label: "Scan PC for games & apps", icon: Radar, run: () => runScan() },
+      { type: "action", id: "a:folder", label: "Scan custom folder…", icon: FolderSearch, run: () => scanCustomFolder() },
+      { type: "action", id: "a:add", label: "Add single app…", icon: Plus, run: () => pickAndAddApp() },
+      { type: "action", id: "v:all", label: "Go to All Items", icon: LayoutGrid, run: go("all") },
+      { type: "action", id: "v:games", label: "Go to Games", icon: Gamepad2, run: go("games") },
+      { type: "action", id: "v:fav", label: "Go to Favorites", icon: Star, run: go("favorites") },
+      { type: "action", id: "v:recent", label: "Go to Recently Played", icon: Clock, run: go("recent") },
+      ...MODULES.map<Entry>((m) => ({ type: "action", id: "m:" + m.id, label: `Open ${m.name}`, icon: m.icon, run: go(m.route as View) })),
+      { type: "action", id: "v:settings", label: "Open Settings", icon: Settings, run: go("settings") },
+    ];
+    const library: Entry[] = items
+      .filter((i) => !i.hidden)
+      .map((i) => ({ type: "item", id: "i:" + i.id, label: i.name, item: i }));
+
+    if (!q.trim()) {
+      const recent = library
+        .filter((e) => e.type === "item" && e.item.lastPlayed)
+        .sort((a, b) => ((b as { item: Item }).item.lastPlayed ?? 0) - ((a as { item: Item }).item.lastPlayed ?? 0))
+        .slice(0, 6);
+      return [...recent, ...actions];
+    }
+    return fuzzyFilter([...library, ...actions], q, (e) => e.label).slice(0, 40);
+  }, [items, q, runScan]);
+
+  useEffect(() => setSel(0), [q]);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-idx="${sel}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
+
+  const activate = (e: Entry | undefined) => {
+    if (!e) return;
+    close();
+    if (e.type === "item") launch(e.item);
+    else e.run();
+  };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSel((s) => Math.min(s + 1, entries.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSel((s) => Math.max(s - 1, 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      activate(entries[sel]);
+    } else if (e.key === "Escape") {
+      close();
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div className="fixed inset-0 z-[55] flex justify-center pt-[12vh]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}>
+          <div className="absolute inset-0 bg-black/50" onClick={close} />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: -10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: -6 }}
+            transition={{ type: "spring", stiffness: 520, damping: 34 }}
+            className="glass relative flex h-fit max-h-[60vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl shadow-2xl shadow-black/60"
+          >
+            <div className="flex items-center gap-3 border-b border-white/[0.06] px-4">
+              <Search size={17} className="text-zinc-500" />
+              <input
+                ref={inputRef}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={onKey}
+                placeholder="Launch a game or run a command…"
+                className="h-13 flex-1 bg-transparent text-[15px] text-zinc-100 outline-none placeholder:text-zinc-500"
+              />
+              <span className="kbd">Esc</span>
+            </div>
+            <div ref={listRef} className="overflow-y-auto p-1.5">
+              {entries.length === 0 && <p className="px-3 py-6 text-center text-sm text-zinc-500">No matches</p>}
+              {entries.map((e, idx) => (
+                <button
+                  key={e.id}
+                  data-idx={idx}
+                  onMouseMove={() => setSel(idx)}
+                  onClick={() => activate(e)}
+                  className={`relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left ${sel === idx ? "text-zinc-50" : "text-zinc-300"}`}
+                >
+                  {sel === idx && <motion.span layoutId="palette-sel" transition={{ type: "spring", stiffness: 700, damping: 45 }} className="absolute inset-0 rounded-lg bg-white/[0.08]" />}
+                  {e.type === "item" ? (
+                    <span className="relative h-9 w-6 shrink-0 overflow-hidden rounded-[4px]">
+                      <Cover item={e.item} />
+                    </span>
+                  ) : (
+                    <span className="relative grid size-6 shrink-0 place-items-center text-zinc-400">
+                      <e.icon size={16} />
+                    </span>
+                  )}
+                  <span className="relative flex-1 truncate text-[13.5px]">{e.label}</span>
+                  {e.type === "item" && (
+                    <span className="relative text-[11px] text-zinc-500">
+                      {e.item.totalPlaytimeSeconds > 0 ? formatPlaytime(e.item.totalPlaytimeSeconds) : "Launch"}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

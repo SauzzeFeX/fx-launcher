@@ -1,0 +1,289 @@
+// Typed wrappers around the Rust commands in src-tauri/src/commands.rs.
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+
+export type Kind = "game" | "app";
+
+export interface Item {
+  id: number;
+  name: string;
+  kind: Kind;
+  source: string;
+  path: string | null;
+  launchUri: string | null;
+  args: string | null;
+  workingDir: string | null;
+  installDir: string | null;
+  steamAppid: number | null;
+  artworkPath: string | null;
+  iconPath: string | null;
+  favorite: boolean;
+  hidden: boolean;
+  optimizeOnLaunch: boolean;
+  totalPlaytimeSeconds: number;
+  lastPlayed: number | null;
+  addedAt: number;
+}
+
+export interface Candidate {
+  key: string;
+  name: string;
+  kind: Kind;
+  source: string;
+  path: string | null;
+  launchUri: string | null;
+  args: string | null;
+  workingDir: string | null;
+  installDir: string | null;
+  steamAppid: number | null;
+  verified: boolean;
+  /** On the ignore list; shown on the modal's Ignored tab so it can be restored. */
+  ignored: boolean;
+}
+
+export interface ItemPatch {
+  name?: string;
+  kind?: Kind;
+  args?: string | null;
+  workingDir?: string | null;
+  favorite?: boolean;
+  hidden?: boolean;
+  optimizeOnLaunch?: boolean;
+}
+
+export interface AppSettings {
+  autoScanOnStartup: boolean;
+  minimizeToTray: boolean;
+  reducedMotion: boolean;
+  steamgriddbKey: string;
+  firstRunDone: boolean;
+  theme: string;
+  appearance: Appearance;
+  checkForUpdates: boolean;
+}
+
+export interface Appearance {
+  accent: string;
+  accent2: string;
+  background: string;
+  glassOpacity: number;
+  blur: number;
+  cardRadius: number;
+  cardSize: number;
+  ambient: number;
+  showCardTitles: boolean;
+  font: string;
+}
+
+export interface ArtOption {
+  url: string;
+  thumb: string;
+  source: string;
+}
+
+export type LaunchStateName = "optimizing" | "launching" | "running" | "exited" | "untracked" | "error";
+
+export interface LaunchEvent {
+  id: number;
+  state: LaunchStateName;
+  message: string | null;
+}
+
+export interface OptimizerConfig {
+  powerPlanBoost: boolean;
+  beforeCommand: string;
+  afterCommand: string;
+  scanCommand: string;
+  commandTimeoutSecs: number;
+}
+
+export type HealthStatus = "critical" | "warn" | "good" | "info";
+
+export interface HealthAction {
+  label: string;
+  /** Fix id for `fix`, a URI for `link`. */
+  target: string;
+}
+
+export interface HealthCheck {
+  id: string;
+  category: string;
+  title: string;
+  value: string;
+  status: HealthStatus;
+  why: string;
+  fix: HealthAction | null;
+  /** Fix id that can be undone, when one of our fixes is in effect. */
+  undo: string | null;
+  link: HealthAction | null;
+  steps: string[];
+}
+
+export interface HealthReport {
+  summary: { label: string; value: string }[];
+  checks: HealthCheck[];
+}
+
+export interface PerfLive {
+  itemId: number;
+  game: string;
+  phase: "waiting" | "warming" | "measuring";
+  measuredS: number;
+  gpu: number | null;
+  cpu: number | null;
+  thread: number | null;
+  inFront: boolean;
+  idle: boolean;
+}
+
+export interface PerfDone {
+  itemId: number;
+  game: string;
+  reportId: number | null;
+  message: string | null;
+}
+
+export interface PerfFinding {
+  id: string;
+  important: boolean;
+  title: string;
+  detail: string;
+  steps: string[];
+  link: string | null;
+}
+
+export interface PerfPoint {
+  t: number;
+  gpu: number | null;
+  thread: number | null;
+  cpu: number | null;
+  counted: boolean;
+}
+
+export type PerfVerdict = "gpu" | "cpu" | "capped" | "mixed" | "unknown" | "too_short";
+
+export interface PerfReport {
+  id: number;
+  itemId: number;
+  game: string;
+  createdAt: number;
+  partial: boolean;
+  sessionS: number;
+  measuredS: number;
+  verdict: PerfVerdict;
+  confidence: "high" | "medium" | "low";
+  headline: string;
+  summary: string;
+  tips: string[];
+  shares: { gpu: number; cpu: number; capped: number; balanced: number; unknown: number };
+  stats: {
+    cpuName: string;
+    gpuName: string | null;
+    avgGpu: number | null;
+    avgCpu: number | null;
+    avgThread: number | null;
+    peakVram: number | null;
+    peakRam: number | null;
+  };
+  findings: PerfFinding[];
+  notes: string[];
+  timeline: PerfPoint[];
+}
+
+export interface CommandOutput {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+}
+
+/** One edition of a game installed in the same folder (WoW Retail, Classic...). */
+export interface GameVariant {
+  product: string;
+  name: string;
+  version: string | null;
+  selected: boolean;
+  updateTo: string | null;
+}
+
+export interface ItemInfo {
+  itemId: number;
+  version: string | null;
+  variants: GameVariant[];
+  /** Update pending for what Play starts. */
+  update: { store: "battlenet" | "steam"; latest: string | null } | null;
+}
+
+export interface UpdateAlert {
+  itemId: number;
+  game: string;
+  store: "battlenet" | "steam";
+  latest: string | null;
+}
+
+export const api = {
+  getItems: () => invoke<Item[]>("get_items"),
+  updateItem: (id: number, patch: ItemPatch) => invoke<Item>("update_item", { id, patch }),
+  removeItem: (id: number, ignore: boolean) => invoke<void>("remove_item", { id, ignore }),
+  unhideAll: () => invoke<number>("unhide_all"),
+  /** Resolves to a notice when another installed version had to be started. */
+  launchItem: (id: number) => invoke<string | null>("launch_item", { id }),
+  gameInfo: () => invoke<ItemInfo[]>("game_info"),
+  checkUpdatesNow: () => invoke<{ info: ItemInfo[]; enabled: boolean; asked: number; failed: number }>("check_updates_now"),
+  setVariant: (id: number, product: string) => invoke<Item>("set_variant", { id, product }),
+  openStore: (id: number) => invoke<void>("open_store", { id }),
+  runningItems: () => invoke<number[]>("running_items"),
+  openLocation: (id: number) => invoke<void>("open_location", { id }),
+
+  scanPc: () => invoke<Candidate[]>("scan_pc"),
+  scanFolder: (path: string) => invoke<Candidate[]>("scan_folder", { path }),
+  importCandidates: (candidates: Candidate[]) => invoke<Item[]>("import_candidates", { candidates }),
+  ignoreCandidates: (candidates: Candidate[]) => invoke<void>("ignore_candidates", { candidates }),
+  unignoreCandidates: (keys: string[]) => invoke<void>("unignore_candidates", { keys }),
+  clearIgnored: () => invoke<number>("clear_ignored"),
+  ignoredCount: () => invoke<number>("ignored_count"),
+  addManual: (path: string) => invoke<Item>("add_manual", { path }),
+  candidateIcon: (path: string) => invoke<string | null>("candidate_icon", { path }),
+
+  artworkOptions: (id: number) => invoke<ArtOption[]>("artwork_options", { id }),
+  setArtworkUrl: (id: number, url: string) => invoke<Item>("set_artwork_url", { id, url }),
+  setArtworkFile: (id: number, path: string) => invoke<Item>("set_artwork_file", { id, path }),
+  clearArtwork: (id: number) => invoke<Item>("clear_artwork", { id }),
+  refetchArtwork: (id: number) => invoke<void>("refetch_artwork", { id }),
+  fillMissingArtwork: () => invoke<number>("fill_missing_artwork"),
+
+  getSettings: () => invoke<AppSettings>("get_settings"),
+  saveSettings: (settings: AppSettings) => invoke<AppSettings>("save_settings", { settings }),
+  windowEffect: () => invoke<"mica" | "acrylic" | "none">("window_effect"),
+  startupNotices: () => invoke<string[]>("startup_notices"),
+
+  optimizerGetConfig: () => invoke<OptimizerConfig>("optimizer_get_config"),
+  optimizerSaveConfig: (config: OptimizerConfig) => invoke<OptimizerConfig>("optimizer_save_config", { config }),
+  healthScan: () => invoke<HealthReport>("health_scan"),
+  healthApplyFix: (id: string) => invoke<void>("health_apply_fix", { id }),
+  healthUndoFix: (id: string) => invoke<void>("health_undo_fix", { id }),
+  healthOpenLink: (target: string) => invoke<void>("health_open_link", { target }),
+  /** Returns "attached" (game already running) or "launching". */
+  perfStart: (id: number) => invoke<"attached" | "launching">("perf_start", { id }),
+  perfStop: () => invoke<void>("perf_stop"),
+  perfStatus: () => invoke<PerfLive | null>("perf_status"),
+  perfReports: () => invoke<PerfReport[]>("perf_reports"),
+  perfDeleteReport: (id: number) => invoke<void>("perf_delete_report", { id }),
+  optimizerRunScanCommand: () => invoke<CommandOutput>("optimizer_run_scan_command"),
+};
+
+/** URL the webview can load for a cached local image. */
+export function fileUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  return convertFileSrc(path);
+}
+
+/** Small Steam capsule used as a preview in the discovery modal. */
+export function steamCapsule(appid: number): string {
+  return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appid}/capsule_184x69.jpg`;
+}
+
+export function errorText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return JSON.stringify(e);
+}

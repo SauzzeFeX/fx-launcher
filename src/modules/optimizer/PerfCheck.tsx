@@ -1,0 +1,553 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
+import { Section } from "../../views/SettingsView";
+import { api, errorText, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict } from "../../lib/api";
+import { formatRelative } from "../../lib/format";
+import { useStore } from "../../lib/store";
+
+/**
+ * Bottleneck check: measures CPU vs graphics card load while a game runs.
+ * Backend: src-tauri/src/modules/perfcheck. Reads Windows counters only.
+ */
+
+// Validated (dataviz validator, dark surface): distinct under all CVD types.
+const GPU_COLOR = "#338ced";
+const CPU_COLOR = "#e76624";
+const MIN_S = 120;
+const GOOD_S = 300;
+
+const VERDICT_LABEL: Record<PerfVerdict, string> = {
+  gpu: "Graphics card limit",
+  cpu: "Processor limit",
+  capped: "Frame-rate limit",
+  mixed: "Balanced",
+  unknown: "Unclear",
+  too_short: "Too short",
+};
+
+const CONFIDENCE_LABEL = { high: "Confident", medium: "Fairly sure", low: "Rough guess" } as const;
+
+function mmss(s: number) {
+  const m = Math.floor(s / 60);
+  return m > 0 ? `${m} min ${String(Math.floor(s % 60)).padStart(2, "0")} s` : `${Math.floor(s)} s`;
+}
+
+const pct = (x: number | null | undefined) => (x == null ? "–" : `${Math.round(x)}%`);
+
+export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
+  const toast = useStore((s) => s.toast);
+  const items = useStore((s) => s.items);
+  const live = useStore((s) => s.perfLive);
+  const version = useStore((s) => s.perfVersion);
+  const perfOpen = useStore((s) => s.perfOpen);
+  const set = useStore((s) => s.set);
+  const [reports, setReports] = useState<PerfReport[]>([]);
+  const [open, setOpen] = useState<number | null>(null);
+  const [starting, setStarting] = useState(false);
+
+  const games = useMemo(
+    () =>
+      items
+        .filter((i) => !i.hidden)
+        .sort((a, b) => Number(b.kind === "game") - Number(a.kind === "game") || (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || a.name.localeCompare(b.name)),
+    [items],
+  );
+  const [pick, setPick] = useState<number | null>(null);
+  const chosen = pick ?? games[0]?.id ?? null;
+
+  useEffect(() => {
+    api
+      .perfReports()
+      // A finished check opens via perfOpen (set by the perf-done handler),
+      // so a failed check never pops open an older, unrelated report.
+      .then(setReports)
+      .catch((e) => toast(`Couldn't load past checks: ${errorText(e)}`, "error"));
+  }, [version, toast]);
+
+  useEffect(() => {
+    if (perfOpen != null) {
+      setOpen(perfOpen);
+      set({ perfOpen: null });
+    }
+  }, [perfOpen, set]);
+
+  const start = async () => {
+    if (chosen == null) return;
+    setStarting(true);
+    try {
+      const how = await api.perfStart(chosen);
+      const name = games.find((g) => g.id === chosen)?.name ?? "The game";
+      toast(how === "attached" ? `${name} is already running, so it's being measured now.` : `Starting ${name}. Play normally, then quit the game when you're done.`, "info");
+      set({ perfLive: await api.perfStatus() });
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const remove = async (id: number) => {
+    try {
+      await api.perfDeleteReport(id);
+      setReports((r) => r.filter((x) => x.id !== id));
+      if (open === id) setOpen(null);
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  };
+
+  // While a check runs, its in-progress save would show as "Didn't finish".
+  const liveDraft = live ? reports.find((r) => r.itemId === live.itemId) : undefined;
+  const shown = liveDraft?.partial ? reports.filter((r) => r !== liveDraft) : reports;
+
+  return (
+    <Section title="Bottleneck check">
+      <p className="px-1 text-[13px] leading-relaxed text-zinc-400">
+        Finds out whether your <span className="text-zinc-200">processor</span> or your <span className="text-zinc-200">graphics card</span> is holding a game back,
+        and what to do about it. Pick a game, play normally for 5 to 10 minutes, then quit. The result shows up here. It only reads Windows' own performance
+        counters: nothing is added to or changed in the game.
+      </p>
+
+      {live ? (
+        <LiveCard live={live} />
+      ) : games.length === 0 ? (
+        <p className="px-1 text-sm text-zinc-500">Add a game to your library first.</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
+          <label className="sr-only" htmlFor="perf-game">
+            Game to check
+          </label>
+          <select
+            id="perf-game"
+            value={chosen ?? ""}
+            onChange={(e) => setPick(Number(e.target.value))}
+            className="min-w-0 flex-1 rounded-lg bg-black/30 px-3 py-2 text-[13px] text-zinc-100 outline-none inner-line focus:ring-2 focus:ring-accent-400/50"
+          >
+            {games.map((g) => (
+              <option key={g.id} value={g.id} className="bg-zinc-900">
+                {g.name}
+                {g.kind !== "game" ? " (app)" : ""}
+              </option>
+            ))}
+          </select>
+          <button className="btn btn-primary" onClick={start} disabled={starting || healthBusy || chosen == null} title={healthBusy ? "Wait for the PC check to finish" : undefined}>
+            {starting ? <Loader2 size={15} className="animate-spin" /> : <MonitorPlay size={15} />} Play & check
+          </button>
+          <p className="basis-full text-[12px] text-zinc-500">Already playing? Pick the game anyway: it's measured without starting it again.</p>
+        </div>
+      )}
+
+      {shown.length > 0 && (
+        <div className="grid gap-2">
+          {shown.map((r) => (
+            <ReportRow key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onDelete={() => remove(r.id)} />
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function LiveCard({ live }: { live: PerfLive }) {
+  const toast = useStore((s) => s.toast);
+  const [confirm, setConfirm] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const progress = Math.min(1, live.measuredS / GOOD_S);
+
+  const finish = async () => {
+    if (live.phase !== "waiting" && live.measuredS < MIN_S && !confirm) {
+      setConfirm(true);
+      return;
+    }
+    setStopping(true);
+    try {
+      await api.perfStop();
+    } catch (e) {
+      toast(errorText(e), "error");
+      setStopping(false);
+    }
+  };
+
+  let status: string;
+  if (live.phase === "waiting") status = `Waiting for ${live.game} to start… Launchers and updates can take a minute.`;
+  else if (live.phase === "warming") status = "Game started. Skipping the first few seconds of loading…";
+  else if (live.measuredS < MIN_S) status = "Measuring. Keep playing: at least 2 minutes are needed for a result.";
+  else if (live.measuredS < GOOD_S) status = "Enough for a first result. A few more minutes makes it more reliable.";
+  else status = "Plenty measured. Quit the game whenever you like and the result appears here.";
+
+  const warning =
+    live.phase === "measuring" && !live.inFront
+      ? "The game isn't the window in front, so this time isn't counted. Switch back to the game."
+      : live.phase === "measuring" && live.idle
+        ? "No input for a while. Time away from the game isn't counted."
+        : null;
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="grid gap-3 rounded-xl bg-accent-500/[0.07] px-4 py-3.5 inner-line">
+      <div className="flex items-center gap-3">
+        <Activity size={17} className="shrink-0 animate-pulse text-accent-300" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13.5px] font-medium text-zinc-100">Checking {live.game}</div>
+          <div className="text-[12.5px] text-zinc-400">{status}</div>
+        </div>
+        <button className="btn !py-1 text-[12px]" onClick={finish} disabled={stopping}>
+          {stopping ? <Loader2 size={13} className="animate-spin" /> : <Square size={12} />} Finish check
+        </button>
+      </div>
+
+      {live.phase !== "waiting" && (
+        <>
+          <div>
+            <div className="mb-1 flex justify-between text-[11.5px] text-zinc-500">
+              <span>Gameplay counted: {mmss(live.measuredS)}</span>
+              <span>Aim for 5 min+</span>
+            </div>
+            <div className="relative h-1.5 overflow-hidden rounded-full bg-white/[0.06]" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-accent-400 transition-[width] duration-700" style={{ width: `${progress * 100}%` }} />
+              <div className="absolute top-0 h-full w-px bg-zinc-400/60" style={{ left: `${(MIN_S / GOOD_S) * 100}%` }} title="Minimum for a result" />
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12.5px]">
+            <LiveNum color={GPU_COLOR} label="Graphics card" value={live.gpu} />
+            <LiveNum color={CPU_COLOR} label="Busiest processor thread" value={live.thread} />
+            <LiveNum label="Whole processor" value={live.cpu} />
+          </div>
+        </>
+      )}
+
+      {warning && (
+        <div className="flex items-start gap-2 text-[12.5px] text-amber-300">
+          <TriangleAlert size={14} className="mt-0.5 shrink-0" /> {warning}
+        </div>
+      )}
+      {confirm && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-black/20 px-3 py-2 text-[12.5px] text-zinc-300">
+          Only {mmss(live.measuredS)} counted so far, which isn't enough for a result. Finish anyway?
+          <button className="btn !py-0.5 text-[12px]" onClick={finish}>
+            Finish anyway
+          </button>
+          <button className="btn btn-primary !py-0.5 text-[12px]" onClick={() => setConfirm(false)}>
+            Keep measuring
+          </button>
+        </div>
+      )}
+      <p className="text-[11.5px] text-zinc-500">Finishing the check doesn't close your game.</p>
+    </motion.div>
+  );
+}
+
+function LiveNum({ label, value, color }: { label: string; value: number | null; color?: string }) {
+  return (
+    <span className="flex items-center gap-1.5 text-zinc-400">
+      {color && <span className="size-2 rounded-full" style={{ background: color }} />}
+      {label}
+      <span className="w-9 text-right font-medium text-zinc-100 tabular-nums">{pct(value)}</span>
+    </span>
+  );
+}
+
+function VerdictIcon({ v }: { v: PerfVerdict }) {
+  if (v === "gpu") return <MonitorPlay size={17} style={{ color: GPU_COLOR }} className="shrink-0" />;
+  if (v === "cpu") return <Cpu size={17} style={{ color: CPU_COLOR }} className="shrink-0" />;
+  return <Gauge size={17} className="shrink-0 text-zinc-400" />;
+}
+
+function ReportRow({ r, open, onToggle, onDelete }: { r: PerfReport; open: boolean; onToggle: () => void; onDelete: () => void }) {
+  return (
+    <div className="rounded-xl bg-white/[0.03] inner-line">
+      <button className="flex w-full items-center gap-3 px-4 py-2.5 text-left" onClick={onToggle} aria-expanded={open}>
+        <VerdictIcon v={r.verdict} />
+        <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-200">{r.game}</span>
+        <span className="text-[12px] text-zinc-300">{VERDICT_LABEL[r.verdict]}</span>
+        <span className="w-24 text-right text-[11.5px] text-zinc-500">{formatRelative(r.createdAt)}</span>
+        <ChevronDown size={14} className={`text-zinc-500 transition-transform ${open ? "" : "-rotate-90"}`} />
+      </button>
+      {open && <ReportView r={r} onDelete={onDelete} />}
+    </div>
+  );
+}
+
+function ReportView({ r, onDelete }: { r: PerfReport; onDelete: () => void }) {
+  const important = r.findings.filter((f) => f.important);
+  const other = r.findings.filter((f) => !f.important);
+  const s = r.stats;
+  const shareRows: [string, number][] = (
+    [
+      ["Graphics card was the limit", r.shares.gpu],
+      ["Processor was the limit", r.shares.cpu],
+      ["Neither maxed (frame-rate limit)", r.shares.capped],
+      ["Balanced", r.shares.balanced],
+      ["Unclear", r.shares.unknown],
+    ] as [string, number][]
+  ).filter(([, v]) => v >= 0.01);
+
+  return (
+    <div className="grid gap-4 border-t border-white/[0.05] px-4 pt-3.5 pb-4">
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[15px] font-semibold text-zinc-50">{r.headline}</h3>
+          {r.verdict !== "too_short" && r.verdict !== "unknown" && <Chip>{CONFIDENCE_LABEL[r.confidence]}</Chip>}
+          {r.partial && <Chip tone="warn">Didn't finish</Chip>}
+        </div>
+        <p className="mt-1 text-[13px] leading-relaxed text-zinc-300">{r.summary}</p>
+      </div>
+
+      {important.length > 0 && (
+        <div className="grid gap-2">
+          <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Fix this first</div>
+          {important.map((f) => (
+            <FindingCard key={f.id} f={f} />
+          ))}
+        </div>
+      )}
+
+      {r.tips.length > 0 && (
+        <ul className="grid list-disc gap-1 pl-5 text-[12.5px] leading-relaxed text-zinc-300">
+          {r.tips.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      )}
+
+      {r.verdict !== "too_short" && shareRows.length > 0 && (
+        <div className="grid gap-1.5">
+          <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Share of your gameplay</div>
+          {shareRows.map(([label, v]) => (
+            <div key={label} className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-[12.5px]">
+              <span className="truncate text-zinc-400">{label}</span>
+              <div className="h-2 rounded-full bg-white/[0.05]">
+                <div className="h-full rounded-full bg-zinc-300/70" style={{ width: `${Math.max(2, v * 100)}%` }} />
+              </div>
+              <span className="text-right text-zinc-200 tabular-nums">{Math.round(v * 100)}%</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {r.timeline.length > 1 && <Timeline points={r.timeline} />}
+
+      <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-lg bg-black/20 px-3 py-2.5 text-[12.5px]">
+        <Stat label="Played">{mmss(r.sessionS)}</Stat>
+        <Stat label="Gameplay counted">{mmss(r.measuredS)}</Stat>
+        {s.gpuName && <Stat label="Graphics card">{s.gpuName}</Stat>}
+        {s.cpuName && <Stat label="Processor">{s.cpuName}</Stat>}
+        <Stat label="Average graphics card load">{pct(s.avgGpu)}</Stat>
+        <Stat label="Average busiest thread">{pct(s.avgThread)}</Stat>
+        <Stat label="Average whole processor">{pct(s.avgCpu)}</Stat>
+        {s.peakVram != null && <Stat label="Most video memory used">{pct(s.peakVram)}</Stat>}
+        {s.peakRam != null && <Stat label="Most RAM used">{pct(s.peakRam)}</Stat>}
+      </div>
+
+      {other.length > 0 && (
+        <div className="grid gap-2">
+          <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Also found</div>
+          {other.map((f) => (
+            <FindingCard key={f.id} f={f} />
+          ))}
+        </div>
+      )}
+
+      {r.notes.length > 0 && (
+        <ul className="grid gap-0.5 text-[11.5px] text-zinc-500">
+          {r.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+
+      <div>
+        <button className="btn !py-1 text-[12px]" onClick={onDelete}>
+          <Trash2 size={13} /> Delete this result
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Chip({ children, tone }: { children: React.ReactNode; tone?: "warn" }) {
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-[11px] ${tone === "warn" ? "bg-amber-400/10 text-amber-300" : "bg-white/[0.06] text-zinc-300"}`}>{children}</span>
+  );
+}
+
+function Stat({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="contents">
+      <span className="text-zinc-500">{label}</span>
+      <span className="truncate text-zinc-200 select-text">{children}</span>
+    </div>
+  );
+}
+
+function FindingCard({ f }: { f: PerfFinding }) {
+  const toast = useStore((s) => s.toast);
+  const [steps, setSteps] = useState(f.important);
+  return (
+    <div className="flex items-start gap-3 rounded-lg bg-white/[0.03] px-3.5 py-2.5 inner-line">
+      {f.important ? <OctagonAlert size={16} className="mt-0.5 shrink-0 text-amber-400" /> : <TriangleAlert size={16} className="mt-0.5 shrink-0 text-sky-300" />}
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-medium text-zinc-100">{f.title}</div>
+        <p className="mt-0.5 text-[12.5px] leading-relaxed text-zinc-400 select-text">{f.detail}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {f.link && (
+            <button className="btn !py-1 text-[12px]" onClick={() => api.healthOpenLink(f.link!).catch((e) => toast(errorText(e), "error"))}>
+              <ExternalLink size={13} /> {f.id === "wrong_gpu" ? "Open Graphics settings" : "Open Power settings"}
+            </button>
+          )}
+          {f.steps.length > 0 && (
+            <button className="btn !py-1 text-[12px]" onClick={() => setSteps(!steps)}>
+              <ListChecks size={13} /> {steps ? "Hide steps" : "What to do"}
+            </button>
+          )}
+        </div>
+        {steps && (
+          <ol className="mt-2 grid list-decimal gap-1 pl-5 text-[12.5px] text-zinc-300 select-text">
+            {f.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Graphics card load and busiest-thread load over the session (one 0-100% axis). */
+function Timeline({ points }: { points: PerfPoint[] }) {
+  const W = 640;
+  const H = 150;
+  const pad = { l: 34, r: 12, t: 10, b: 22 };
+  const ref = useRef<SVGSVGElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const tMax = Math.max(1, points[points.length - 1].t);
+  const x = (t: number) => pad.l + (t / tMax) * (W - pad.l - pad.r);
+  const y = (v: number) => pad.t + (1 - v / 100) * (H - pad.t - pad.b);
+
+  const path = (key: "gpu" | "thread") => {
+    let d = "";
+    let pen = false;
+    for (const p of points) {
+      const v = p[key];
+      if (v == null) {
+        pen = false;
+        continue;
+      }
+      d += `${pen ? "L" : "M"}${x(p.t).toFixed(1)},${y(v).toFixed(1)}`;
+      pen = true;
+    }
+    return d;
+  };
+
+  // Spans that weren't counted (loading, other window, away).
+  const gaps: [number, number][] = [];
+  points.forEach((p, i) => {
+    if (p.counted) return;
+    const end = points[i + 1]?.t ?? p.t;
+    const last = gaps[gaps.length - 1];
+    if (last && Math.abs(last[1] - p.t) < 1e-6) last[1] = end;
+    else gaps.push([p.t, end]);
+  });
+
+  const hasGpu = points.some((p) => p.gpu != null);
+  const hasThread = points.some((p) => p.thread != null);
+  const lastWith = (k: "gpu" | "thread") => [...points].reverse().find((p) => p[k] != null);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * tMax);
+
+  const onMove = (e: React.PointerEvent) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const t = (((e.clientX - r.left) / r.width) * W - pad.l) / (W - pad.l - pad.r) * tMax;
+    let best = 0;
+    points.forEach((p, i) => {
+      if (Math.abs(p.t - t) < Math.abs(points[best].t - t)) best = i;
+    });
+    setHover(best);
+  };
+  const hp = hover != null ? points[hover] : null;
+
+  return (
+    <div className="grid gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-zinc-400">
+        <span className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">During your game</span>
+        {hasGpu && (
+          <span className="flex items-center gap-1.5">
+            <span className="h-0.5 w-3 rounded" style={{ background: GPU_COLOR }} /> Graphics card
+          </span>
+        )}
+        {hasThread && (
+          <span className="flex items-center gap-1.5">
+            <span className="h-0.5 w-3 rounded" style={{ background: CPU_COLOR }} /> Busiest processor thread
+          </span>
+        )}
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-3 rounded-sm bg-white/[0.07]" /> Not counted
+        </span>
+      </div>
+      <div className="relative">
+        <svg
+          ref={ref}
+          viewBox={`0 0 ${W} ${H}`}
+          className="block w-full touch-none select-none"
+          role="img"
+          aria-label="Graphics card and busiest processor thread load over the session"
+          onPointerMove={onMove}
+          onPointerLeave={() => setHover(null)}
+        >
+          {gaps.map(([a, b]) => (
+            <rect key={a} x={x(a)} y={pad.t} width={Math.max(1, x(b) - x(a))} height={H - pad.t - pad.b} fill="rgba(255,255,255,0.05)" />
+          ))}
+          {[0, 50, 100].map((v) => (
+            <g key={v}>
+              <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
+              <text x={pad.l - 6} y={y(v) + 3.5} textAnchor="end" fontSize={10} fill="#71717a">
+                {v}%
+              </text>
+            </g>
+          ))}
+          {ticks.map((t) => (
+            <text key={t} x={x(t)} y={H - 6} textAnchor={t === 0 ? "start" : t === tMax ? "end" : "middle"} fontSize={10} fill="#71717a">
+              {tMax < 180 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}` : `${Math.round(t / 60)} min`}
+            </text>
+          ))}
+          {hasGpu && <path d={path("gpu")} fill="none" stroke={GPU_COLOR} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />}
+          {hasThread && <path d={path("thread")} fill="none" stroke={CPU_COLOR} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />}
+          {hp && (
+            <g>
+              <line x1={x(hp.t)} x2={x(hp.t)} y1={pad.t} y2={H - pad.b} stroke="rgba(255,255,255,0.35)" strokeWidth={1} />
+              {hp.gpu != null && <circle cx={x(hp.t)} cy={y(hp.gpu)} r={4} fill={GPU_COLOR} stroke="#141417" strokeWidth={2} />}
+              {hp.thread != null && <circle cx={x(hp.t)} cy={y(hp.thread)} r={4} fill={CPU_COLOR} stroke="#141417" strokeWidth={2} />}
+            </g>
+          )}
+        </svg>
+        {/* Direct labels at the line ends. */}
+        {!hp &&
+          (["gpu", "thread"] as const).map((k) => {
+            const p = lastWith(k);
+            if (!p || p[k] == null) return null;
+            return (
+              <span
+                key={k}
+                className="pointer-events-none absolute text-[10.5px] text-zinc-300"
+                style={{ right: 0, top: `${(y(p[k]!) / H) * 100}%`, transform: `translateY(${k === "gpu" ? -110 : 10}%)` }}
+              >
+                {k === "gpu" ? "Graphics" : "Thread"}
+              </span>
+            );
+          })}
+        {hp && (
+          <div
+            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-[11.5px] shadow-lg inner-line"
+            style={{ left: `${(x(hp.t) / W) * 100}%`, transform: `translateX(${x(hp.t) > W / 2 ? "calc(-100% - 8px)" : "8px"})` }}
+          >
+            <div className="text-zinc-400">{mmss(hp.t)}</div>
+            {hp.gpu != null && <div className="text-zinc-100">Graphics card {hp.gpu}%</div>}
+            {hp.thread != null && <div className="text-zinc-100">Busiest thread {hp.thread}%</div>}
+            {hp.cpu != null && <div className="text-zinc-400">Whole processor {hp.cpu}%</div>}
+            {!hp.counted && <div className="text-zinc-500">Not counted</div>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

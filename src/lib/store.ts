@@ -1,0 +1,182 @@
+import { create } from "zustand";
+import { DEFAULT_APPEARANCE } from "./theme";
+import { api, errorText, type AppSettings, type Candidate, type Item, type ItemInfo, type LaunchStateName, type PerfLive } from "./api";
+
+export type DiscoveryTab = "new" | "ignored";
+
+export type View = "all" | "games" | "apps" | "favorites" | "recent" | "settings" | `module:${string}`;
+
+export interface Toast {
+  id: number;
+  text: string;
+  tone: "info" | "success" | "error";
+  action?: { label: string; run: () => void };
+}
+
+interface MenuState {
+  item: Item;
+  x: number;
+  y: number;
+}
+
+interface State {
+  appName: string;
+  items: Item[];
+  settings: AppSettings;
+  windowEffect: "mica" | "acrylic" | "none";
+  view: View;
+  query: string;
+  launch: Record<number, LaunchStateName>;
+  ambient: string | null;
+
+  discovered: Candidate[];
+  discoveryOpen: boolean;
+  discoverySource: "auto" | "folder";
+  /** Which tab the review modal opens on. */
+  discoveryTab: DiscoveryTab;
+  scanning: boolean;
+  hasNewDiscoveries: boolean;
+
+  paletteOpen: boolean;
+  menu: MenuState | null;
+  artworkFor: Item | null;
+  profileFor: Item | null;
+  toasts: Toast[];
+  /** The running bottleneck check, if any. */
+  perfLive: PerfLive | null;
+  /** Bumped when a check finishes so the reports list reloads. */
+  perfVersion: number;
+  /** Report to open when the Health page shows. */
+  perfOpen: number | null;
+  /** Versions and pending updates per item id. */
+  info: Record<number, ItemInfo>;
+  /** Game-version popover anchored at a point. */
+  versionMenu: MenuState | null;
+  /** Asked before starting a game that has an update waiting. */
+  updatePrompt: Item | null;
+
+  set: (p: Partial<State>) => void;
+  upsertItem: (item: Item) => void;
+  upsertItems: (items: Item[]) => void;
+  removeLocal: (id: number) => void;
+  toast: (text: string, tone?: Toast["tone"], action?: Toast["action"]) => void;
+  dismissToast: (id: number) => void;
+  saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  updateItem: (id: number, patch: Parameters<typeof api.updateItem>[1]) => Promise<void>;
+  runScan: (opts?: { auto?: boolean; open?: boolean; tab?: DiscoveryTab }) => Promise<void>;
+  openDiscovery: (cands: Candidate[], source: "auto" | "folder") => void;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  autoScanOnStartup: true,
+  minimizeToTray: false,
+  reducedMotion: false,
+  steamgriddbKey: "",
+  firstRunDone: false,
+  theme: "aurora",
+  appearance: DEFAULT_APPEARANCE,
+  checkForUpdates: true,
+};
+
+let toastId = 1;
+
+export const useStore = create<State>((set, get) => ({
+  appName: "",
+  items: [],
+  settings: DEFAULT_SETTINGS,
+  windowEffect: "none",
+  view: "all",
+  query: "",
+  launch: {},
+  ambient: null,
+
+  discovered: [],
+  discoveryOpen: false,
+  discoverySource: "auto",
+  discoveryTab: "new",
+  scanning: false,
+  hasNewDiscoveries: false,
+
+  paletteOpen: false,
+  menu: null,
+  artworkFor: null,
+  profileFor: null,
+  toasts: [],
+  perfLive: null,
+  perfVersion: 0,
+  perfOpen: null,
+  info: {},
+  versionMenu: null,
+  updatePrompt: null,
+
+  set: (p) => set(p),
+
+  upsertItem: (item) =>
+    set((s) => {
+      const idx = s.items.findIndex((i) => i.id === item.id);
+      if (idx === -1) return { items: [...s.items, item] };
+      const items = s.items.slice();
+      items[idx] = item;
+      return { items };
+    }),
+
+  upsertItems: (items) => items.forEach((i) => get().upsertItem(i)),
+
+  removeLocal: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id) })),
+
+  toast: (text, tone = "info", action) => {
+    const id = toastId++;
+    set((s) => ({ toasts: [...s.toasts, { id, text, tone, action }].slice(-4) }));
+    setTimeout(() => get().dismissToast(id), action ? 9000 : 4500);
+  },
+
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  saveSettings: async (patch) => {
+    const next = { ...get().settings, ...patch };
+    set({ settings: next });
+    try {
+      set({ settings: await api.saveSettings(next) });
+    } catch (e) {
+      get().toast(`Couldn't save settings: ${errorText(e)}`, "error");
+    }
+  },
+
+  updateItem: async (id, patch) => {
+    try {
+      get().upsertItem(await api.updateItem(id, patch));
+    } catch (e) {
+      get().toast(errorText(e), "error");
+    }
+  },
+
+  runScan: async ({ auto = false, open = !auto, tab = "new" } = {}) => {
+    if (get().scanning) return;
+    set({ scanning: true });
+    try {
+      const found = await api.scanPc();
+      const fresh = found.filter((c) => !c.ignored).length;
+      const ignored = found.length - fresh;
+      set({ discovered: found, discoverySource: "auto", hasNewDiscoveries: fresh > 0 });
+      const review = (t: DiscoveryTab) => ({ label: "Review", run: () => set({ discoveryOpen: true, discoveryTab: t }) });
+      const ign = `${ignored} ignored item${ignored === 1 ? "" : "s"}`;
+      if (tab === "ignored") {
+        if (ignored) set({ discoveryOpen: true, discoveryTab: "ignored" });
+        else get().toast("Nothing is on the ignore list.", "info");
+      } else if (fresh === 0) {
+        if (!auto) get().toast(ignored ? `No new games or apps found. You have ${ign}.` : "No new games or apps found.", "info", ignored ? review("ignored") : undefined);
+      } else if (open) {
+        set({ discoveryOpen: true, discoveryTab: "new" });
+      } else {
+        get().toast(`Found ${fresh} new item${fresh === 1 ? "" : "s"} on this PC.`, "info", review("new"));
+      }
+    } catch (e) {
+      get().toast(`Scan failed: ${errorText(e)}`, "error");
+    } finally {
+      set({ scanning: false });
+    }
+  },
+
+  openDiscovery: (cands, source) =>
+    set({ discovered: cands, discoverySource: source, discoveryOpen: true, discoveryTab: cands.some((c) => !c.ignored) ? "new" : "ignored" }),
+}));

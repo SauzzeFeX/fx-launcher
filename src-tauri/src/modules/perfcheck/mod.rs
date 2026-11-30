@@ -1,0 +1,1355 @@
+//! In-game bottleneck check: samples CPU and graphics-card load while a game
+//! runs and explains, in plain language, which one is holding it back.
+//!
+//! It only reads system-wide counters (see `sys`); nothing is injected into
+//! or changed in the game, and playtime tracking / boost reverts are untouched.
+
+pub mod sys;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use sysinfo::{CpuRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::models::{now_unix, Item};
+use crate::process_manager::{self, Watch};
+use crate::{win, AppState};
+
+const TICK: Duration = Duration::from_secs(1);
+/// Loading screens and shader compiles at the start aren't gameplay.
+const WARMUP_S: f32 = 20.0;
+const MIN_MEASURED: usize = 120;
+/// Below this many in-front samples, background samples are used instead.
+const MIN_FRONT: usize = 60;
+const MAX_SESSION: Duration = Duration::from_secs(4 * 3600);
+const APPEAR_TIMEOUT: Duration = Duration::from_secs(180);
+/// Covers a launcher handing over to the real game exe.
+const GONE_AFTER: Duration = Duration::from_secs(8);
+const PID_REFRESH: Duration = Duration::from_secs(3);
+const COUNTER_REOPEN: Duration = Duration::from_secs(15);
+const LIVE_EVERY: Duration = Duration::from_secs(2);
+const CHECKPOINT_EVERY: Duration = Duration::from_secs(60);
+const AFK_MS: u64 = 60_000;
+const KEEP_REPORTS: usize = 30;
+const TIMELINE_POINTS: usize = 240;
+/// Background programs at or above this share of the whole PC get named.
+const BG_THRESHOLD: f64 = 5.0;
+
+// ---------- analysis (pure, unit-tested) ----------
+
+#[derive(Debug, Clone, Default)]
+pub struct Sample {
+    /// Seconds since the game's process appeared.
+    pub t: f32,
+    pub in_front: bool,
+    /// No keyboard, mouse or controller input for a minute.
+    pub idle: bool,
+    /// The game is drawing frames (its own graphics work is above ~1%).
+    pub rendering: bool,
+    /// Load of the graphics card the game runs on, 0-100.
+    pub gpu: Option<f32>,
+    /// Busiest game thread, % of one processor core.
+    pub thread: Option<f32>,
+    /// Whole-processor load, 0-100.
+    pub cpu: Option<f32>,
+    pub vram: Option<f32>,
+    pub ram: Option<f32>,
+    /// Processor speed vs. its normal (base) speed, 100 = normal.
+    pub disk: Option<f32>,
+    pub battery: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    Gpu,
+    Cpu,
+    Capped,
+    Balanced,
+    Unknown,
+}
+
+pub fn classify(s: &Sample) -> Class {
+    let cpu_busy = s.thread.is_some_and(|t| t >= 85.0) || s.cpu.is_some_and(|c| c >= 90.0);
+    match s.gpu {
+        None if cpu_busy => Class::Cpu,
+        None => Class::Unknown,
+        Some(g) if g >= 90.0 => Class::Gpu,
+        Some(g) if g < 85.0 && cpu_busy => Class::Cpu,
+        // Without per-thread data a single maxed thread is invisible, so a
+        // low GPU load can't be called a frame cap.
+        Some(g) if g < 70.0 => {
+            if s.thread.is_some() {
+                Class::Capped
+            } else {
+                Class::Unknown
+            }
+        }
+        Some(_) => Class::Balanced,
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Selection {
+    pub fallback: bool,
+    pub idle_filtered: bool,
+    pub skipped_background: usize,
+    pub skipped_idle: usize,
+}
+
+/// Picks the samples that represent real gameplay.
+pub fn select(samples: &[Sample]) -> (Vec<&Sample>, Selection) {
+    let base: Vec<&Sample> = samples.iter().filter(|s| s.t >= WARMUP_S && s.rendering).collect();
+    let front: Vec<&Sample> = base.iter().copied().filter(|s| s.in_front).collect();
+    let active: Vec<&Sample> = front.iter().copied().filter(|s| !s.idle).collect();
+    let mut sel = Selection { skipped_background: base.len() - front.len(), ..Default::default() };
+    // Only drop idle time when it's the minority: controller players or
+    // games that read input in ways Windows doesn't see shouldn't lose
+    // their whole session.
+    let chosen = if active.len() * 2 >= front.len() {
+        sel.idle_filtered = active.len() < front.len();
+        sel.skipped_idle = front.len() - active.len();
+        active
+    } else {
+        front
+    };
+    if chosen.len() < MIN_FRONT && base.len() > chosen.len() {
+        // Same idle rule on the fallback: drop idle time only when it's
+        // the minority.
+        let base_active: Vec<&Sample> = base.iter().copied().filter(|s| !s.idle).collect();
+        let fb = Selection {
+            fallback: true,
+            idle_filtered: base_active.len() * 2 >= base.len() && base_active.len() < base.len(),
+            skipped_background: 0,
+            skipped_idle: 0,
+        };
+        if fb.idle_filtered {
+            let skipped = base.len() - base_active.len();
+            return (base_active, Selection { skipped_idle: skipped, ..fb });
+        }
+        return (base, fb);
+    }
+    (chosen, sel)
+}
+
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Shares {
+    pub gpu: f32,
+    pub cpu: f32,
+    pub capped: f32,
+    pub balanced: f32,
+    pub unknown: f32,
+}
+
+pub fn shares(chosen: &[&Sample]) -> Shares {
+    let n = chosen.len().max(1) as f32;
+    let mut s = Shares::default();
+    for x in chosen {
+        match classify(x) {
+            Class::Gpu => s.gpu += 1.0,
+            Class::Cpu => s.cpu += 1.0,
+            Class::Capped => s.capped += 1.0,
+            Class::Balanced => s.balanced += 1.0,
+            Class::Unknown => s.unknown += 1.0,
+        }
+    }
+    Shares { gpu: s.gpu / n, cpu: s.cpu / n, capped: s.capped / n, balanced: s.balanced / n, unknown: s.unknown / n }
+}
+
+/// Returns the verdict and the share of time it covers.
+pub fn verdict(sh: &Shares, measured: usize) -> (&'static str, f32) {
+    if measured < MIN_MEASURED {
+        return ("too_short", 0.0);
+    }
+    if sh.unknown >= 0.5 {
+        return ("unknown", sh.unknown);
+    }
+    if sh.gpu >= 0.6 {
+        return ("gpu", sh.gpu);
+    }
+    // A CPU limit shows up less often (scenes vary), so it wins earlier.
+    if sh.cpu >= 0.4 && sh.cpu > sh.gpu {
+        return ("cpu", sh.cpu);
+    }
+    if sh.capped >= 0.5 {
+        return ("capped", sh.capped);
+    }
+    if sh.gpu >= 0.3 && sh.cpu >= 0.3 {
+        return ("mixed", sh.gpu + sh.cpu);
+    }
+    let best = [("gpu", sh.gpu), ("cpu", sh.cpu), ("capped", sh.capped), ("mixed", sh.balanced)]
+        .into_iter()
+        .fold(("mixed", 0.0f32), |a, b| if b.1 > a.1 { b } else { a });
+    if best.1 >= 0.35 {
+        best
+    } else {
+        ("mixed", sh.balanced)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Point {
+    pub t: u32,
+    pub gpu: Option<u8>,
+    pub thread: Option<u8>,
+    pub cpu: Option<u8>,
+    pub counted: bool,
+}
+
+fn avg(v: impl Iterator<Item = f32>) -> Option<f32> {
+    let (mut sum, mut n) = (0.0f64, 0u32);
+    for x in v {
+        sum += x as f64;
+        n += 1;
+    }
+    (n > 0).then(|| (sum / n as f64) as f32)
+}
+
+/// Averages the whole session into at most `max` points for the chart.
+pub fn downsample(samples: &[Sample], counted: &HashSet<usize>, max: usize) -> Vec<Point> {
+    if samples.is_empty() || max == 0 {
+        return Vec::new();
+    }
+    let per = samples.len().div_ceil(max);
+    samples
+        .chunks(per)
+        .enumerate()
+        .map(|(ci, chunk)| {
+            let r = |x: Option<f32>| x.map(|v| v.round().clamp(0.0, 100.0) as u8);
+            let n_counted = (0..chunk.len()).filter(|i| counted.contains(&(ci * per + i))).count();
+            Point {
+                t: chunk[0].t.max(0.0) as u32,
+                gpu: r(avg(chunk.iter().filter_map(|s| s.gpu))),
+                thread: r(avg(chunk.iter().filter_map(|s| s.thread))),
+                cpu: r(avg(chunk.iter().filter_map(|s| s.cpu))),
+                counted: n_counted * 2 >= chunk.len(),
+            }
+        })
+        .collect()
+}
+
+// ---------- report ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub id: String,
+    /// Shown above the verdict as "fix this first".
+    pub important: bool,
+    pub title: String,
+    pub detail: String,
+    pub steps: Vec<String>,
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Stats {
+    pub cpu_name: String,
+    pub gpu_name: Option<String>,
+    pub avg_gpu: Option<f32>,
+    pub avg_cpu: Option<f32>,
+    pub avg_thread: Option<f32>,
+    pub peak_vram: Option<f32>,
+    pub peak_ram: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    #[serde(default)]
+    pub id: i64,
+    pub item_id: i64,
+    pub game: String,
+    pub created_at: i64,
+    /// Saved mid-session; the check didn't finish normally.
+    pub partial: bool,
+    pub session_s: u32,
+    pub measured_s: u32,
+    /// "gpu" | "cpu" | "capped" | "mixed" | "unknown" | "too_short"
+    pub verdict: String,
+    /// "high" | "medium" | "low"
+    pub confidence: String,
+    pub headline: String,
+    pub summary: String,
+    pub tips: Vec<String>,
+    pub shares: Shares,
+    pub stats: Stats,
+    pub findings: Vec<Finding>,
+    pub notes: Vec<String>,
+    pub timeline: Vec<Point>,
+}
+
+/// Everything about the session that isn't a per-second sample.
+#[derive(Debug, Default, Clone)]
+pub struct Ctx {
+    pub item_id: i64,
+    pub game: String,
+    pub exe: Option<String>,
+    pub boost_on: bool,
+    pub cpu_name: String,
+    pub adapters: Vec<sys::Adapter>,
+    pub game_luid: Option<String>,
+    pub has_gpu: bool,
+    pub has_threads: bool,
+    pub monitor_hz: Option<u32>,
+    /// Background program name -> summed % of the whole PC, over `bg_samples`.
+    pub bg_cpu: HashMap<String, f64>,
+    pub bg_gpu: HashMap<String, f64>,
+    pub bg_samples: u32,
+    pub created_at: i64,
+    pub session_s: u32,
+}
+
+fn dur(secs: usize) -> String {
+    let s = secs as u64;
+    if s < 60 {
+        format!("{s} sec")
+    } else if s < 3600 {
+        format!("{} min", s / 60)
+    } else {
+        format!("{} h {} min", s / 3600, (s % 3600) / 60)
+    }
+}
+
+fn pct(x: f32) -> String {
+    format!("{}%", (x * 100.0).round() as i32)
+}
+
+fn share_of(chosen: &[&Sample], f: impl Fn(&Sample) -> bool) -> f32 {
+    if chosen.is_empty() {
+        return 0.0;
+    }
+    chosen.iter().filter(|s| f(s)).count() as f32 / chosen.len() as f32
+}
+
+pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
+    let (chosen, sel) = select(samples);
+    let measured = chosen.len();
+    let sh = shares(&chosen);
+    let (v, dominant) = verdict(&sh, measured);
+    let gpu_adapter = ctx.game_luid.as_deref().and_then(|l| ctx.adapters.iter().find(|a| a.luid == l));
+
+    let stats = Stats {
+        cpu_name: ctx.cpu_name.clone(),
+        gpu_name: gpu_adapter.map(|a| a.name.clone()),
+        avg_gpu: avg(chosen.iter().filter_map(|s| s.gpu)),
+        avg_cpu: avg(chosen.iter().filter_map(|s| s.cpu)),
+        avg_thread: avg(chosen.iter().filter_map(|s| s.thread)),
+        peak_vram: chosen.iter().filter_map(|s| s.vram).reduce(f32::max),
+        peak_ram: chosen.iter().filter_map(|s| s.ram).reduce(f32::max),
+    };
+
+    let mut findings = Vec::new();
+    // Wrong graphics chip: the game ran on a small (built-in) one while a
+    // real graphics card sits idle. Makes the main verdict meaningless.
+    let strong = ctx.adapters.iter().filter(|a| a.dedicated_bytes >= 2 << 30).max_by_key(|a| a.dedicated_bytes);
+    let wrong_gpu = match (gpu_adapter, strong) {
+        (Some(g), Some(s)) if g.dedicated_bytes < 1 << 30 && g.luid != s.luid && measured > 0 => Some((g, s)),
+        _ => None,
+    };
+    if let Some((weak, strong)) = wrong_gpu {
+        let mut steps = vec!["Click \"Open Graphics settings\" below.".to_string()];
+        match &ctx.exe {
+            Some(exe) => steps.push(format!("Click \"Browse\" (or \"Add desktop app\") and pick the game's program: {exe}")),
+            None => steps.push("Click \"Browse\" (or \"Add desktop app\") and pick the game's program (.exe) in its install folder.".into()),
+        }
+        steps.push("Click the game in the list, choose \"High performance\" (or Options → High performance), then Save.".into());
+        steps.push("Restart the game and run this check again.".into());
+        findings.push(Finding {
+            id: "wrong_gpu".into(),
+            important: true,
+            title: "The game ran on the weaker graphics chip".into(),
+            detail: format!(
+                "Your PC has a proper graphics card ({}), but this game was drawn by {}, which is much slower. On laptops this also happens when the charger isn't plugged in.",
+                strong.name, weak.name
+            ),
+            steps,
+            link: Some("ms-settings:display-advancedgraphics".into()),
+        });
+    }
+
+    // Built-in graphics chips borrow system RAM, so "dedicated" memory is a
+    // tiny reserve that reads as full all the time. Only judge real cards.
+    let real_vram = gpu_adapter.is_some_and(|a| a.dedicated_bytes >= 1 << 30);
+    let vram_full = share_of(&chosen, |s| s.vram.is_some_and(|x| x >= 95.0));
+    if real_vram && vram_full >= 0.15 {
+        findings.push(Finding {
+            id: "vram_full".into(),
+            important: true,
+            title: "Your graphics card ran out of video memory".into(),
+            detail: format!(
+                "Video memory was nearly full for {} of your game. When it overflows, games stutter, hitch or show blurry textures, even if the frame rate looks fine.",
+                pct(vram_full)
+            ),
+            steps: vec![
+                "Lower \"Texture quality\" one step in the game's graphics settings. It's the setting that uses the most video memory.".into(),
+                "If it still stutters, lower the resolution or turn off ray tracing.".into(),
+                "Close other programs that use the graphics card while you play, like browsers playing video.".into(),
+            ],
+            link: None,
+        });
+    }
+
+    let ram_full = share_of(&chosen, |s| s.ram.is_some_and(|x| x >= 92.0));
+    if ram_full >= 0.15 {
+        findings.push(Finding {
+            id: "ram_full".into(),
+            important: true,
+            title: "Your PC ran low on memory (RAM)".into(),
+            detail: format!(
+                "Memory was almost full for {} of your game. Windows then swaps to the drive, which causes stutters and long pauses.",
+                pct(ram_full)
+            ),
+            steps: vec![
+                "Close browsers and other big programs before you play.".into(),
+                "If this happens in most games, adding more RAM (16 GB or more) is the real fix.".into(),
+            ],
+            link: None,
+        });
+    }
+
+    // Background programs, averaged over the counted part of the session.
+    if ctx.bg_samples > 0 {
+        let n = ctx.bg_samples as f64;
+        let mut heavy: Vec<(String, f64, f64)> = ctx
+            .bg_cpu
+            .keys()
+            .chain(ctx.bg_gpu.keys())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .map(|k| (k.clone(), ctx.bg_cpu.get(k).copied().unwrap_or(0.0) / n, ctx.bg_gpu.get(k).copied().unwrap_or(0.0) / n))
+            .filter(|(_, c, g)| *c >= BG_THRESHOLD || *g >= BG_THRESHOLD)
+            .collect();
+        heavy.sort_by(|a, b| (b.1 + b.2).total_cmp(&(a.1 + a.2)));
+        heavy.truncate(5);
+        if !heavy.is_empty() {
+            let list = heavy
+                .iter()
+                .map(|(name, c, g)| {
+                    let mut parts = Vec::new();
+                    if *c >= 1.0 {
+                        parts.push(format!("{}% processor", c.round()));
+                    }
+                    if *g >= 1.0 {
+                        parts.push(format!("{}% graphics card", g.round()));
+                    }
+                    format!("{} ({})", name.trim_end_matches(".exe"), parts.join(", "))
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            findings.push(Finding {
+                id: "background".into(),
+                important: v == "cpu",
+                title: "Other programs were busy while you played".into(),
+                detail: format!("These took power away from your game: {list}."),
+                steps: vec![
+                    "Close the ones you don't need while you play, or check they aren't doing something heavy (a download, an update, a video).".into(),
+                    "Leave anti-cheat and security programs (antivirus) running. Games may refuse to start without them.".into(),
+                    "Recording or streaming tools are fine to keep if you use them, but they do cost some performance.".into(),
+                ],
+                link: None,
+            });
+        }
+    }
+
+    let on_battery = share_of(&chosen, |s| s.battery);
+    if on_battery >= 0.2 {
+        findings.push(Finding {
+            id: "battery".into(),
+            important: false,
+            title: "You were playing on battery".into(),
+            detail: "Laptops slow down on battery to save power, so these results may not show what your PC can really do.".into(),
+            steps: vec!["Plug in the charger and run the check again.".into()],
+            link: None,
+        });
+    }
+
+    let disk = share_of(&chosen, |s| s.disk.is_some_and(|d| d >= 90.0));
+    if disk >= 0.10 {
+        findings.push(Finding {
+            id: "disk_busy".into(),
+            important: false,
+            title: "The game's drive was very busy".into(),
+            detail: format!(
+                "The drive was flat out for {} of your game. That can cause stutters when new areas or textures load.",
+                pct(disk)
+            ),
+            steps: vec![
+                "Pause downloads and updates (Steam, Windows Update, cloud sync) while playing.".into(),
+                "If the game is installed on a hard drive (HDD), moving it to an SSD helps a lot.".into(),
+            ],
+            link: None,
+        });
+    }
+
+    let mut confidence = if measured >= 600 && dominant >= 0.7 {
+        "high"
+    } else {
+        "medium"
+    };
+    // A processor verdict while the graphics card was fairly busy may just
+    // be a game busy-waiting behind an FPS limit; don't claim certainty.
+    // Mixed is never clear-cut. A processor verdict while the graphics card
+    // was fairly busy may just be a game busy-waiting behind an FPS limit.
+    if confidence == "high" && (v == "mixed" || (v == "cpu" && !stats.avg_gpu.is_some_and(|g| g < 60.0))) {
+        confidence = "medium";
+    }
+    if sel.fallback || !ctx.has_threads || !ctx.has_gpu || measured < 300 || matches!(v, "too_short" | "unknown") {
+        confidence = "low";
+    }
+
+    let (mut headline, mut summary, mut tips) = texts(v, ctx, &stats, measured);
+    if wrong_gpu.is_some() {
+        headline = "Your game used the wrong graphics chip".into();
+        summary = "The game was drawn by the slower built-in graphics chip instead of your graphics card, so its performance was far below what your PC can do. Fix that first; the rest of this report isn't meaningful until then.".into();
+        tips = vec!["Follow the steps under \"Fix this first\", then run the check again.".into()];
+    }
+
+    let mut notes = Vec::new();
+    if partial {
+        notes.push("This check didn't finish normally (for example, the app was closed), so this is what was saved up to that point.".into());
+    }
+    notes.push("The first 20 seconds (loading) aren't counted.".into());
+    if sel.skipped_background >= 10 {
+        notes.push(format!("{} with another window in front wasn't counted.", dur(sel.skipped_background)));
+    }
+    if sel.skipped_idle >= 10 {
+        notes.push(format!("{} with no keyboard, mouse or controller input wasn't counted.", dur(sel.skipped_idle)));
+    }
+    if sel.fallback {
+        notes.push("The game was mostly in the background, so that time was used anyway. Results are less certain.".into());
+    }
+    if !ctx.has_gpu {
+        notes.push("Windows didn't provide graphics card readings on this PC, so only the processor was measured. Updating your graphics driver usually fixes this.".into());
+    }
+    if !ctx.has_threads {
+        notes.push("Detailed processor readings weren't available, so a processor limit could be missed.".into());
+    }
+
+    let counted: HashSet<usize> = {
+        let ptrs: HashSet<*const Sample> = chosen.iter().map(|s| *s as *const Sample).collect();
+        samples.iter().enumerate().filter(|(_, s)| ptrs.contains(&(*s as *const Sample))).map(|(i, _)| i).collect()
+    };
+
+    Report {
+        id: 0,
+        item_id: ctx.item_id,
+        game: ctx.game.clone(),
+        created_at: ctx.created_at,
+        partial,
+        session_s: ctx.session_s,
+        measured_s: measured as u32,
+        verdict: v.into(),
+        confidence: confidence.into(),
+        headline,
+        summary,
+        tips,
+        shares: sh,
+        stats,
+        findings,
+        notes,
+        timeline: downsample(samples, &counted, TIMELINE_POINTS),
+    }
+}
+
+fn texts(v: &str, ctx: &Ctx, stats: &Stats, measured: usize) -> (String, String, Vec<String>) {
+    let s = |x: &str| x.to_string();
+    match v {
+        "too_short" if ctx.has_gpu && ctx.game_luid.is_none() && measured == 0 && ctx.session_s >= MIN_MEASURED as u32 => (
+            s("We couldn't see the game drawing anything"),
+            s("The game's program was found, but it never used the graphics card while we watched. Usually that means FX Launcher is watching the wrong program, for example a launcher window instead of the game itself."),
+            vec![
+                s("Open the game's properties in FX Launcher and check that its install folder is right."),
+                s("Then run the check again and play for 5 to 10 minutes."),
+            ],
+        ),
+        "too_short" => (
+            s("Not enough gameplay to tell yet"),
+            format!(
+                "We need at least {} of actual gameplay with the game in front. This check got {}.",
+                dur(MIN_MEASURED),
+                dur(measured)
+            ),
+            vec![
+                s("Start the check, play normally for 5 to 10 minutes, then quit the game."),
+                s("Menus, loading screens, pauses and time in other windows don't count."),
+            ],
+        ),
+        "gpu" => (
+            s("Your graphics card is the limit"),
+            s("Your graphics card was working flat out for most of your game, while your processor had power to spare. That's normal and healthy: you're getting everything your graphics card can give."),
+            vec![
+                s("Want more FPS? Lower the settings that load the graphics card most: resolution or render scale, shadows, and ray tracing."),
+                s("Turn on DLSS, FSR or XeSS in the game's graphics settings if it has one. It's usually the biggest free FPS boost."),
+                s("Settings like view distance or crowd size mostly load the processor, so lowering them won't help much here."),
+            ],
+        ),
+        "cpu" => {
+            let mut tips = vec![
+                s("Close programs you don't need while you play."),
+                s("Lower the settings that load the processor: view distance, crowd or traffic density, physics and simulation quality."),
+            ];
+            if ctx.has_gpu {
+                tips.push(s("Your graphics card has power to spare, so you can raise graphics quality or resolution with little or no FPS loss."));
+                tips.push(s("If you use an FPS limit or V-Sync, the game may be waiting on purpose. Turn it off and check again to be sure."));
+            }
+            if stats.avg_cpu.is_some_and(|c| c < 70.0) {
+                tips.push(s("Task Manager may show your processor far from 100%. That's expected: most games lean on one main thread, and that one thread was maxed out."));
+            }
+            if !ctx.boost_on {
+                tips.push(s("Turn on Game boost for this game (on this page) to cut background work while you play."));
+            }
+            (
+                s("Your processor is the limit"),
+                if ctx.has_gpu {
+                    s("Your processor couldn't prepare frames fast enough to keep your graphics card busy, so the graphics card was often waiting.")
+                } else {
+                    s("Your processor was working flat out for most of your game. Graphics card readings weren't available, so we can't say how busy it was.")
+                },
+                tips,
+            )
+        }
+        "capped" => {
+            let mut tips = vec![s("If you set a frame-rate limit or V-Sync on purpose, that's fine. It keeps the game smooth, cooler and quieter.")];
+            match ctx.monitor_hz.filter(|hz| *hz > 0) {
+                Some(hz) => tips.push(format!("Want more FPS? Raise the game's FPS limit to your monitor's refresh rate ({hz} Hz), or turn V-Sync off.")),
+                None => tips.push(s("Want more FPS? Raise or remove the game's FPS limit, or turn V-Sync off.")),
+            }
+            tips.push(s("Some games are simply limited by their engine, or by the server in online games."));
+            (
+                s("Neither part is maxed out"),
+                s("Your processor and graphics card both had power to spare. The game is most likely holding its frame rate to a limit, such as V-Sync or an FPS cap."),
+                tips,
+            )
+        }
+        "unknown" if !ctx.has_gpu => (
+            s("We couldn't read your graphics card"),
+            s("Windows didn't provide graphics card readings on this PC, and the processor wasn't clearly the limit, so there's no clear answer."),
+            vec![s("Update your graphics driver, restart the PC, then run the check again.")],
+        ),
+        "unknown" => (
+            s("No clear answer this time"),
+            s("The readings jumped around without a clear pattern, so we'd rather not guess."),
+            vec![s("Run the check again and play one steady part of the game (not menus or cutscenes) for 5 to 10 minutes.")],
+        ),
+        _ => (
+            s("Well balanced"),
+            s("Your processor and graphics card took turns being the limit depending on the scene. That's a well-matched PC for this game."),
+            vec![s("Busy scenes (cities, big fights) lean on the processor; detailed views lean on the graphics card. Lowering shadows and view distance a step helps both.")],
+        ),
+    }
+}
+
+// ---------- live session ----------
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveStatus {
+    pub item_id: i64,
+    pub game: String,
+    /// "waiting" | "warming" | "measuring"
+    pub phase: String,
+    pub measured_s: u32,
+    pub gpu: Option<f32>,
+    pub cpu: Option<f32>,
+    pub thread: Option<f32>,
+    pub in_front: bool,
+    pub idle: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DoneEvent {
+    pub item_id: i64,
+    pub game: String,
+    pub report_id: Option<i64>,
+    pub message: Option<String>,
+}
+
+struct Active {
+    item_id: i64,
+    stop: AtomicBool,
+    /// Set when the launch itself failed.
+    failed: Mutex<Option<String>>,
+    /// When the launcher actually started the game's program.
+    spawned_at: Mutex<Option<Instant>>,
+    live: Mutex<LiveStatus>,
+}
+
+static ACTIVE: Mutex<Option<Arc<Active>>> = Mutex::new(None);
+
+fn active() -> Option<Arc<Active>> {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub fn status() -> Option<LiveStatus> {
+    active().map(|a| a.live.lock().unwrap_or_else(|e| e.into_inner()).clone())
+}
+
+pub fn is_active() -> bool {
+    active().is_some()
+}
+
+/// Ends the check. The game keeps running.
+pub fn stop() {
+    if let Some(a) = active() {
+        a.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Called by the launcher when starting the game failed.
+pub fn launch_failed(item_id: i64, why: &str) {
+    if let Some(a) = active().filter(|a| a.item_id == item_id) {
+        *a.failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
+        a.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Called by the launcher once the game's program has been started, so the
+/// "didn't appear" timer runs from then rather than from before Game boost.
+pub fn launched(item_id: i64) {
+    if let Some(a) = active().filter(|a| a.item_id == item_id) {
+        *a.spawned_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+}
+
+/// Starts a check for `id`. Launches the game unless it's already running.
+/// Returns "attached" or "launching".
+pub fn start(app: &AppHandle, id: i64) -> Result<&'static str, String> {
+    let st = app.state::<AppState>();
+    let mut item = st.db.get_item(id).map_err(|e| e.to_string())?.ok_or("That game is no longer in your library.")?;
+    // Same edition fix-up that launch does, so the check watches the right program.
+    if let Some((path, wd, _)) = crate::versions::repair_target(&item) {
+        item.path = Some(path);
+        if let Some(w) = wd {
+            item.working_dir = w;
+        }
+    }
+    let watch = Watch::for_item(&item, None);
+    if !watch.is_trackable() {
+        return Err(format!(
+            "FX Launcher can't tell which program is {} once it starts, so it can't measure it. Set the game's install folder in its properties, then try again.",
+            item.name
+        ));
+    }
+    let act = Arc::new(Active {
+        item_id: id,
+        stop: AtomicBool::new(false),
+        failed: Mutex::new(None),
+        spawned_at: Mutex::new(None),
+        live: Mutex::new(LiveStatus { item_id: id, game: item.name.clone(), phase: "waiting".into(), ..Default::default() }),
+    });
+    {
+        let mut g = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cur) = g.as_ref() {
+            let name = cur.live.lock().unwrap_or_else(|e| e.into_inner()).game.clone();
+            return Err(format!("A performance check is already running for {name}. Finish it first."));
+        }
+        *g = Some(act.clone());
+    }
+    // Clears ACTIVE on every exit path (error, panic, thread end), but only
+    // if it still points at this check.
+    let guard = ClearActive(act.clone());
+
+    let running = st.running.lock().unwrap_or_else(|e| e.into_inner()).contains(&id) || already_running(&watch);
+    if !running {
+        process_manager::launch(app, id)?;
+    }
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session(&app2, &act, &item)));
+        drop(guard);
+        let done = res.unwrap_or_else(|_| DoneEvent {
+            item_id: item.id,
+            game: item.name.clone(),
+            report_id: None,
+            message: Some("The performance check stopped unexpectedly. Your game wasn't affected.".into()),
+        });
+        let _ = app2.emit("perf-done", done);
+    });
+    Ok(if running { "attached" } else { "launching" })
+}
+
+struct ClearActive(Arc<Active>);
+
+impl Drop for ClearActive {
+    fn drop(&mut self) {
+        let mut g = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_some_and(|a| Arc::ptr_eq(a, &self.0)) {
+            *g = None;
+        }
+    }
+}
+
+fn already_running(watch: &Watch) -> bool {
+    let Ok(mut si) = System::new() else { return false };
+    si.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet));
+    si.processes().values().any(|p| watch.matches(p))
+}
+
+fn lower_name(n: &str) -> String {
+    n.to_ascii_lowercase()
+}
+
+/// Processes never reported as "background": Windows itself, the desktop
+/// compositor, FX Launcher's own window, and security / anti-cheat programs
+/// that must not be closed.
+fn is_system(pid: u32, name: &str) -> bool {
+    const SKIP: &[&str] = &[
+        "dwm.exe", "msedgewebview2.exe", "memory compression", "registry", "secure system", "csrss.exe",
+        "svchost.exe", "system", "lsass.exe", "services.exe", "wininit.exe", "smss.exe", "audiodg.exe",
+        "msmpeng.exe", "mpdefendercoreservice.exe", "nissrv.exe", "securityhealthservice.exe",
+        "easyanticheat.exe", "easyanticheat_eos.exe", "beservice.exe", "beservice_x64.exe", "vgc.exe", "vgtray.exe",
+        "faceitservice.exe", "faceit.exe", "gameguard.exe", "nprotect.exe", "xigncode.exe", "eaanticheat.gameservice.exe",
+        "battleye.exe", "ricochet.exe", "atvi-randgrid_sr.exe", "punkbuster.exe", "pnkbstra.exe",
+    ];
+    pid <= 4 || name.is_empty() || SKIP.contains(&name)
+}
+
+fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
+    let st = app.state::<AppState>();
+    let done = |report_id: Option<i64>, message: Option<String>| DoneEvent { item_id: item.id, game: item.name.clone(), report_id, message };
+    let watch = Watch::for_item(item, None);
+    let Ok(mut si) = System::new() else {
+        return done(None, Some("Couldn't read system information, so the check couldn't run.".into()));
+    };
+    si.refresh_cpu_list(CpuRefreshKind::nothing());
+    let ncpu = match si.cpus().len() {
+        0 => std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
+        n => n,
+    } as f64;
+    // Game boost runs its launch steps before the game starts, which can
+    // take minutes when a step is slow; that's only an outer bound; once
+    // the game is started the normal timer applies.
+    let boost_bound = if item.optimize_on_launch { APPEAR_TIMEOUT + Duration::from_secs(660) } else { APPEAR_TIMEOUT };
+    let drive = item
+        .install_dir
+        .as_deref()
+        .or(item.path.as_deref())
+        .and_then(|p| {
+            let b = p.as_bytes();
+            (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()).then(|| b[0] as char)
+        });
+    let me = std::process::id();
+    let my_name = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| lower_name(&n.to_string_lossy())))
+        .unwrap_or_default();
+
+    let mut ctx = Ctx {
+        item_id: item.id,
+        game: item.name.clone(),
+        exe: item.path.clone().filter(|p| p.to_ascii_lowercase().ends_with(".exe")),
+        boost_on: item.optimize_on_launch,
+        cpu_name: si.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_default(),
+        adapters: sys::adapters(),
+        monitor_hz: win::displays().iter().map(|d| d.max_hz).max(),
+        created_at: now_unix(),
+        ..Default::default()
+    };
+    let mut counters = sys::Counters::open(drive);
+    let mut counters_at = Instant::now();
+    ctx.has_gpu = counters.as_ref().is_some_and(|c| c.has_gpu());
+    let mut reader = sys::ProcReader::default();
+    let proc_kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet);
+
+    let started = Instant::now();
+    let mut game_pids: HashSet<u32> = HashSet::new();
+    let mut pids_at: Option<Instant> = None;
+    let mut first_seen: Option<Instant> = None;
+    let mut last_alive = Instant::now();
+    let mut prev: Option<(Instant, HashMap<u32, i64>, HashMap<(u32, i64), i64>)> = None;
+    let mut luid_weight: HashMap<String, f64> = HashMap::new();
+    let mut pads: Vec<(u32, u32)> = Vec::new();
+    let mut last_pad = Instant::now();
+    let mut samples: Vec<Sample> = Vec::new();
+    let mut live_at = Instant::now() - LIVE_EVERY;
+    let mut checkpoint_at = Instant::now();
+    let mut report_id: Option<i64> = None;
+    let mut ended_by_cap = false;
+
+    loop {
+        if act.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let tick_start = Instant::now();
+        if first_seen.is_some_and(|fs| tick_start.duration_since(fs) > MAX_SESSION) {
+            ended_by_cap = true;
+            break;
+        }
+        if pids_at.is_none_or(|t| tick_start.duration_since(t) >= PID_REFRESH) {
+            si.refresh_processes_specifics(ProcessesToUpdate::All, true, proc_kind);
+            game_pids = si.processes().values().filter(|p| watch.matches(p)).map(|p| p.pid().as_u32()).collect();
+            pids_at = Some(tick_start);
+        }
+        let snap = reader.snapshot(&game_pids);
+        let alive: HashSet<u32> = match &snap {
+            Some(procs) => procs.iter().map(|p| p.pid).filter(|p| game_pids.contains(p)).collect(),
+            None => game_pids.clone(),
+        };
+        let now = Instant::now();
+
+        if alive.is_empty() {
+            match first_seen {
+                None if now.duration_since(started) > boost_bound
+                    || act.spawned_at.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| now.duration_since(t) > APPEAR_TIMEOUT) =>
+                {
+                    let why = act.failed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    return done(None, Some(why.unwrap_or_else(|| format!(
+                        "{} didn't start in time, so there was nothing to measure. If it did start, it may be installed somewhere FX Launcher doesn't know about. Check the install folder in the game's properties.",
+                        item.name
+                    ))));
+                }
+                Some(_) if now.duration_since(last_alive) >= GONE_AFTER => break,
+                _ => {}
+            }
+            prev = None;
+            set_live(act, |l| {
+                l.phase = if first_seen.is_some() { "measuring".into() } else { "waiting".into() };
+                l.in_front = false;
+            });
+            maybe_emit_live(app, act, &mut live_at);
+            sleep_rest(tick_start);
+            continue;
+        }
+        last_alive = now;
+        let fs = *first_seen.get_or_insert(now);
+
+        // ---- processor ----
+        let mut s = Sample { t: now.duration_since(fs).as_secs_f32(), ..Default::default() };
+        let names: HashMap<u32, String> = snap.as_ref().map(|p| p.iter().map(|p| (p.pid, lower_name(&p.name))).collect()).unwrap_or_default();
+        let fg = sys::foreground_pid();
+        s.in_front = fg.is_some_and(|p| alive.contains(&p));
+        let warm = s.t >= WARMUP_S;
+        let count_bg = warm && s.in_front;
+        let mut bg_cpu_now: Vec<(String, f64)> = Vec::new();
+        if let Some(procs) = &snap {
+            let times: HashMap<u32, i64> = procs.iter().map(|p| (p.pid, p.cpu_time)).collect();
+            let threads: HashMap<(u32, i64), i64> =
+                procs.iter().filter(|p| alive.contains(&p.pid)).flat_map(|p| p.threads.iter().map(|t| ((t.0, t.1), t.2))).collect();
+            if let Some((pt, ptimes, pthreads)) = &prev {
+                let dt = now.duration_since(*pt).as_nanos() as f64 / 100.0;
+                if dt > 0.0 {
+                    if let (Some(i0), Some(i1)) = (ptimes.get(&0), times.get(&0)) {
+                        s.cpu = Some((100.0 * (1.0 - (i1 - i0) as f64 / (dt * ncpu))).clamp(0.0, 100.0) as f32);
+                    }
+                    let busiest = threads
+                        .iter()
+                        .filter_map(|(k, v)| pthreads.get(k).map(|p| (v - p) as f64 / dt * 100.0))
+                        .fold(None, |a: Option<f64>, x| Some(a.map_or(x, |a| a.max(x))));
+                    if let Some(b) = busiest {
+                        s.thread = Some(b.clamp(0.0, 100.0) as f32);
+                        ctx.has_threads = true;
+                    }
+                    if count_bg {
+                        for p in procs {
+                            let name = names.get(&p.pid).cloned().unwrap_or_default();
+                            if alive.contains(&p.pid) || p.pid == me || name == my_name || is_system(p.pid, &name) {
+                                continue;
+                            }
+                            if let Some(before) = ptimes.get(&p.pid) {
+                                let pct = (p.cpu_time - before) as f64 / (dt * ncpu) * 100.0;
+                                if pct > 0.1 {
+                                    bg_cpu_now.push((p.name.clone(), pct));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            prev = Some((now, times, threads));
+        }
+
+        // ---- graphics card ----
+        let cs = counters.as_mut().map(|c| c.sample()).unwrap_or_default();
+        let mut bg_gpu_now: Vec<(String, f64)> = Vec::new();
+        match &cs.engines {
+            // No GPU data: judge on processor only. If the PC normally has GPU
+            // data, this is a hiccup; carry the previous tick's state.
+            None => s.rendering = !ctx.has_gpu || samples.last().is_some_and(|p| p.rendering),
+            Some(engs) => {
+                let mut all: HashMap<(&str, u32), f32> = HashMap::new();
+                let mut game: HashMap<(&str, u32), f32> = HashMap::new();
+                for e in engs {
+                    *all.entry((e.luid.as_str(), e.eng)).or_default() += e.util;
+                    if alive.contains(&e.pid) {
+                        *game.entry((e.luid.as_str(), e.eng)).or_default() += e.util;
+                    }
+                }
+                let mut game_by_luid: HashMap<&str, f32> = HashMap::new();
+                for ((l, _), v) in &game {
+                    let x = game_by_luid.entry(l).or_default();
+                    *x = x.max(*v);
+                }
+                for (l, v) in &game_by_luid {
+                    *luid_weight.entry(l.to_string()).or_default() += *v as f64;
+                }
+                // The adapter the game draws on, judged over the whole session.
+                ctx.game_luid = luid_weight.iter().filter(|(_, w)| **w > 0.0).max_by(|a, b| a.1.total_cmp(b.1)).map(|(l, _)| l.clone());
+                if let Some(gl) = ctx.game_luid.as_deref() {
+                    s.gpu = all.iter().filter(|((l, _), _)| *l == gl).map(|(_, v)| *v).reduce(f32::max).map(|v| v.min(100.0));
+                    s.rendering = game_by_luid.get(gl).is_some_and(|v| *v >= 1.0);
+                    if let Some((_, used)) = cs.vram_used.iter().find(|(l, _)| l == gl) {
+                        if let Some(a) = ctx.adapters.iter().find(|a| a.luid == gl).filter(|a| a.dedicated_bytes > 0) {
+                            s.vram = Some((*used as f64 / a.dedicated_bytes as f64 * 100.0).min(100.0) as f32);
+                        }
+                    }
+                    if count_bg {
+                        let mut per_pid: HashMap<u32, f32> = HashMap::new();
+                        for e in engs.iter().filter(|e| e.luid == gl && !alive.contains(&e.pid) && e.pid != me) {
+                            let x = per_pid.entry(e.pid).or_default();
+                            *x = x.max(e.util);
+                        }
+                        for (pid, v) in per_pid {
+                            let name = names.get(&pid).cloned().unwrap_or_default();
+                            if v > 0.1 && !is_system(pid, &name) && name != my_name {
+                                let display = snap.as_ref().and_then(|ps| ps.iter().find(|p| p.pid == pid)).map(|p| p.name.clone()).unwrap_or(name);
+                                bg_gpu_now.push((display, v as f64));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        s.disk = cs.disk_busy;
+
+        // ---- memory, input, power ----
+        si.refresh_memory();
+        if si.total_memory() > 0 {
+            s.ram = Some((si.used_memory() as f64 / si.total_memory() as f64 * 100.0) as f32);
+        }
+        let now_pads = sys::controller_packets();
+        if now_pads != pads {
+            pads = now_pads;
+            last_pad = now;
+        }
+        s.idle = sys::idle_ms() >= AFK_MS && now.duration_since(last_pad).as_millis() as u64 >= AFK_MS;
+        s.battery = win::on_battery();
+
+        // The first tick after the game appears has no earlier snapshot to
+        // compare with; skip it rather than record a half sample.
+        if s.cpu.is_some() || snap.is_none() {
+            if count_bg && s.rendering {
+                ctx.bg_samples += 1;
+                for (n, v) in bg_cpu_now {
+                    *ctx.bg_cpu.entry(n).or_default() += v;
+                }
+                for (n, v) in bg_gpu_now {
+                    *ctx.bg_gpu.entry(n).or_default() += v;
+                }
+            }
+            samples.push(s.clone());
+        }
+
+        let measured = samples.iter().filter(|x| x.t >= WARMUP_S && x.rendering && x.in_front && !x.idle).count();
+        set_live(act, |l| {
+            l.phase = if warm { "measuring".into() } else { "warming".into() };
+            l.measured_s = measured as u32;
+            l.gpu = s.gpu;
+            l.cpu = s.cpu;
+            l.thread = s.thread;
+            l.in_front = s.in_front;
+            l.idle = s.idle;
+        });
+        maybe_emit_live(app, act, &mut live_at);
+
+        if checkpoint_at.elapsed() >= CHECKPOINT_EVERY && samples.iter().any(|x| x.t >= WARMUP_S) {
+            checkpoint_at = Instant::now();
+            ctx.session_s = fs.elapsed().as_secs() as u32;
+            report_id = save(&st, report_id, &build_report(&ctx, &samples, true)).ok().or(report_id);
+        }
+
+        // Reopen the counters now and then so new GPU engine instances are
+        // picked up; done after sampling so the next tick has a full interval.
+        if counters_at.elapsed() >= COUNTER_REOPEN {
+            // Keep the old query if reopening fails.
+            if let Some(c) = sys::Counters::open(drive).filter(|c| c.has_gpu() || !ctx.has_gpu) {
+                counters = Some(c);
+            }
+            counters_at = Instant::now();
+        }
+        sleep_rest(tick_start);
+    }
+
+    let Some(fs) = first_seen else {
+        let why = act.failed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        return done(None, Some(why.unwrap_or_else(|| "Check cancelled before the game started.".into())));
+    };
+    ctx.session_s = last_alive.duration_since(fs).as_secs() as u32;
+    let report = build_report(&ctx, &samples, false);
+    match save(&st, report_id, &report) {
+        Ok(id) => {
+            let msg = ended_by_cap.then(|| "The check stopped after 4 hours. Here's what it found.".to_string());
+            done(Some(id), msg)
+        }
+        Err(e) => done(None, Some(format!("The check finished but couldn't be saved: {e}"))),
+    }
+}
+
+fn set_live(act: &Active, f: impl FnOnce(&mut LiveStatus)) {
+    f(&mut act.live.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+fn maybe_emit_live(app: &AppHandle, act: &Active, at: &mut Instant) {
+    if at.elapsed() >= LIVE_EVERY {
+        *at = Instant::now();
+        let l = act.live.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let _ = app.emit("perf-live", l);
+    }
+}
+
+fn sleep_rest(tick_start: Instant) {
+    if let Some(rest) = TICK.checked_sub(tick_start.elapsed()) {
+        std::thread::sleep(rest);
+    }
+}
+
+fn save(st: &AppState, id: Option<i64>, r: &Report) -> anyhow::Result<i64> {
+    let data = serde_json::to_string(r)?;
+    st.db.save_perf_report(id, r.item_id, r.created_at, &data, KEEP_REPORTS)
+}
+
+pub fn reports(st: &AppState) -> anyhow::Result<Vec<Report>> {
+    Ok(st
+        .db
+        .perf_reports()?
+        .into_iter()
+        .filter_map(|(id, data)| {
+            let mut r: Report = serde_json::from_str(&data).ok()?;
+            r.id = id;
+            Some(r)
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn smp(t: f32, gpu: Option<f32>, thread: Option<f32>, cpu: f32) -> Sample {
+        Sample { t, in_front: true, rendering: true, gpu, thread, cpu: Some(cpu), ..Default::default() }
+    }
+
+    #[test]
+    fn classifies_samples() {
+        assert_eq!(classify(&smp(30.0, Some(97.0), Some(60.0), 30.0)), Class::Gpu);
+        // GPU busy wins even when a thread spins at 100%.
+        assert_eq!(classify(&smp(30.0, Some(95.0), Some(100.0), 30.0)), Class::Gpu);
+        assert_eq!(classify(&smp(30.0, Some(60.0), Some(98.0), 25.0)), Class::Cpu);
+        assert_eq!(classify(&smp(30.0, Some(60.0), Some(40.0), 95.0)), Class::Cpu);
+        assert_eq!(classify(&smp(30.0, Some(45.0), Some(40.0), 20.0)), Class::Capped);
+        assert_eq!(classify(&smp(30.0, Some(45.0), None, 20.0)), Class::Unknown);
+        assert_eq!(classify(&smp(30.0, Some(80.0), Some(50.0), 30.0)), Class::Balanced);
+        assert_eq!(classify(&smp(30.0, None, Some(99.0), 30.0)), Class::Cpu);
+        assert_eq!(classify(&smp(30.0, None, Some(50.0), 30.0)), Class::Unknown);
+    }
+
+    #[test]
+    fn verdict_rules() {
+        let v = |gpu, cpu, capped, balanced, unknown| verdict(&Shares { gpu, cpu, capped, balanced, unknown }, 600).0;
+        assert_eq!(verdict(&Shares { gpu: 1.0, ..Default::default() }, 119).0, "too_short");
+        assert_eq!(v(0.8, 0.1, 0.0, 0.1, 0.0), "gpu");
+        assert_eq!(v(0.35, 0.45, 0.1, 0.1, 0.0), "cpu");
+        assert_eq!(v(0.1, 0.1, 0.7, 0.1, 0.0), "capped");
+        assert_eq!(v(0.35, 0.35, 0.1, 0.2, 0.0), "mixed");
+        assert_eq!(v(0.1, 0.1, 0.1, 0.1, 0.6), "unknown");
+        assert_eq!(v(0.5, 0.1, 0.2, 0.2, 0.0), "gpu");
+        assert_eq!(v(0.2, 0.2, 0.3, 0.3, 0.0), "mixed");
+    }
+
+    #[test]
+    fn selection_skips_warmup_background_and_idle() {
+        let mut v: Vec<Sample> = (0..300).map(|i| smp(i as f32, Some(95.0), Some(50.0), 30.0)).collect();
+        for s in v.iter_mut().skip(100).take(40) {
+            s.in_front = false;
+        }
+        for s in v.iter_mut().skip(200).take(30) {
+            s.idle = true;
+        }
+        let (chosen, sel) = select(&v);
+        assert_eq!(chosen.len(), 300 - 20 - 40 - 30);
+        assert_eq!(sel.skipped_background, 40);
+        assert_eq!(sel.skipped_idle, 30);
+        assert!(!sel.fallback);
+
+        // Mostly "idle" (controller Windows can't see): keep it all.
+        let mut v: Vec<Sample> = (0..300).map(|i| smp(i as f32, Some(95.0), Some(50.0), 30.0)).collect();
+        for s in v.iter_mut().skip(50) {
+            s.idle = true;
+        }
+        let (chosen, sel) = select(&v);
+        assert_eq!(chosen.len(), 280);
+        assert!(!sel.idle_filtered);
+
+        // Game almost never in front: fall back to background samples.
+        let mut v: Vec<Sample> = (0..300).map(|i| smp(i as f32, Some(95.0), Some(50.0), 30.0)).collect();
+        for s in v.iter_mut().skip(40) {
+            s.in_front = false;
+        }
+        let (chosen, sel) = select(&v);
+        assert_eq!(chosen.len(), 280);
+        assert!(sel.fallback);
+
+        // Menus with no rendering don't count.
+        let v: Vec<Sample> = (0..300).map(|i| Sample { rendering: i % 2 == 0, ..smp(i as f32, Some(95.0), None, 30.0) }).collect();
+        assert_eq!(select(&v).0.len(), 140);
+    }
+
+    #[test]
+    fn downsamples_to_limit() {
+        let v: Vec<Sample> = (0..1000).map(|i| smp(i as f32, Some(50.0), Some(20.0), 10.0)).collect();
+        let counted: HashSet<usize> = (0..1000).collect();
+        let pts = downsample(&v, &counted, 240);
+        assert!(pts.len() <= 240 && pts.len() >= 200);
+        assert_eq!(pts[0].gpu, Some(50));
+        assert!(pts.iter().all(|p| p.counted));
+        assert!(downsample(&[], &counted, 240).is_empty());
+    }
+
+    fn ctx() -> Ctx {
+        Ctx {
+            item_id: 1,
+            game: "Test".into(),
+            cpu_name: "CPU".into(),
+            adapters: vec![sys::Adapter { luid: "a".into(), name: "Big GPU".into(), dedicated_bytes: 8 << 30 }],
+            game_luid: Some("a".into()),
+            has_gpu: true,
+            has_threads: true,
+            monitor_hz: Some(144),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn report_gpu_bound_with_findings() {
+        let mut v: Vec<Sample> = (0..700).map(|i| smp(i as f32, Some(97.0), Some(55.0), 35.0)).collect();
+        for s in v.iter_mut().skip(100).take(200) {
+            s.vram = Some(98.0);
+        }
+        let mut c = ctx();
+        c.bg_samples = 100;
+        c.bg_cpu.insert("Discord.exe".into(), 800.0);
+        c.bg_cpu.insert("tiny.exe".into(), 100.0);
+        let r = build_report(&c, &v, false);
+        assert_eq!(r.verdict, "gpu");
+        assert_eq!(r.confidence, "high");
+        assert!(r.findings.iter().any(|f| f.id == "vram_full" && f.important));
+        let bg = r.findings.iter().find(|f| f.id == "background").expect("bg");
+        assert!(bg.detail.contains("Discord") && !bg.detail.contains("tiny"));
+        assert!(r.timeline.len() <= TIMELINE_POINTS);
+        // Round-trips through the stored JSON.
+        let back: Report = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+        assert_eq!(back, r);
+    }
+
+    #[test]
+    fn report_wrong_gpu_and_short() {
+        let mut c = ctx();
+        c.adapters.push(sys::Adapter { luid: "igpu".into(), name: "Intel UHD".into(), dedicated_bytes: 128 << 20 });
+        c.game_luid = Some("igpu".into());
+        c.exe = Some(r"C:\Games\x.exe".into());
+        let v: Vec<Sample> = (0..400).map(|i| smp(i as f32, Some(99.0), Some(40.0), 20.0)).collect();
+        let r = build_report(&c, &v, false);
+        assert_eq!(r.headline, "Your game used the wrong graphics chip");
+        assert!(r.findings[0].steps.iter().any(|s| s.contains(r"C:\Games\x.exe")));
+
+        let v: Vec<Sample> = (0..60).map(|i| smp(i as f32, Some(99.0), Some(40.0), 20.0)).collect();
+        let r = build_report(&ctx(), &v, true);
+        assert_eq!(r.verdict, "too_short");
+        assert!(r.partial && r.notes[0].contains("didn't finish"));
+    }
+
+    #[test]
+    fn report_cpu_bound_explains_task_manager() {
+        let v: Vec<Sample> = (0..400).map(|i| smp(i as f32, Some(55.0), Some(99.0), 30.0)).collect();
+        let r = build_report(&ctx(), &v, false);
+        assert_eq!(r.verdict, "cpu");
+        assert!(r.tips.iter().any(|t| t.contains("Task Manager")));
+        assert!(r.tips.iter().any(|t| t.contains("Game boost")));
+        let mut c = ctx();
+        c.has_threads = false;
+        assert_eq!(build_report(&c, &v, false).confidence, "low");
+    }
+
+    #[test]
+    fn report_review_fixes() {
+        // No GPU data: low confidence and no "graphics card has power to spare".
+        let v: Vec<Sample> = (0..700).map(|i| smp(i as f32, None, Some(99.0), 30.0)).collect();
+        let mut c = ctx();
+        c.has_gpu = false;
+        let r = build_report(&c, &v, false);
+        assert_eq!(r.verdict, "cpu");
+        assert_eq!(r.confidence, "low");
+        assert!(!r.tips.iter().any(|t| t.contains("power to spare")));
+
+        // CPU verdict with a fairly busy GPU: at most medium.
+        let v: Vec<Sample> = (0..700).map(|i| smp(i as f32, Some(75.0), Some(99.0), 30.0)).collect();
+        let r = build_report(&ctx(), &v, false);
+        assert_eq!(r.verdict, "cpu");
+        assert_eq!(r.confidence, "medium");
+        assert!(r.tips.iter().any(|t| t.contains("FPS limit")));
+
+        // Unknown verdict is never confident.
+        let v: Vec<Sample> = (0..700).map(|i| smp(i as f32, Some(40.0), None, 20.0)).collect();
+        let mut c = ctx();
+        c.has_threads = true;
+        let r = build_report(&c, &v, false);
+        assert_eq!(r.verdict, "unknown");
+        assert_eq!(r.confidence, "low");
+
+        // Built-in graphics: tiny dedicated memory reads full, not reported.
+        let mut c = ctx();
+        c.adapters = vec![sys::Adapter { luid: "igpu".into(), name: "Intel UHD".into(), dedicated_bytes: 128 << 20 }];
+        c.game_luid = Some("igpu".into());
+        let v: Vec<Sample> = (0..400).map(|i| Sample { vram: Some(100.0), ..smp(i as f32, Some(97.0), Some(40.0), 20.0) }).collect();
+        assert!(!build_report(&c, &v, false).findings.iter().any(|f| f.id == "vram_full"));
+
+        // Wrong GPU replaces the summary too.
+        c.adapters.push(sys::Adapter { luid: "a".into(), name: "Big GPU".into(), dedicated_bytes: 8 << 30 });
+        let r = build_report(&c, &v, false);
+        assert!(r.summary.contains("built-in graphics chip") && !r.summary.contains("flat out"));
+
+        // Never saw the game on the GPU: a distinct message.
+        let mut c = ctx();
+        c.game_luid = None;
+        c.session_s = 300;
+        let v: Vec<Sample> = (0..300).map(|i| Sample { rendering: false, ..smp(i as f32, Some(5.0), Some(10.0), 5.0) }).collect();
+        assert!(build_report(&c, &v, false).headline.contains("couldn't see"));
+
+        // Quitting seconds in is "too short", not "wrong install folder".
+        let v: Vec<Sample> = (0..10).map(|i| Sample { rendering: false, ..smp(i as f32, Some(5.0), Some(10.0), 5.0) }).collect();
+        let mut c = ctx();
+        c.game_luid = None;
+        c.session_s = 10;
+        assert_eq!(build_report(&c, &v, false).headline, "Not enough gameplay to tell yet");
+
+        // A mixed result is never "high".
+        let v: Vec<Sample> = (0..700)
+            .map(|i| if i % 2 == 0 { smp(i as f32, Some(97.0), Some(40.0), 30.0) } else { smp(i as f32, Some(60.0), Some(99.0), 30.0) })
+            .collect();
+        let r = build_report(&ctx(), &v, false);
+        assert_eq!(r.verdict, "mixed");
+        assert_ne!(r.confidence, "high");
+    }
+
+    #[test]
+    fn fallback_drops_minority_idle() {
+        let mut v: Vec<Sample> = (0..300).map(|i| smp(i as f32, Some(95.0), Some(50.0), 30.0)).collect();
+        for s in v.iter_mut().skip(40) {
+            s.in_front = false;
+        }
+        for s in v.iter_mut().skip(250) {
+            s.idle = true;
+        }
+        let (chosen, sel) = select(&v);
+        assert!(sel.fallback && sel.idle_filtered);
+        assert_eq!(chosen.len(), 230);
+        assert_eq!(sel.skipped_idle, 50);
+    }
+}

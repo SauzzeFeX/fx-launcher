@@ -1,0 +1,19 @@
+node_modules/
+dist/
+*.tsbuildinfo
+src-tauri/target/
+src-tauri/target-*/
+src-tauri/gen/schemas/
+
+# Updater signing keys never belong in the repo.
+*.key
+*.key.pub
+*.password
+.env*
+
+.DS_Store
+Thumbs.db
+*.log
+
+# Notes about this PC, kept local
+SCAN-METHOD.md

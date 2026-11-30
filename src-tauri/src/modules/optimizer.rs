@@ -1,0 +1,270 @@
+//! "System Scan & Optimizer" module.
+//!
+//! Inert by default. When enabled per item ("Run Optimizer on Launch &
+//! Auto-Revert on Exit") it can:
+//!   * switch to the High Performance power plan and restore the previous one;
+//!   * run your own before/after command (PowerShell, Python, an .exe...).
+//!
+//! The quick scan is read-only and mirrors part of SCAN-METHOD.md.
+
+use std::io::Read;
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::LaunchHook;
+use crate::db::Db;
+use crate::models::Item;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const CONFIG_KEY: &str = "module.optimizer";
+/// Windows' built-in High Performance scheme.
+pub(crate) const HIGH_PERF_GUID: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OptimizerConfig {
+    /// Switch to High Performance for the session, then restore.
+    pub power_plan_boost: bool,
+    /// Command line run before launch, e.g. `powershell -File C:\tools\opt.ps1 -Apply`.
+    pub before_command: String,
+    /// Command line run after exit to revert.
+    pub after_command: String,
+    /// Command line for the "Run external scan" button.
+    pub scan_command: String,
+    pub command_timeout_secs: u64,
+}
+
+impl Default for OptimizerConfig {
+    fn default() -> Self {
+        Self {
+            power_plan_boost: false,
+            before_command: String::new(),
+            after_command: String::new(),
+            scan_command: String::new(),
+            command_timeout_secs: 60,
+        }
+    }
+}
+
+pub fn load_config(db: &Db) -> OptimizerConfig {
+    db.get_setting(CONFIG_KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+pub fn save_config(db: &Db, cfg: &OptimizerConfig) -> Result<()> {
+    db.set_setting(CONFIG_KEY, &serde_json::to_string(cfg)?)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandOutput {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+}
+
+/// Runs a user-configured command line through `cmd /C` with a timeout.
+/// Item details are exposed as NEXUS_* environment variables.
+pub fn run_command_line(line: &str, phase: &str, item: Option<&Item>, timeout: Duration) -> Result<CommandOutput> {
+    let mut cmd = Command::new("cmd.exe");
+    cmd.raw_arg(format!("/D /S /C \"{line}\""))
+        .env("NEXUS_PHASE", phase)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW);
+    if let Some(i) = item {
+        cmd.env("NEXUS_ITEM_ID", i.id.to_string())
+            .env("NEXUS_ITEM_NAME", &i.name)
+            .env("NEXUS_ITEM_PATH", i.path.as_deref().unwrap_or(""))
+            .env("NEXUS_ITEM_URI", i.launch_uri.as_deref().unwrap_or(""));
+    }
+    let mut child = cmd.spawn().map_err(|e| anyhow!("could not start command: {e}"))?;
+    let mut out = child.stdout.take();
+    let mut err = child.stderr.take();
+    let out_t = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(o) = out.as_mut() {
+            let _ = o.read_to_string(&mut s);
+        }
+        s
+    });
+    let err_t = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(e) = err.as_mut() {
+            let _ = e.read_to_string(&mut s);
+        }
+        s
+    });
+    let start = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break Some(st);
+        }
+        if start.elapsed() > timeout {
+            let _ = child.kill();
+            timed_out = true;
+            break child.wait().ok();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    Ok(CommandOutput {
+        code: status.and_then(|s| s.code()),
+        stdout: out_t.join().unwrap_or_default(),
+        stderr: err_t.join().unwrap_or_default(),
+        timed_out,
+    })
+}
+
+pub(crate) fn powercfg(args: &[&str]) -> Result<String> {
+    let o = Command::new("powercfg").args(args).creation_flags(CREATE_NO_WINDOW).output()?;
+    if !o.status.success() {
+        return Err(anyhow!("powercfg {:?} failed", args));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).to_string())
+}
+
+/// Parses `powercfg /getactivescheme` output into (guid, name).
+pub fn parse_active_scheme(out: &str) -> Option<(String, String)> {
+    let colon = out.find(':')?;
+    let rest = out[colon + 1..].trim();
+    let guid: String = rest.chars().take_while(|c| c.is_ascii_hexdigit() || *c == '-').collect();
+    if guid.len() != 36 {
+        return None;
+    }
+    let name = rest.find('(').and_then(|a| rest.rfind(')').map(|b| rest[a + 1..b].to_string())).unwrap_or_default();
+    Some((guid.to_ascii_lowercase(), name))
+}
+
+pub struct Optimizer;
+
+/// (active boosted sessions, power plan to restore when the last one ends).
+static BOOST: Mutex<(u32, String)> = Mutex::new((0, String::new()));
+
+/// Ends one boosted session. True when no other boosted session is running,
+/// i.e. the original plan should be restored now. After a restart the count
+/// is 0, so crash-recovery reverts always restore.
+fn release_boost() -> bool {
+    let mut boost = BOOST.lock().unwrap_or_else(|e| e.into_inner());
+    boost.0 = boost.0.saturating_sub(1);
+    boost.0 == 0
+}
+
+impl LaunchHook for Optimizer {
+    fn id(&self) -> &'static str {
+        "optimizer"
+    }
+
+    fn on_before_launch(&self, db: &Db, item: &Item) -> Result<Value> {
+        if !item.optimize_on_launch {
+            return Ok(Value::Null);
+        }
+        let cfg = load_config(db);
+        let mut state = json!({});
+        if cfg.power_plan_boost {
+            let mut boost = BOOST.lock().unwrap_or_else(|e| e.into_inner());
+            if boost.0 > 0 {
+                // Another session already boosted: share its original plan.
+                boost.0 += 1;
+                state["prevScheme"] = json!(boost.1);
+            } else if let Some((prev, _)) = powercfg(&["/getactivescheme"]).ok().as_deref().and_then(parse_active_scheme) {
+                if prev != HIGH_PERF_GUID && powercfg(&["/setactive", HIGH_PERF_GUID]).is_ok() {
+                    *boost = (1, prev.clone());
+                    state["prevScheme"] = json!(prev);
+                }
+            }
+        }
+        if !cfg.before_command.trim().is_empty() {
+            match run_command_line(&cfg.before_command, "before", Some(item), Duration::from_secs(cfg.command_timeout_secs)) {
+                Ok(o) => state["beforeExit"] = json!(o.code),
+                Err(e) => {
+                    // Don't strand the power plan: undo it before reporting.
+                    if let Some(prev) = state.get("prevScheme").and_then(Value::as_str) {
+                        if release_boost() {
+                            let _ = powercfg(&["/setactive", prev]);
+                        }
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        // Record the after command now so a later config edit cannot change
+        // what gets run to revert this session.
+        if !cfg.after_command.trim().is_empty() {
+            state["afterCommand"] = json!(cfg.after_command);
+            state["timeout"] = json!(cfg.command_timeout_secs);
+        }
+        Ok(state)
+    }
+
+    fn on_after_exit(&self, _db: &Db, item: Option<&Item>, state: &Value) -> Result<()> {
+        let mut errs = Vec::new();
+        if let Some(prev) = state.get("prevScheme").and_then(Value::as_str) {
+            if release_boost() {
+                if let Err(e) = powercfg(&["/setactive", prev]) {
+                    errs.push(e.to_string());
+                }
+            }
+        }
+        if let Some(line) = state.get("afterCommand").and_then(Value::as_str) {
+            let t = state.get("timeout").and_then(Value::as_u64).unwrap_or(60);
+            match run_command_line(line, "after", item, Duration::from_secs(t)) {
+                Ok(o) if o.code != Some(0) => errs.push(format!("after command exited with {:?}", o.code)),
+                Err(e) => errs.push(e.to_string()),
+                _ => {}
+            }
+        }
+        if errs.is_empty() {
+            Ok(())
+        } else {
+            Err(anyhow!(errs.join("; ")))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_powercfg_output() {
+        let out = "Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (High performance)\r\n";
+        let (g, n) = parse_active_scheme(out).unwrap();
+        assert_eq!(g, HIGH_PERF_GUID);
+        assert_eq!(n, "High performance");
+        assert!(parse_active_scheme("garbage").is_none());
+    }
+
+    #[test]
+    fn disabled_item_is_inert() {
+        let db = Db::open_in_memory().unwrap();
+        let item = Item {
+            id: 1,
+            name: "x".into(),
+            kind: "game".into(),
+            source: "manual".into(),
+            path: None,
+            launch_uri: None,
+            args: None,
+            working_dir: None,
+            install_dir: None,
+            steam_appid: None,
+            artwork_path: None,
+            icon_path: None,
+            favorite: false,
+            hidden: false,
+            optimize_on_launch: false,
+            total_playtime_seconds: 0,
+            last_played: None,
+            added_at: 0,
+        };
+        assert_eq!(Optimizer.on_before_launch(&db, &item).unwrap(), Value::Null);
+    }
+}

@@ -1,0 +1,467 @@
+//! Tauri commands. JS calls these with camelCase argument names.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::models::{AppSettings, ArtOption, Candidate, Item, ItemPatch};
+use crate::modules::health::{self, HealthReport};
+use crate::modules::perfcheck::{self, LiveStatus, Report};
+use crate::modules::optimizer::{self, CommandOutput, OptimizerConfig};
+use crate::scanners;
+use crate::{process_manager, versions, win, AppState};
+
+type CmdResult<T> = Result<T, String>;
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+fn get(st: &AppState, id: i64) -> CmdResult<Item> {
+    st.db.get_item(id).map_err(err)?.ok_or_else(|| "item not found".to_string())
+}
+
+// ---------- library ----------
+
+#[tauri::command]
+pub fn get_items(state: State<'_, AppState>) -> CmdResult<Vec<Item>> {
+    state.db.list_items().map_err(err)
+}
+
+#[tauri::command]
+pub fn update_item(app: AppHandle, state: State<'_, AppState>, id: i64, patch: ItemPatch) -> CmdResult<Item> {
+    state.db.update_item(id, &patch).map_err(err)?;
+    crate::tray::refresh(&app);
+    get(&state, id)
+}
+
+#[tauri::command]
+pub fn remove_item(app: AppHandle, state: State<'_, AppState>, id: i64, ignore: bool) -> CmdResult<()> {
+    if let Some(item) = state.db.remove_item(id, ignore).map_err(err)? {
+        state.art.discard(item.artwork_path.as_deref());
+        state.art.discard(item.icon_path.as_deref());
+    }
+    crate::tray::refresh(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn unhide_all(state: State<'_, AppState>) -> CmdResult<usize> {
+    state.db.unhide_all().map_err(err)
+}
+
+#[tauri::command]
+pub fn launch_item(app: AppHandle, id: i64) -> CmdResult<Option<String>> {
+    process_manager::launch(&app, id)
+}
+
+// ---------- game versions / updates ----------
+
+/// Versions and update state from disk and the last check. No network.
+#[tauri::command]
+pub async fn game_info(state: State<'_, AppState>) -> CmdResult<Vec<versions::ItemInfo>> {
+    let items = state.db.list_items().map_err(err)?;
+    if !state.db.app_settings().check_for_updates {
+        versions::clear();
+    }
+    tauri::async_runtime::spawn_blocking(move || versions::info(&items)).await.map_err(err)
+}
+
+/// Asks the stores now and emits fresh info and alerts.
+#[tauri::command]
+pub async fn check_updates_now(app: AppHandle) -> CmdResult<versions::CheckResult> {
+    tauri::async_runtime::spawn_blocking(move || versions::check(&app, true)).await.map_err(err)
+}
+
+#[tauri::command]
+pub fn set_variant(app: AppHandle, state: State<'_, AppState>, id: i64, product: String) -> CmdResult<Item> {
+    let item = get(&state, id)?;
+    if item.source != "battlenet" {
+        return Err("Only Battle.net games have versions to pick.".into());
+    }
+    if state.running.lock().unwrap_or_else(|e| e.into_inner()).contains(&id) {
+        return Err(format!("Close {} before switching versions.", item.name));
+    }
+    let (path, wd) = versions::switch_target(&item, &product)?;
+    state.db.set_target(id, &path, wd.as_ref().map(|w| w.as_deref())).map_err(err)?;
+    let item = get(&state, id)?;
+    let _ = app.emit("item-updated", &item);
+    Ok(item)
+}
+
+#[tauri::command]
+pub fn open_store(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    versions::open_store(&get(&state, id)?)
+}
+
+#[tauri::command]
+pub fn running_items(state: State<'_, AppState>) -> Vec<i64> {
+    state.running.lock().unwrap_or_else(|e| e.into_inner()).iter().copied().collect()
+}
+
+#[tauri::command]
+pub fn open_location(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    let item = get(&state, id)?;
+    let target = item
+        .path
+        .clone()
+        .or(item.install_dir.clone())
+        .ok_or("this item has no file location")?;
+    let p = PathBuf::from(&target);
+    if p.is_dir() {
+        win::shell_open(&target, None, None).map_err(err)
+    } else {
+        win::reveal_in_explorer(&p).map_err(err)
+    }
+}
+
+// ---------- discovery ----------
+
+#[tauri::command]
+pub async fn scan_pc(state: State<'_, AppState>) -> CmdResult<Vec<Candidate>> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = scanners::scan_all();
+        let library = db.library_keys().map_err(err)?;
+        let ignored = db.ignored_entries().map_err(err)?;
+        Ok(scanners::apply_lists(found, &library, &ignored, true))
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+pub async fn scan_folder(state: State<'_, AppState>, path: String) -> CmdResult<Vec<Candidate>> {
+    let root = PathBuf::from(&path);
+    if !root.is_dir() {
+        return Err("choose a folder or drive".into());
+    }
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = scanners::folder::scan(&root);
+        let library = db.library_keys().map_err(err)?;
+        let ignored = db.ignored_entries().map_err(err)?;
+        Ok(scanners::apply_lists(found, &library, &ignored, false))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Re-derive keys server-side so the UI can't smuggle in arbitrary ones.
+fn clean_candidates(candidates: Vec<Candidate>) -> Vec<Candidate> {
+    candidates
+        .into_iter()
+        .map(|mut c| {
+            c.key = Candidate::make_key(c.launch_uri.as_deref(), c.path.as_deref(), c.args.as_deref());
+            c.kind = if c.kind == "app" { "app".into() } else { "game".into() };
+            c.ignored = false;
+            c
+        })
+        .filter(|c| !c.key.is_empty() && !c.name.trim().is_empty())
+        .collect()
+}
+
+#[tauri::command]
+pub fn import_candidates(app: AppHandle, state: State<'_, AppState>, candidates: Vec<Candidate>) -> CmdResult<Vec<Item>> {
+    let cleaned = clean_candidates(candidates);
+    let items = state.db.insert_candidates(&cleaned).map_err(err)?;
+    spawn_media_jobs(&app, items.iter().map(|i| i.id).collect(), false);
+    Ok(items)
+}
+
+#[tauri::command]
+pub fn ignore_candidates(state: State<'_, AppState>, candidates: Vec<Candidate>) -> CmdResult<()> {
+    state.db.ignore_candidates(&clean_candidates(candidates)).map_err(err)
+}
+
+/// Takes items back off the ignore list (undo for an accidental ignore).
+#[tauri::command]
+pub fn unignore_candidates(state: State<'_, AppState>, keys: Vec<String>) -> CmdResult<()> {
+    state.db.unignore_keys(&keys).map_err(err)
+}
+
+#[tauri::command]
+pub fn clear_ignored(state: State<'_, AppState>) -> CmdResult<usize> {
+    state.db.clear_ignored().map_err(err)
+}
+
+#[tauri::command]
+pub fn ignored_count(state: State<'_, AppState>) -> CmdResult<i64> {
+    state.db.ignored_count().map_err(err)
+}
+
+/// Adds a single .exe or .lnk chosen with the file picker or dropped on the window.
+#[tauri::command]
+pub async fn add_manual(app: AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<Item> {
+    let p = PathBuf::from(&path);
+    let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let cand = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Candidate> {
+        match ext.as_str() {
+            "exe" => {
+                if !p.is_file() {
+                    return Err("file not found".into());
+                }
+                Ok(scanners::folder::candidate_for_exe(&p, "manual"))
+            }
+            "lnk" => {
+                let info = win::resolve_lnk(&p).map_err(err)?;
+                let mut c = scanners::folder::candidate_for_exe(&info.target, "manual");
+                if let Some(stem) = p.file_stem() {
+                    c.name = stem.to_string_lossy().to_string();
+                }
+                c.args = info.args;
+                c.working_dir = info.working_dir;
+                c.key = Candidate::make_key(None, c.path.as_deref(), c.args.as_deref());
+                Ok(c)
+            }
+            _ => Err("only .exe and .lnk files can be added".into()),
+        }
+    })
+    .await
+    .map_err(err)??;
+    // Explicitly adding an ignored item un-ignores it (handled by insert).
+    let mut items = state.db.insert_candidates(std::slice::from_ref(&cand)).map_err(err)?;
+    let item = items.pop().ok_or_else(|| format!("{} is already in your library", cand.name))?;
+    spawn_media_jobs(&app, vec![item.id], false);
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn candidate_icon(state: State<'_, AppState>, path: String) -> CmdResult<Option<String>> {
+    let art = state.art.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = Path::new(&path);
+        if !p.is_file() {
+            return None;
+        }
+        art.candidate_icon(p).map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(err)
+}
+
+// ---------- artwork ----------
+
+/// Fetches cover art and exe icons in the background, a few at a time, and
+/// emits `item-updated` as each finishes.
+pub fn spawn_media_jobs(app: &AppHandle, ids: Vec<i64>, force_art: bool) {
+    if ids.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let sem = Arc::new(tokio::sync::Semaphore::new(4));
+        let mut tasks = Vec::new();
+        for id in ids {
+            let app = app.clone();
+            let sem = sem.clone();
+            tasks.push(tauri::async_runtime::spawn(async move {
+                let Ok(_permit) = sem.acquire().await else { return };
+                let st = app.state::<AppState>();
+                let Ok(Some(item)) = st.db.get_item(id) else { return };
+                let key = st.db.app_settings().steamgriddb_key;
+                if force_art || item.artwork_path.is_none() {
+                    if let Some(p) = st.art.fetch_best(&item, &key).await {
+                        if force_art {
+                            st.art.discard(item.artwork_path.as_deref());
+                        }
+                        let _ = st.db.set_artwork(id, Some(&p.to_string_lossy()));
+                    }
+                }
+                if item.icon_path.is_none() {
+                    let art = st.art.clone();
+                    let it = item.clone();
+                    if let Ok(Some(p)) = tauri::async_runtime::spawn_blocking(move || art.extract_item_icon(&it)).await {
+                        let _ = st.db.set_icon(id, Some(&p.to_string_lossy()));
+                    }
+                }
+                process_manager::emit_item(&app, id);
+            }));
+        }
+        for t in tasks {
+            let _ = t.await;
+        }
+        let _ = app.emit("artwork-jobs-done", ());
+    });
+}
+
+#[tauri::command]
+pub async fn artwork_options(state: State<'_, AppState>, id: i64) -> CmdResult<Vec<ArtOption>> {
+    let item = get(&state, id)?;
+    let key = state.db.app_settings().steamgriddb_key;
+    Ok(state.art.options(&item, &key).await)
+}
+
+#[tauri::command]
+pub async fn set_artwork_url(state: State<'_, AppState>, id: i64, url: String) -> CmdResult<Item> {
+    let item = get(&state, id)?;
+    let p = state.art.download_allowed(id, &url).await.map_err(err)?;
+    state.art.discard(item.artwork_path.as_deref());
+    state.db.set_artwork(id, Some(&p.to_string_lossy())).map_err(err)?;
+    get(&state, id)
+}
+
+#[tauri::command]
+pub fn set_artwork_file(state: State<'_, AppState>, id: i64, path: String) -> CmdResult<Item> {
+    let item = get(&state, id)?;
+    let p = state.art.import_local(id, Path::new(&path)).map_err(err)?;
+    state.art.discard(item.artwork_path.as_deref());
+    state.db.set_artwork(id, Some(&p.to_string_lossy())).map_err(err)?;
+    get(&state, id)
+}
+
+#[tauri::command]
+pub fn clear_artwork(state: State<'_, AppState>, id: i64) -> CmdResult<Item> {
+    let item = get(&state, id)?;
+    state.art.discard(item.artwork_path.as_deref());
+    state.db.set_artwork(id, None).map_err(err)?;
+    get(&state, id)
+}
+
+#[tauri::command]
+pub fn refetch_artwork(app: AppHandle, id: i64) {
+    spawn_media_jobs(&app, vec![id], true);
+}
+
+/// Fetches art/icons for every item that is still missing them.
+#[tauri::command]
+pub fn fill_missing_artwork(app: AppHandle, state: State<'_, AppState>) -> CmdResult<usize> {
+    let ids: Vec<i64> = state
+        .db
+        .list_items()
+        .map_err(err)?
+        .into_iter()
+        .filter(|i| i.artwork_path.is_none() || i.icon_path.is_none())
+        .map(|i| i.id)
+        .collect();
+    let n = ids.len();
+    spawn_media_jobs(&app, ids, false);
+    Ok(n)
+}
+
+// ---------- settings / window ----------
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> AppSettings {
+    state.db.app_settings()
+}
+
+#[tauri::command]
+pub fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: AppSettings) -> CmdResult<AppSettings> {
+    let was = state.db.app_settings().check_for_updates;
+    state.db.save_app_settings(&settings).map_err(err)?;
+    if was != settings.check_for_updates {
+        // Off: drop server answers and badges now. On: check right away.
+        let force = settings.check_for_updates;
+        std::thread::spawn(move || {
+            versions::check(&app, force);
+        });
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+pub fn window_effect(state: State<'_, AppState>) -> String {
+    state.window_effect.clone()
+}
+
+#[tauri::command]
+pub fn startup_notices(state: State<'_, AppState>) -> Vec<String> {
+    std::mem::take(&mut *state.notices.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+#[tauri::command]
+pub fn show_main_window(app: AppHandle) {
+    crate::tray::show_main(&app);
+}
+
+// ---------- optimizer module ----------
+
+#[tauri::command]
+pub fn optimizer_get_config(state: State<'_, AppState>) -> OptimizerConfig {
+    optimizer::load_config(&state.db)
+}
+
+#[tauri::command]
+pub fn optimizer_save_config(state: State<'_, AppState>, config: OptimizerConfig) -> CmdResult<OptimizerConfig> {
+    let mut c = config;
+    c.command_timeout_secs = c.command_timeout_secs.clamp(5, 600);
+    optimizer::save_config(&state.db, &c).map_err(err)?;
+    Ok(c)
+}
+
+// ---------- PC health check ----------
+
+#[tauri::command]
+pub async fn health_scan(state: State<'_, AppState>) -> CmdResult<HealthReport> {
+    if perfcheck::is_active() {
+        return Err("A performance check is running. Finish it first, so the PC check doesn't disturb its readings.".into());
+    }
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || health::scan(&db)).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn health_apply_fix(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || health::apply_fix(&db, &id)).await.map_err(err)?.map_err(err)
+}
+
+#[tauri::command]
+pub async fn health_undo_fix(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || health::undo_fix(&db, &id)).await.map_err(err)?.map_err(err)
+}
+
+#[tauri::command]
+pub fn health_open_link(target: String) -> CmdResult<()> {
+    if !health::link_allowed(&target) {
+        return Err("that link isn't allowed".into());
+    }
+    let target = reqwest::Url::parse(&target).map(|u| u.to_string()).unwrap_or(target);
+    crate::win::shell_open(&target, None, None).map_err(err)
+}
+
+#[tauri::command]
+pub async fn optimizer_run_scan_command(state: State<'_, AppState>) -> CmdResult<CommandOutput> {
+    let cfg = optimizer::load_config(&state.db);
+    if cfg.scan_command.trim().is_empty() {
+        return Err("set a scan command first".into());
+    }
+    let timeout = Duration::from_secs(cfg.command_timeout_secs.max(5));
+    tauri::async_runtime::spawn_blocking(move || optimizer::run_command_line(&cfg.scan_command, "scan", None, timeout))
+        .await
+        .map_err(err)?
+        .map_err(err)
+}
+
+// ---------- performance check ----------
+
+/// Starts a bottleneck check; launches the game unless it's already running.
+#[tauri::command]
+pub async fn perf_start(app: AppHandle, id: i64) -> CmdResult<String> {
+    // Listing processes and launching can take a moment; keep it off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || perfcheck::start(&app, id).map(str::to_string)).await.map_err(err)?
+}
+
+#[tauri::command]
+pub fn perf_stop() {
+    perfcheck::stop();
+}
+
+#[tauri::command]
+pub fn perf_status() -> Option<LiveStatus> {
+    perfcheck::status()
+}
+
+#[tauri::command]
+pub fn perf_reports(state: State<'_, AppState>) -> CmdResult<Vec<Report>> {
+    perfcheck::reports(&state).map_err(err)
+}
+
+#[tauri::command]
+pub fn perf_delete_report(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    state.db.delete_perf_report(id).map_err(err)
+}
