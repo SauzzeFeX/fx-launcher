@@ -218,22 +218,26 @@ fn folder_name(dir: &Path) -> String {
     words.join(" ")
 }
 
-/// The game program inside an edition folder: the largest .exe that isn't
-/// a crash reporter, launcher or updater.
+/// The game program inside an edition folder. Blizzard's known program
+/// names win; otherwise the largest .exe that isn't a crash reporter,
+/// launcher or updater.
 fn main_exe(dir: &Path) -> Option<PathBuf> {
+    const KNOWN: &[&str] = &["wow.exe", "wowclassic.exe", "wowt.exe", "wowb.exe", "wowclassict.exe", "wowclassicb.exe"];
     const SKIP: &[&str] = &["error", "crash", "launcher", "update", "uninstall", "repair", "helper", "report"];
-    std::fs::read_dir(dir)
+    let exes: Vec<(String, u64, PathBuf)> = std::fs::read_dir(dir)
         .ok()?
         .flatten()
         .filter_map(|e| {
             let p = e.path();
             let name = p.file_name()?.to_string_lossy().to_ascii_lowercase();
-            let ok = name.ends_with(".exe") && !SKIP.iter().any(|s| name.contains(s));
             let len = e.metadata().ok().filter(|m| m.is_file())?.len();
-            ok.then_some((len, p))
+            (name.ends_with(".exe") && !SKIP.iter().any(|s| name.contains(s))).then_some((name, len, p))
         })
-        .max_by_key(|(len, _)| *len)
-        .map(|(_, p)| p)
+        .collect();
+    if let Some(k) = KNOWN.iter().find_map(|k| exes.iter().find(|(n, _, _)| n == k)) {
+        return Some(k.2.clone());
+    }
+    exes.into_iter().max_by_key(|(_, len, _)| *len).map(|(_, _, p)| p)
 }
 
 struct Edition {
@@ -363,11 +367,10 @@ fn bnet_rows(item: &Item, pdb: &[(String, String)]) -> Vec<BuildRow> {
         .collect()
 }
 
-fn steam_update_queued(appid: u32) -> bool {
+fn steam_update_queued(libs: &[PathBuf], appid: u32) -> bool {
     // StateFlags: 2 update required, 256 running, 512 paused, 1024 started.
     const PENDING: u64 = 2 | 256 | 512 | 1024;
-    let Some(root) = steam::steam_root() else { return false };
-    for lib in steam::library_dirs(&root) {
+    for lib in libs {
         let p = lib.join("steamapps").join(format!("appmanifest_{appid}.acf"));
         if let Ok(src) = std::fs::read_to_string(&p) {
             let v = vdf::parse(&src);
@@ -381,6 +384,12 @@ fn steam_update_queued(appid: u32) -> bool {
 /// Local facts plus whatever the last server check found. No network.
 pub fn info(items: &[Item]) -> Vec<ItemInfo> {
     let pdb = product_db();
+    // Steam's library list is read once, not once per game.
+    let steam_libs: Vec<PathBuf> = if items.iter().any(|i| i.source == "steam" && !i.hidden) {
+        steam::steam_root().map(|r| steam::library_dirs(&r)).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     items
         .iter()
@@ -413,7 +422,7 @@ pub fn info(items: &[Item]) -> Vec<ItemInfo> {
             }
             "steam" => {
                 let appid = item.steam_appid?;
-                steam_update_queued(appid).then(|| ItemInfo {
+                steam_update_queued(&steam_libs, appid).then(|| ItemInfo {
                     item_id: item.id,
                     version: None,
                     variants: Vec::new(),
@@ -610,7 +619,14 @@ fn bnet_exe() -> Option<PathBuf> {
     let pdb = product_db();
     pdb.iter()
         .filter(|(c, _)| c == "bna" || c == "battle.net")
-        .map(|(_, p)| PathBuf::from(p.replace('/', "\\")).join("Battle.net.exe"))
+        .map(|(_, p)| PathBuf::from(p.replace('/', "\\")))
+        // A local drive folder only: no network shares or relative paths.
+        .filter(|d| {
+            let s = d.to_string_lossy();
+            let b = s.as_bytes();
+            b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' && !s.contains("..")
+        })
+        .map(|d| d.join("Battle.net.exe"))
         .chain(
             ["ProgramFiles(x86)", "ProgramFiles"]
                 .iter()
@@ -804,6 +820,18 @@ mod tests {
         // A removed game's alerts are cleaned up.
         assert!(new_alerts(&db, &[], &[], &[]).is_empty());
         assert_eq!(db.settings_with_prefix(PREFIX).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn prefers_known_program_name() {
+        let d = std::env::temp_dir().join(format!("fxl-exe-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("Wow.exe"), b"small").unwrap();
+        std::fs::write(d.join("BlizzardBrowser.exe"), vec![0u8; 4096]).unwrap();
+        assert!(main_exe(&d).unwrap().ends_with("Wow.exe"));
+        std::fs::remove_file(d.join("Wow.exe")).unwrap();
+        assert!(main_exe(&d).unwrap().ends_with("BlizzardBrowser.exe"));
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

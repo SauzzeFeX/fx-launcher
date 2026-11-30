@@ -1,3 +1,4 @@
+use tauri::Emitter;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
@@ -46,7 +47,9 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 "quit" => app.exit(0),
                 _ => {
                     if let Some(item_id) = id.strip_prefix("launch:").and_then(|s| s.parse::<i64>().ok()) {
-                        let _ = crate::process_manager::launch(app, item_id);
+                        // The window runs the launch, so the update question,
+                        // before-launch hooks and notices behave as in the app.
+                        let _ = app.emit("tray-launch", item_id);
                     }
                 }
             }

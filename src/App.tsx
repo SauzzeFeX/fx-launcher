@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { getName } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FilePlus2 } from "lucide-react";
 import TitleBar from "./components/TitleBar";
 import Sidebar from "./components/Sidebar";
@@ -19,7 +20,7 @@ import { UpdatePrompt, VersionMenu } from "./components/GameVersions";
 import SettingsView from "./views/SettingsView";
 import { api, errorText, type Item, type ItemInfo, type LaunchEvent, type PerfDone, type PerfLive, type UpdateAlert } from "./lib/api";
 import { useStore } from "./lib/store";
-import { addPaths, applyInfo, openStore, refreshInfo, storeName } from "./lib/actions";
+import { addPaths, applyInfo, launch, openStore, refreshInfo, storeName } from "./lib/actions";
 import { applyTheme } from "./lib/theme";
 import { checkAppUpdate } from "./lib/appUpdate";
 import { moduleForRoute, runAfterExit } from "./modules";
@@ -88,6 +89,18 @@ export default function App() {
         } else {
           st.set({ launch: { ...st.launch, [payload.id]: payload.state } });
           if (payload.message) st.toast(payload.message, "info");
+        }
+      }),
+      listen<number>("tray-launch", async ({ payload }) => {
+        const item = useStore.getState().items.find((i) => i.id === payload);
+        if (!item) return;
+        await launch(item);
+        // The update question needs the window to be seen.
+        if (useStore.getState().updatePrompt?.id === item.id) {
+          const w = getCurrentWindow();
+          await w.unminimize();
+          await w.show();
+          await w.setFocus();
         }
       }),
       listen<Item>("item-updated", ({ payload }) => useStore.getState().upsertItem(payload)),
