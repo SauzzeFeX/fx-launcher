@@ -312,6 +312,60 @@ pub struct FrameTap {
     pub got_frames: bool,
     /// Extra PresentMon columns for the frames the last `drain` returned.
     pub presented: Presented,
+    fold: Fold,
+}
+
+/// A present this soon after a normal-length one is a second present of the
+/// same frame, not a new frame. World of Warcraft (DX12) presents twice per
+/// frame, ~0.25 ms apart; counting both doubled its FPS (checked 2026-11-30).
+const EXTRA_PRESENT_MS: f32 = 1.0;
+/// ... and at most a quarter of the frame before it (WoW: ~0.25 after ~16 ms).
+const EXTRA_PRESENT_RATIO: f32 = 4.0;
+
+fn add_opt(a: Option<f32>, b: Option<f32>) -> Option<f32> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a + b),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Folds extra presents into the next frame, across `drain` calls, so frame
+/// counts match frames drawn and the total time is kept. Back-to-back short
+/// presents (a game really above 1000 FPS) all still count.
+#[derive(Default)]
+struct Fold {
+    chain: Option<(u32, String)>,
+    prev_ms: f32,
+    carry: Option<Frame>,
+}
+
+impl Fold {
+    fn frames(&mut self, frames: Vec<Frame>) -> Vec<Frame> {
+        let mut out = Vec::with_capacity(frames.len());
+        for mut f in frames {
+            let raw_ms = f.ms;
+            // Tiny next to the frame before it too, so a fast game whose frame
+            // times jitter around 1 ms (0.7, 1.5, 0.7, ...) keeps every frame.
+            if raw_ms < EXTRA_PRESENT_MS && raw_ms * EXTRA_PRESENT_RATIO < self.prev_ms && self.carry.is_none() {
+                self.prev_ms = raw_ms;
+                self.carry = Some(f);
+                continue;
+            }
+            if let Some(c) = self.carry.take() {
+                f.ms += c.ms;
+                f.gpu_busy = add_opt(f.gpu_busy, c.gpu_busy);
+                // The frame's content stayed on screen for both presents.
+                f.shown_ms = add_opt(f.shown_ms, c.shown_ms);
+                f.displayed = match (f.displayed, c.displayed) {
+                    (Some(a), Some(b)) => Some(a || b),
+                    (a, b) => a.or(b),
+                };
+            }
+            self.prev_ms = raw_ms;
+            out.push(f);
+        }
+        out
+    }
 }
 
 pub fn presentmon_path() -> Option<PathBuf> {
@@ -338,6 +392,7 @@ impl FrameTap {
             chains: HashMap::new(),
             got_frames: false,
             presented: Presented::default(),
+            fold: Fold::default(),
         };
         let Some(exe) = presentmon_path().filter(|p| sha256_ok(p)) else { return tap };
         tap.exe = exe;
@@ -434,9 +489,16 @@ impl FrameTap {
             *self.chains.entry((f.pid, f.swap.clone())).or_default() += 1.0;
         }
         let Some(main) = self.chains.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(k, _)| k.clone()) else { return Vec::new() };
-        let main_frames = mine.iter().filter(|f| f.pid == main.0 && f.swap == main.1 && f.ms <= MAX_FRAME_MS);
+        if self.fold.chain.as_ref() != Some(&main) {
+            self.fold = Fold { chain: Some(main.clone()), ..Fold::default() };
+        }
+        let main_frames: Vec<Frame> = mine.into_iter().filter(|f| f.pid == main.0 && f.swap == main.1).collect();
         let mut pres = Presented::default();
-        let out: Vec<u16> = main_frames
+        let out: Vec<u16> = self
+            .fold
+            .frames(main_frames)
+            .into_iter()
+            .filter(|f| f.ms <= MAX_FRAME_MS)
             .inspect(|f| pres.add(f))
             .map(|f| (f.ms * UNIT).round().clamp(1.0, u16::MAX as f32) as u16)
             .collect();
@@ -702,7 +764,7 @@ mod tests {
 
     #[test]
     fn drain_keeps_the_main_swap_chain() {
-        let mut tap = FrameTap { child: None, shared: Arc::default(), exe: PathBuf::new(), state: TapState::Running, chains: HashMap::new(), got_frames: false, presented: Presented::default() };
+        let mut tap = FrameTap { child: None, shared: Arc::default(), exe: PathBuf::new(), state: TapState::Running, chains: HashMap::new(), got_frames: false, presented: Presented::default(), fold: Fold::default() };
         {
             let mut s = tap.shared.lock().unwrap();
             for _ in 0..10 {
@@ -719,6 +781,65 @@ mod tests {
         assert_eq!(tap.presented.modes.iter().sum::<u32>(), 0);
         assert!(tap.drain(&HashSet::from([5])).is_empty());
         assert_eq!(tap.presented, Presented::default());
+    }
+
+    fn fr(ms: f32, gpu: f32, shown: f32) -> Frame {
+        Frame { pid: 5, swap: "main".into(), ms, gpu_busy: Some(gpu), shown_ms: Some(shown), displayed: Some(true), ..Default::default() }
+    }
+
+    /// World of Warcraft's pattern from a real capture: a ~16 ms frame, then
+    /// a near-empty present 0.25 ms later, both shown. One frame, not two.
+    #[test]
+    fn double_presents_count_as_one_frame() {
+        let mut fold = Fold::default();
+        let mut raw = vec![fr(16.0, 15.0, 8.0)];
+        for _ in 0..3 {
+            raw.push(fr(0.25, 0.1, 8.4));
+            raw.push(fr(16.5, 15.5, 8.1));
+        }
+        let got = fold.frames(raw);
+        assert_eq!(got.len(), 4);
+        assert_eq!(got[0].ms, 16.0);
+        assert!(got[1..].iter().all(|f| (f.ms - 16.75).abs() < 1e-4 && (f.gpu_busy.unwrap() - 15.6).abs() < 1e-4 && (f.shown_ms.unwrap() - 16.5).abs() < 1e-4));
+        // An extra present at the end of one batch joins the first frame of the next.
+        assert!(fold.frames(vec![fr(0.3, 0.1, 8.0)]).is_empty());
+        let next = fold.frames(vec![fr(16.0, 15.0, 8.0)]);
+        assert_eq!(next.len(), 1);
+        assert!((next[0].ms - 16.3).abs() < 1e-4);
+    }
+
+    /// A game really above 1000 FPS keeps every frame (only the first short one
+    /// after a normal frame is folded).
+    #[test]
+    fn very_fast_frames_still_count() {
+        let mut fold = Fold::default();
+        let mut raw = vec![fr(5.0, 4.0, 5.0)];
+        raw.extend((0..100).map(|_| fr(0.6, 0.5, 0.6)));
+        let got = fold.frames(raw);
+        assert_eq!(got.len(), 100);
+        let total: f32 = got.iter().map(|f| f.ms).sum();
+        assert!((total - 65.0).abs() < 1e-3, "{total}");
+        // ~900 FPS with frame times jittering around 1 ms: nothing is folded.
+        let mut fold = Fold::default();
+        let jitter: Vec<Frame> = (0..200).map(|i| fr(if i % 2 == 0 { 1.5 } else { 0.7 }, 0.5, 1.0)).collect();
+        assert_eq!(fold.frames(jitter).len(), 200);
+    }
+
+    #[test]
+    fn drain_folds_wow_double_presents() {
+        let mut tap = FrameTap { child: None, shared: Arc::default(), exe: PathBuf::new(), state: TapState::Running, chains: HashMap::new(), got_frames: false, presented: Presented::default(), fold: Fold::default() };
+        {
+            let mut s = tap.shared.lock().unwrap();
+            for _ in 0..50 {
+                s.frames.push(fr(5.3, 5.0, 2.8));
+                s.frames.push(fr(0.25, 0.1, 2.75));
+            }
+        }
+        let got = tap.drain(&HashSet::from([5]));
+        assert_eq!(got.len(), 50);
+        let fps = fps_of(&got).unwrap();
+        assert!((fps - 1000.0 / 5.55).abs() < 2.0, "{fps}");
+        assert_eq!(tap.presented.shown.len(), 50);
     }
 
     #[test]
