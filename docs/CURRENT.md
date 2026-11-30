@@ -89,8 +89,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | C1 | GUI foundations: shared Toggle/Section/Collapsible/Select, motion and type tokens, focus ring, dead code (grep each before deleting), stale copy, `FX_*` env copies | done | See PAST.md |
 | A1 | PresentMon latency, animation-error and frame-type columns; normal range for latency; label sessions with driver frame generation | done | See PAST.md |
 | A3 | Warm-up tag after a driver or game-build change; within-session drift | done | See PAST.md |
-| W1 | Wi-Fi passive sensing (WlanQueryInterface link quality/RSSI/rate, ACM scan notifications) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | active | No real-time ETW (untested for WLAN-AutoConfig); no SSID/BSSID; never asks for location |
-| C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | pending | |
+| W1 | Wi-Fi passive sensing (signal, resends, background scans) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | done | See PAST.md. Live readings unverified until W0 (radio off here) |
+| C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | active | |
 | A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | pending | |
 | A7 | Overlay and interferer inventory per session (process list, overlay settings) | pending | Swap-chain heuristic only after a real capture shows it works |
 | C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | pending | |
@@ -103,12 +103,13 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W3 | Per-network shadow analysis (scans vs stalls) | pending | Needs W1 + W2 data |
 | W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | pending | Needs W0 passed, W3 evidence, and the Strict decision |
 | W5 | Network judge | pending | After W4 |
-| D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | pending | The user asked for this last |
+| D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | pending | The user asked for this last. Lead: the dev log printed motion's "Reduced Motion enabled" warning, though Windows animation effects read as on; check FX's own reduced-motion setting and the dock's `reduced` path |
 | Z | Present innovation ideas found along the way | pending | At the end |
 
 ## Ideas found along the way
 Collected for the end-of-queue presentation; not approved.
 - **Per-frame CPU vs GPU verdict.** PresentMon 2.6 already gives `MsCPUBusy` and `MsCPUWait` for every frame (seen in real output, 2026-11-30). Next to `MsGPUBusy`, that names the limit frame by frame, from the game's own frames, instead of from whole-PC load counters. Could make the bottleneck verdict sharper and per-moment (e.g. "graphics-limited in town, processor-limited in raids").
+- **"Expect a warm-up" before play.** A3 detects a driver update only after the session. The same fingerprint check at launch could tell the player before they queue for a raid: "Graphics driver updated: the first session will stutter while shaders rebuild; a few minutes somewhere quiet first helps." Cheap, uses data FX already has.
 - **Latency without watching input.** `MsPCLatency` comes from the game's own Reflex markers (WoW has a low-latency setting), so FX can show latency without tracking keyboard or mouse at all. Click-to-photon needs input tracking, which FX keeps off.
 
 ## Roadmap phases and gates

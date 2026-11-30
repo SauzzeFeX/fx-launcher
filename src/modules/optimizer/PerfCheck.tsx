@@ -17,6 +17,7 @@ const CPU_COLOR = "#e76624";
 // Stutter markers: a state (something went wrong), so the warning amber.
 const STUTTER_COLOR = "#fbbf24";
 const FRAME_COLOR = "#a1a1aa";
+const SCAN_COLOR = "#38bdf8";
 const MIN_S = 120;
 const GOOD_S = 300;
 
@@ -513,6 +514,8 @@ const READING_ROWS: [keyof Readings, string, (v: number) => string][] = [
   ["dpc", "Driver time (DPC)", (v) => `${v.toFixed(1)}%`],
   ["perfLimit", "Processor speed limited", (v) => `${Math.round(v)}%`],
   ["ram", "RAM used", (v) => `${Math.round(v)}%`],
+  ["wifiSignal", "Wi-Fi signal", (v) => `${Math.round(v)} dBm`],
+  ["wifiRetry", "Wi-Fi data resent", (v) => `${Math.round(v)}%`],
 ];
 
 /** The worst stutter seconds, next to what was usual. Describes, doesn't diagnose. */
@@ -563,6 +566,17 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
                     ))}
                   </tr>
                 ))}
+                {bb.moments.some((m) => m.wifiScan != null) && (
+                  <tr>
+                    <td className="pr-4 whitespace-nowrap text-zinc-500">Wi-Fi searching for networks</td>
+                    <td className="pr-4 text-right">–</td>
+                    {bb.moments.map((m) => (
+                      <td key={m.t} className="pr-4 text-right">
+                        {m.wifiScan == null ? "–" : m.wifiScan ? "Yes" : "No"}
+                      </td>
+                    ))}
+                  </tr>
+                )}
                 <tr>
                   <td className="pr-4 align-top whitespace-nowrap text-zinc-500">Busiest other program</td>
                   <td className="pr-4 text-right align-top">–</td>
@@ -821,6 +835,7 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
     pen = true;
   }
   const marks = points.filter((p) => (p.stutters ?? 0) > 0 && p.worstMs != null);
+  const scans = points.filter((p) => (p.scans ?? 0) > 0);
   const grid = [0, Math.round(yMax / 2), yMax];
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * tMax);
 
@@ -845,6 +860,11 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
             <span className="size-2 rounded-full" style={{ background: STUTTER_COLOR }} /> Stutter
           </span>
         )}
+        {scans.length > 0 && (
+          <span className="flex items-center gap-1.5">
+            <span className="h-2 w-0.5 rounded-full" style={{ background: SCAN_COLOR }} /> Wi-Fi searching for networks
+          </span>
+        )}
       </div>
       <div className="relative">
         <svg
@@ -852,7 +872,7 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full touch-none select-none"
           role="img"
-          aria-label="Slowest frame time over the session, with stutters marked"
+          aria-label={`Slowest frame time over the session, with stutters${scans.length > 0 ? " and Wi-Fi searches" : ""} marked`}
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
         >
@@ -870,6 +890,9 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
             </text>
           ))}
           <path d={d} fill="none" stroke={FRAME_COLOR} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          {scans.map((p) => (
+            <line key={`s${p.t}`} x1={x(p.t)} x2={x(p.t)} y1={H - pad.b - 8} y2={H - pad.b} stroke={SCAN_COLOR} strokeWidth={2} strokeLinecap="round" />
+          ))}
           {marks.map((p) => (
             <circle key={p.t} cx={x(p.t)} cy={y(p.worstMs!)} r={4} fill={STUTTER_COLOR} stroke="#141417" strokeWidth={2} />
           ))}
@@ -884,6 +907,7 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
             {hp.fps != null && <div className="text-zinc-100">{Math.round(hp.fps)} FPS</div>}
             {hp.worstMs != null && <div className="text-zinc-100">Slowest frame {hp.worstMs} ms</div>}
             {(hp.stutters ?? 0) > 0 && <div style={{ color: STUTTER_COLOR }}>{hp.stutters} stutter{hp.stutters === 1 ? "" : "s"}</div>}
+            {(hp.scans ?? 0) > 0 && <div style={{ color: SCAN_COLOR }}>Wi-Fi searched for networks</div>}
             {!hp.counted && <div className="text-zinc-500">Not counted</div>}
           </div>
         )}

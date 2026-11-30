@@ -239,6 +239,8 @@ export interface PerfPoint {
   fps?: number | null;
   worstMs?: number | null;
   stutters?: number;
+  /** Wi-Fi background scans that finished in this stretch. */
+  scans?: number;
 }
 
 export interface FrameStats {
@@ -287,6 +289,10 @@ export interface Readings {
   dpc?: number | null;
   perfLimit?: number | null;
   ram?: number | null;
+  /** dBm. */
+  wifiSignal?: number | null;
+  /** Share of Wi-Fi frames resent or lost, 0-100. */
+  wifiRetry?: number | null;
 }
 
 export interface StutterMoment {
@@ -296,6 +302,8 @@ export interface StutterMoment {
   at: Readings;
   topProgram?: string | null;
   topProgramCpu?: number | null;
+  /** A Wi-Fi scan ran around then; null when not on Wi-Fi. */
+  wifiScan?: boolean | null;
 }
 
 export interface BlackBox {

@@ -607,10 +607,33 @@ pub fn scan(db: &Db) -> HealthReport {
     let nets = list(&probe["net"]);
     if !nets.is_empty() {
         let wired = nets.iter().any(|n| s(&n["media"]).contains("802.3"));
-        c.push(if wired {
-            chk("network", NET, "Connection", "Wired (Ethernet)", "good", "A cable gives the lowest, steadiest ping for online games.")
-        } else {
-            chk("network", NET, "Connection", "Wi-Fi", "info", "Wi-Fi works, but a network cable gives lower, steadier ping in online games. If you get lag spikes, try a cable.")
+        // Measured only when internet traffic goes over Wi-Fi (signal strength
+        // only; no network name, no location access).
+        let rssi = if wired { None } else { crate::wifi::signal_now() };
+        c.push(match (wired, rssi) {
+            (true, _) => chk("network", NET, "Connection", "Wired (Ethernet)", "good", "A cable gives the lowest, steadiest ping for online games."),
+            (false, Some(dbm)) if crate::wifi::signal(dbm) == "weak" => chk(
+                "network",
+                NET,
+                "Connection",
+                format!("Wi-Fi, weak signal ({dbm} dBm)"),
+                "warn",
+                "A weak signal means resent data and lag spikes in online games.",
+            )
+            .steps(&[
+                "Move the PC or the router so fewer walls and floors are between them.",
+                "If your router has a separate 5 GHz or 6 GHz network and you're close to it, use that one.",
+                "A network cable avoids Wi-Fi problems entirely.",
+            ]),
+            (false, Some(dbm)) => chk(
+                "network",
+                NET,
+                "Connection",
+                format!("Wi-Fi, {} signal ({dbm} dBm)", crate::wifi::signal(dbm)),
+                "info",
+                "The signal is fine. A network cable still gives lower, steadier ping in online games. After you play, the game's report shows whether Wi-Fi searches lined up with stutters.",
+            ),
+            (false, None) => chk("network", NET, "Connection", "Wi-Fi", "info", "Wi-Fi works, but a network cable gives lower, steadier ping in online games. If you get lag spikes, try a cable."),
         });
     }
 

@@ -25,6 +25,10 @@ pub struct Readings {
     pub dpc: Option<f32>,
     pub perf_limit: Option<f32>,
     pub ram: Option<f32>,
+    /// dBm.
+    pub wifi_signal: Option<f32>,
+    /// Share of Wi-Fi frames resent or lost, 0-100.
+    pub wifi_retry: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -40,6 +44,8 @@ pub struct Moment {
     /// Stays on this PC: never part of the opt-in summary.
     pub top_program: Option<String>,
     pub top_program_cpu: Option<f32>,
+    /// A Wi-Fi background scan ran around then. None when not on Wi-Fi.
+    pub wifi_scan: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -60,7 +66,19 @@ fn readings(s: &Sample) -> Readings {
         dpc: s.dpc,
         perf_limit: s.perf_limit,
         ram: s.ram,
+        wifi_signal: s.wifi.and_then(|w| w.rssi).map(|v| v as f32),
+        wifi_retry: s.wifi.and_then(|w| w.retry),
     }
+}
+
+/// Whether a Wi-Fi scan ran around sample `i`: one finished from a second
+/// before to four after (a scan takes a few seconds and reports at its end).
+/// None when that second wasn't on Wi-Fi.
+pub fn scan_near(samples: &[Sample], i: usize) -> Option<bool> {
+    let t = samples.get(i)?.t;
+    samples[i].wifi?;
+    let window = samples[i.saturating_sub(3)..(i + 8).min(samples.len())].iter();
+    Some(window.filter(|s| (t - 1.0..=t + 4.0).contains(&s.t)).any(|s| s.wifi.is_some_and(|w| w.scans > 0)))
 }
 
 fn median(mut v: Vec<f32>) -> Option<f32> {
@@ -105,6 +123,8 @@ pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32])
         dpc: med(|s| s.dpc),
         perf_limit: med(|s| s.perf_limit),
         ram: med(|s| s.ram),
+        wifi_signal: med(|s| s.wifi.and_then(|w| w.rssi).map(|v| v as f32)),
+        wifi_retry: med(|s| s.wifi.and_then(|w| w.retry)),
     };
     let moments = picked
         .into_iter()
@@ -117,6 +137,7 @@ pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32])
                 at: readings(s),
                 top_program: s.top_bg.as_ref().map(|(n, _)| n.clone()),
                 top_program_cpu: s.top_bg.as_ref().map(|(_, c)| *c),
+                wifi_scan: scan_near(samples, i),
             }
         })
         .collect();
@@ -165,6 +186,32 @@ mod tests {
         assert_eq!(bb.moments.len(), MAX_MOMENTS);
         assert!(bb.moments.iter().all(|m| m.t < 50));
         assert!(black_box(&samples, &counted, &[0; 100]).is_none());
+    }
+
+    #[test]
+    fn wifi_scans_near_a_stutter_only_on_wifi() {
+        use crate::wifi::Second;
+        let mut samples: Vec<Sample> = (0..30).map(|t| smp(t as f32, 10.0, 2.0)).collect();
+        let mut stutters = vec![0u32; 30];
+        for s in samples.iter_mut().take(20) {
+            s.wifi = Some(Second { rssi: Some(-62), retry: Some(4.0), scans: 0 });
+        }
+        // Stutters at 5 and 15; a scan finishes 3 s after the first.
+        for t in [5, 15] {
+            samples[t] = Sample { wifi: Some(Second { rssi: Some(-75), retry: Some(30.0), scans: 0 }), ..smp(t as f32, 90.0, 2.0) };
+            stutters[t] = 1;
+        }
+        samples[8].wifi = Some(Second { rssi: Some(-62), retry: None, scans: 1 });
+        // Off Wi-Fi from 20 on.
+        samples[25] = smp(25.0, 90.0, 2.0);
+        stutters[25] = 1;
+        let counted: HashSet<usize> = (0..30).collect();
+        let bb = black_box(&samples, &counted, &stutters).unwrap();
+        let scans: Vec<Option<bool>> = bb.moments.iter().map(|m| m.wifi_scan).collect();
+        assert_eq!(scans, vec![Some(true), Some(false), None]);
+        assert_eq!(bb.moments[0].at.wifi_signal, Some(-75.0));
+        assert_eq!(bb.usual.wifi_signal, Some(-62.0));
+        assert_eq!(bb.usual.wifi_retry, Some(4.0));
     }
 
     #[test]

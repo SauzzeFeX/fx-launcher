@@ -13,6 +13,7 @@ mod tray;
 mod versions;
 mod wow_addon;
 mod wow_config;
+mod wifi;
 mod win;
 
 use std::collections::HashSet;

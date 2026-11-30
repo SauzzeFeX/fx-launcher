@@ -36,6 +36,8 @@ const COUNTER_REOPEN: Duration = Duration::from_secs(15);
 const LIVE_EVERY: Duration = Duration::from_secs(2);
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(60);
 const AFK_MS: u64 = 60_000;
+/// How often FX rechecks whether internet traffic goes over Wi-Fi.
+const WIFI_REFRESH: Duration = Duration::from_secs(30);
 const KEEP_REPORTS: usize = 30;
 const TIMELINE_POINTS: usize = 240;
 /// Background programs at or above this share of the whole PC get named.
@@ -77,6 +79,8 @@ pub struct Sample {
     pub pres: frames::Presented,
     /// Busiest background program this second and its % of the whole PC.
     pub top_bg: Option<(String, f32)>,
+    /// Wi-Fi readings, when internet traffic went over Wi-Fi.
+    pub wifi: Option<crate::wifi::Second>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,6 +226,13 @@ pub struct Point {
     pub worst_ms: Option<f32>,
     #[serde(default)]
     pub stutters: u32,
+    /// Wi-Fi background scans that finished in this stretch.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub scans: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 fn avg(v: impl Iterator<Item = f32>) -> Option<f32> {
@@ -255,6 +266,7 @@ pub fn downsample(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32]
                 fps: frames::fps_of(&all).map(|f| f.round()),
                 worst_ms: all.iter().max().map(|&w| (w as f32 / frames::UNIT * 10.0).round() / 10.0),
                 stutters: stutters.get(ci * per..(ci * per + chunk.len()).min(stutters.len())).map_or(0, |s| s.iter().sum()),
+                scans: chunk.iter().filter_map(|s| s.wifi).map(|w| w.scans).sum(),
             }
         })
         .collect()
@@ -479,6 +491,28 @@ fn share_of(chosen: &[&Sample], f: impl Fn(&Sample) -> bool) -> f32 {
     chosen.iter().filter(|s| f(s)).count() as f32 / chosen.len() as f32
 }
 
+/// Share of stutter seconds on Wi-Fi with a network search nearby, kept
+/// only when it's at least twice the share of all Wi-Fi seconds with one
+/// nearby. Searches come every so often anyway and the window is a few
+/// seconds wide, so without that bar a coincidence would read as a cause.
+fn scan_lift(samples: &[Sample], counted: &HashSet<usize>, stutter: &[u32]) -> f32 {
+    let (mut all, mut all_near, mut hit, mut hit_near) = (0u32, 0u32, 0u32, 0u32);
+    for i in (0..samples.len()).filter(|i| counted.contains(i)) {
+        let Some(near) = blackbox::scan_near(samples, i) else { continue };
+        all += 1;
+        all_near += near as u32;
+        if stutter.get(i).is_some_and(|&n| n > 0) {
+            hit += 1;
+            hit_near += near as u32;
+        }
+    }
+    if hit == 0 {
+        return 0.0;
+    }
+    let (share, base) = (hit_near as f32 / hit as f32, all_near as f32 / all as f32);
+    if share >= 2.0 * base { share } else { 0.0 }
+}
+
 pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
     let (chosen, sel) = select(samples);
     let measured = chosen.len();
@@ -669,6 +703,11 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
             (during(&|s| s.disk.is_some_and(|d| d >= 90.0)), "the game's drive was flat out (usually loading new areas)", "Pause downloads and updates while you play. If the game is on a hard drive (HDD), moving it to an SSD helps most."),
             (if real_vram { during(&|s| s.vram.is_some_and(|v| v >= 95.0)) } else { 0.0 }, "video memory was full", "Lower \"Texture quality\" one step."),
             (during(&|s| s.ram.is_some_and(|r| r >= 92.0)), "the PC was low on memory (RAM)", "Close browsers and other big programs before you play."),
+            (
+                scan_lift(samples, &counted, &stutter),
+                "Wi-Fi was searching for networks, give or take a few seconds",
+                "If this keeps showing up, try a network cable for one session and compare. On Wi-Fi, keep the Windows Wi-Fi list closed while playing, and if the adapter has a \"Roaming aggressiveness\" setting (Device Manager, adapter, Advanced), set it to the lowest.",
+            ),
         ];
         let top = causes.iter().filter(|c| c.0 >= 0.3).max_by(|a, b| a.0.total_cmp(&b.0));
         let mut steps = Vec::new();
@@ -1167,6 +1206,8 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     let mut luid_weight: HashMap<String, f64> = HashMap::new();
     let mut pads: Vec<(u32, u32)> = Vec::new();
     let mut last_pad = Instant::now();
+    let mut wifi: Option<crate::wifi::Probe> = None;
+    let mut wifi_at: Option<Instant> = None;
     let mut samples: Vec<Sample> = Vec::new();
     let mut live_at = Instant::now() - LIVE_EVERY;
     let mut checkpoint_at = Instant::now();
@@ -1364,6 +1405,13 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         }
         s.idle = sys::idle_ms() >= AFK_MS && now.duration_since(last_pad).as_millis() as u64 >= AFK_MS;
         s.battery = win::on_battery();
+        if wifi_at.is_none_or(|t| now.duration_since(t) >= WIFI_REFRESH) {
+            if wifi.as_ref().map(|p| p.guid) != crate::wifi::route_guid() {
+                wifi = crate::wifi::Probe::open(true);
+            }
+            wifi_at = Some(now);
+        }
+        s.wifi = wifi.as_mut().and_then(|p| p.read());
         s.frames = tap.drain(&alive);
         s.pres = std::mem::take(&mut tap.presented);
         s.rendering |= !s.frames.is_empty();
@@ -1630,6 +1678,31 @@ mod tests {
         // Menus with no rendering don't count.
         let v: Vec<Sample> = (0..300).map(|i| Sample { rendering: i % 2 == 0, ..smp(i as f32, Some(95.0), None, 30.0) }).collect();
         assert_eq!(select(&v).0.len(), 140);
+    }
+
+    #[test]
+    fn wifi_scans_count_only_above_their_usual_rate() {
+        use crate::wifi::Second;
+        let on = |t: usize, scans: u32| Sample { wifi: Some(Second { rssi: Some(-65), retry: None, scans }), ..smp(t as f32, Some(50.0), Some(20.0), 10.0) };
+        let counted: HashSet<usize> = (0..200).collect();
+        // A search every 20 s; stutters right before half of them.
+        let v: Vec<Sample> = (0..200).map(|t| on(t, (t % 20 == 10) as u32)).collect();
+        let mut st = vec![0u32; 200];
+        for t in (8..200).step_by(40) {
+            st[t] = 1;
+        }
+        assert_eq!(scan_lift(&v, &counted, &st), 1.0);
+        // Stutters spread evenly: about as near searches as any second.
+        let st: Vec<u32> = (0..200).map(|t| (t % 3 == 0) as u32).collect();
+        assert_eq!(scan_lift(&v, &counted, &st), 0.0);
+        // Searches nearly all the time: nothing stands out.
+        let v: Vec<Sample> = (0..200).map(|t| on(t, (t % 2 == 0) as u32)).collect();
+        let mut st = vec![0u32; 200];
+        st[50] = 1;
+        assert_eq!(scan_lift(&v, &counted, &st), 0.0);
+        // Not on Wi-Fi.
+        let v: Vec<Sample> = (0..200).map(|t| smp(t as f32, Some(50.0), Some(20.0), 10.0)).collect();
+        assert_eq!(scan_lift(&v, &counted, &st), 0.0);
     }
 
     #[test]
