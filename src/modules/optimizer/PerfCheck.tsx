@@ -530,6 +530,19 @@ const READING_ROWS: [keyof Readings, string, (v: number) => string][] = [
   ["wifiRetry", "Wi-Fi data resent", (v) => `${Math.round(v)}%`],
 ];
 
+const KIND_LABEL = { gpu: "the graphics card was busiest", cpu: "the processor was busiest", balanced: "neither was clearly busiest" } as const;
+
+/** Shadow only: would comparing like with like narrow the normal range? */
+function LikeForLikeLine({ l }: { l: NonNullable<Baseline["likeForLike"]> }) {
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  return (
+    <span className="block text-small text-zinc-500">
+      Looking only at moments when {KIND_LABEL[l.kind]}, FPS gives or takes about {pct(l.fps)} between sessions, against {pct(l.allFps)} for all
+      moments in the same {l.sessions} sessions. Not used for verdicts yet.
+    </span>
+  );
+}
+
 /** The sign seen at the most stutter moments, when it's at least two of them. */
 function commonSign(moments: BlackBox["moments"]): { sign: string; n: number } | null {
   const count = new Map<string, number>();
@@ -995,6 +1008,7 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
                   usually about {Math.round(b.avgFps)} FPS, give or take {Math.round(b.floor.fps * 100)}% between sessions
                   {b.floor.wide ? " (varies a lot, so only big changes show up)" : ""}.
                   {b.latencyMs != null ? ` Input to screen usually about ${Math.round(b.latencyMs)} ms.` : ""}
+                  {b.likeForLike && <LikeForLikeLine l={b.likeForLike} />}
                 </span>
               ) : (
                 <span className="text-zinc-400">

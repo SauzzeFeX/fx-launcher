@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::perfcheck::Report;
+use super::perfcheck::{Regime, Report};
 use crate::db::Db;
 
 const KEY: &str = "module.proof.experiments";
@@ -476,6 +476,52 @@ pub struct Baseline {
     pub latency_ms: Option<f32>,
     /// The latest full session was a warm-up after an update, so it didn't count.
     pub last_warm_up: bool,
+    /// Shadow only: the spread within one kind of moment. Not used by `judge`.
+    pub like_for_like: Option<LikeForLike>,
+}
+
+/// How much a game's average FPS varies between sessions within one kind of
+/// moment (say, when the processor was busiest), next to the spread over all
+/// three kinds together in the same sessions. If it's clearly tighter,
+/// comparing like with like would let smaller changes show.
+///
+/// Shadow only, not used by `judge`: the kinds come from load, and load
+/// follows the frame rate, so grouping by them narrows the spread on its own
+/// a little; and a change can itself move time between kinds (one that
+/// helps the processor turns processor-busy seconds into graphics-busy ones).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LikeForLike {
+    /// "gpu" | "cpu" | "balanced"
+    pub kind: String,
+    pub sessions: usize,
+    /// `rel_spread` of average FPS within the kind.
+    pub fps: f32,
+    /// The same over all kinds together, for the same sessions.
+    pub all_fps: f32,
+}
+
+/// Sessions with a kind before its spread is shown: with fewer, two spreads
+/// differ mostly by chance.
+const LIKE_SESSIONS: usize = 5;
+
+/// The kind of moment found in the most of `recent` (ties: the most seconds).
+fn like_for_like(recent: &[&Report]) -> Option<LikeForLike> {
+    ["balanced", "gpu", "cpu"]
+        .into_iter()
+        .filter_map(|kind| {
+            let find = |r: &Report, k: &str| r.stats.regimes.iter().find(|g| g.kind == k).cloned();
+            let pairs: Vec<_> = recent.iter().filter_map(|r| Some((find(r, kind)?, find(r, "any")?))).collect();
+            if pairs.len() < LIKE_SESSIONS {
+                return None;
+            }
+            let spread_of = |f: fn(&(Regime, Regime)) -> f32| rel_spread(&pairs.iter().map(f).collect::<Vec<_>>());
+            let l = LikeForLike { kind: kind.into(), sessions: pairs.len(), fps: spread_of(|p| p.0.avg_fps), all_fps: spread_of(|p| p.1.avg_fps) };
+            let secs: u32 = pairs.iter().map(|p| p.0.seconds).sum();
+            (l.fps.is_finite() && l.all_fps.is_finite()).then_some((l, secs))
+        })
+        .max_by_key(|(l, secs)| (l.sessions, *secs))
+        .map(|(l, _)| l)
 }
 
 /// Median of the recent sessions' typical latency, once enough have it.
@@ -518,6 +564,7 @@ pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
                 settings_changed: mine.len() < all.len(),
                 latency_ms: normal_latency(&recent),
                 last_warm_up: reports.iter().filter(|r| r.item_id == id && played(r)).max_by_key(|r| r.created_at).is_some_and(|r| r.warm_up.is_some()),
+                like_for_like: like_for_like(&recent),
             }
         })
         .collect();
@@ -761,6 +808,37 @@ mod tests {
 
     fn floor(fps: f32) -> Floor {
         Floor { fps, low: fps * 1.5, hitch: 1.0, wide: false }
+    }
+
+    #[test]
+    fn like_for_like_compares_the_same_kind_of_moment() {
+        let reg = |kind: &str, secs: u32, fps: f32| Regime { kind: kind.into(), seconds: secs, avg_fps: fps };
+        // All moments swing (raid nights vs quiet nights), but the
+        // processor-busy moments are steady.
+        let mut rs: Vec<Report> = [(80.0, 60.0), (110.0, 61.0), (70.0, 59.0), (95.0, 60.0), (75.0, 60.5)]
+            .iter()
+            .enumerate()
+            .map(|(i, &(any, cpu))| {
+                let mut r = rep(i as i64, 1, i as i64 * 100, any, 40.0, 0.0);
+                r.stats.regimes = vec![reg("cpu", 100, cpu), reg("gpu", 200, any + 20.0), reg("any", 400, any)];
+                r
+            })
+            .collect();
+        let refs: Vec<&Report> = rs.iter().collect();
+        // Both kinds are in all 5 sessions: the one with more seconds wins.
+        let l = like_for_like(&refs).unwrap();
+        assert_eq!((l.kind.as_str(), l.sessions), ("gpu", 5));
+        // Graphics-busy moments in only 4 sessions: processor-busy shows.
+        rs[0].stats.regimes.remove(1);
+        let refs: Vec<&Report> = rs.iter().collect();
+        let l = like_for_like(&refs).unwrap();
+        assert_eq!((l.kind.as_str(), l.sessions), ("cpu", 5));
+        assert!(l.fps < 0.05 && l.all_fps > 0.3, "{l:?}");
+        // The baseline carries it; fewer than 5 sessions with a kind: none.
+        assert_eq!(baselines(&rs)[0].like_for_like, Some(l));
+        assert_eq!(like_for_like(&refs[..4]), None);
+        // Old reports have no kinds at all.
+        assert!(rep(9, 1, 0, 60.0, 40.0, 0.0).stats.regimes.is_empty());
     }
 
     fn exp(at: i64) -> Experiment {

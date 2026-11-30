@@ -100,9 +100,12 @@ const DPC_HIGH: f32 = 2.0;
 const BG_BUSY: f32 = 15.0;
 const RAM_FULL: f32 = 92.0;
 const WIFI_RESENT: f32 = 20.0;
-/// Share of seconds with a Wi-Fi search above which searches are routine on
-/// this PC, so one near a stutter isn't a sign.
-const SCANS_ROUTINE: f32 = 0.2;
+/// Share of seconds near a Wi-Fi search (the window `scan_near` uses) above
+/// which searches are routine on this PC: a stutter would land near one by
+/// chance about this often (if stutters fall evenly), so one near a stutter
+/// isn't a sign. Needs `SCANS_MIN_S` seconds on Wi-Fi to say.
+const SCANS_ROUTINE: f32 = 0.15;
+const SCANS_MIN_S: usize = 60;
 
 /// The session's usual values, including ones the report doesn't show.
 struct Usual {
@@ -185,12 +188,12 @@ pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32],
         wifi_signal: med(|s| s.wifi.and_then(|w| w.rssi).map(|v| v as f32)),
         wifi_retry: med(|s| s.wifi.and_then(|w| w.retry)),
     };
-    let wifi_secs: Vec<bool> = used.iter().filter_map(|s| s.wifi.map(|w| w.scans > 0)).collect();
+    let near: Vec<bool> = (0..samples.len()).filter(|i| counted.contains(i)).filter_map(|i| scan_near(samples, i)).collect();
     let all = Usual {
         shown: usual.clone(),
         shared_vram: med(|s| s.shared_vram),
         bg: med(|s| Some(s.top_bg.as_ref().map_or(0.0, |(_, c)| *c))),
-        scans_routine: !wifi_secs.is_empty() && wifi_secs.iter().filter(|x| **x).count() as f32 / wifi_secs.len() as f32 >= SCANS_ROUTINE,
+        scans_routine: near.len() >= SCANS_MIN_S && near.iter().filter(|x| **x).count() as f32 / near.len() as f32 >= SCANS_ROUTINE,
     };
     let moments = picked
         .into_iter()
@@ -365,16 +368,24 @@ mod tests {
 
         // Wi-Fi: a scan nearby, and resends well above usual.
         let wifi = |retry: f32, scans: u32| Some(Second { rssi: Some(-60), retry: Some(retry), scans });
-        let (samples, stutters) = session(30, &[(10, &|s| s.wifi = wifi(40.0, 1))], &|s| s.wifi = wifi(3.0, 0));
-        let counted: HashSet<usize> = (0..30).collect();
+        let (samples, stutters) = session(120, &[(10, &|s| s.wifi = wifi(40.0, 1))], &|s| s.wifi = wifi(3.0, 0));
+        let counted: HashSet<usize> = (0..120).collect();
         let bb = black_box(&samples, &counted, &stutters, true).unwrap();
         assert_eq!(bb.moments[0].signs, ["Wi-Fi searching for networks", "Wi-Fi resending data"]);
 
-        // Searches in a third of all seconds are routine here: not a sign.
-        let (samples, stutters) = session(30, &[(9, &|s| s.wifi = wifi(3.0, 1))], &|s| s.wifi = wifi(3.0, u32::from((s.t as usize).is_multiple_of(3))));
+        // A search every 30 seconds: a fifth of all seconds are near one, so
+        // it's routine here and not a sign.
+        let (samples, stutters) = session(120, &[(45, &|_| {})], &|s| s.wifi = wifi(3.0, u32::from(s.t as usize % 30 == 15)));
         let bb = black_box(&samples, &counted, &stutters, true).unwrap();
         assert_eq!(bb.moments[0].wifi_scan, Some(true));
         assert!(bb.moments[0].signs.is_empty());
+        // Too few seconds on Wi-Fi to call searches routine: still a sign.
+        let (samples, stutters) = session(120, &[(45, &|_| {})], &|s| s.wifi = (s.t >= 80.0).then_some(()).and(wifi(3.0, u32::from(s.t as usize == 45 || s.t as usize == 100))));
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        assert!(bb.moments[0].signs.is_empty(), "the stutter second has no Wi-Fi reading");
+        let (samples, stutters) = session(120, &[(100, &|_| {})], &|s| s.wifi = (s.t >= 80.0).then_some(()).and(wifi(3.0, u32::from(s.t as usize == 100))));
+        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        assert_eq!(bb.moments[0].signs, ["Wi-Fi searching for networks"]);
     }
 
     #[test]

@@ -2,6 +2,14 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## A5 Workload regimes (2026-11-30)
+- Each new report groups its counted seconds by what was busiest (graphics card, processor, neither), plus "any" for all three together; a kind needs 60 seconds or more. Capped and unknown seconds are left out. Average FPS only (`Stats.regimes`, `perfcheck::regimes`).
+- The baseline shows how much average FPS varies between sessions within one kind, next to the spread for "any" over the same sessions (`proof::LikeForLike`). Needs 5 sessions with that kind; ties go to the kind with the most seconds. One grey line under the game's normal range, ending "Not used for verdicts yet."
+- Shadow only. `judge` and `noise_floor` are untouched: the kinds come from load, and load follows the frame rate, so grouping narrows the spread a little on its own; and a change can move time between kinds. A ground-truth label (e.g. zone type) would remove the circularity.
+- Old reports have no kinds (their stored timeline is downsampled), so the line only appears after 5 new sessions. Not in the upload whitelist.
+- Sonnet review fixes: dropped the per-kind 1% low (hitch seconds land outside the kinds, so it looked steadier than it is); compare against "any" rather than the whole session, so both sides cover the same seconds; 3 sessions → 5; "busiest" wording instead of "limited"; non-finite spreads skipped; tie-break; tests.
+- Also fixed in A4's Wi-Fi sign: searches count as routine only after 60 seconds or more on Wi-Fi, and the share uses the same window as the sign.
+
 ## A4 Stutter signs (2026-11-30)
 - Each of the black box's worst stutters now lists what **stood out** in that second (`signs` in `perfcheck/blackbox.rs`). The labels are: game thread maxed out, loading from disk, video memory full, processor held below full speed, drivers busy (DPC), another program busy, RAM nearly full, Wi-Fi searching for networks, Wi-Fi resending data.
 - A sign needs a reading that is high on its own **and** well above that session's usual, so a PC that always runs that way is never flagged. Wording names what was seen, not a cause. Video memory is skipped on built-in graphics. A Wi-Fi search isn't a sign when searches happen in 20% or more of seconds.

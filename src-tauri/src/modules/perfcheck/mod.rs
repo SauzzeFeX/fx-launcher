@@ -181,6 +181,42 @@ pub fn shares(chosen: &[&Sample]) -> Shares {
     Shares { gpu: s.gpu / n, cpu: s.cpu / n, capped: s.capped / n, balanced: s.balanced / n, unknown: s.unknown / n }
 }
 
+/// Counted seconds one kind of moment needs before its frames are summed on
+/// their own.
+pub const MIN_REGIME_S: usize = 60;
+
+/// Average FPS over the counted seconds of one kind of moment. Shown only:
+/// `proof::LikeForLike` uses them to see whether comparing like with like
+/// would narrow a game's normal range. Average FPS only: hitch seconds tend
+/// to land outside the kinds (low load), so a 1% low per kind would look
+/// steadier than it is.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Regime {
+    /// "gpu" | "cpu" | "balanced", or "any" for all three together (the fair
+    /// whole to compare a kind with). Capped and unknown seconds are left out.
+    pub kind: String,
+    pub seconds: u32,
+    pub avg_fps: f32,
+}
+
+/// Groups the counted seconds by what was busiest in them (`classify`).
+pub fn regimes(samples: &[Sample], counted: &HashSet<usize>) -> Vec<Regime> {
+    let kinds: [(&[Class], &str); 4] = [(&[Class::Gpu], "gpu"), (&[Class::Cpu], "cpu"), (&[Class::Balanced], "balanced"), (&[Class::Gpu, Class::Cpu, Class::Balanced], "any")];
+    kinds
+        .into_iter()
+        .filter_map(|(classes, kind)| {
+            let secs: Vec<&Sample> = (0..samples.len()).filter(|i| counted.contains(i)).map(|i| &samples[i]).filter(|s| classes.contains(&classify(s))).collect();
+            if secs.len() < MIN_REGIME_S {
+                return None;
+            }
+            let all: Vec<u16> = secs.iter().flat_map(|s| s.frames.iter().copied()).collect();
+            let avg_fps = frames::fps_of(&all)?;
+            Some(Regime { kind: kind.into(), seconds: secs.len() as u32, avg_fps })
+        })
+        .collect()
+}
+
 /// Returns the verdict and the share of time it covers.
 pub fn verdict(sh: &Shares, measured: usize) -> (&'static str, f32) {
     if measured < MIN_MEASURED {
@@ -329,6 +365,9 @@ pub struct Stats {
     /// Network searches Wi-Fi finished while playing; None when not on Wi-Fi.
     #[serde(default)]
     pub wifi_searches: Option<u32>,
+    /// Frame stats by kind of moment; empty in older reports. Shown only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regimes: Vec<Regime>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -552,6 +591,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         avg_thread: avg(chosen.iter().filter_map(|s| s.thread)),
         peak_vram: chosen.iter().filter_map(|s| s.vram).reduce(f32::max),
         peak_ram: chosen.iter().filter_map(|s| s.ram).reduce(f32::max),
+        regimes: regimes(samples, &counted),
         frames: fstats.clone(),
         presentation: {
             let mut p = frames::Presented::default();
@@ -1627,6 +1667,37 @@ mod tests {
 
     fn smp(t: f32, gpu: Option<f32>, thread: Option<f32>, cpu: f32) -> Sample {
         Sample { t, in_front: true, rendering: true, gpu, thread, cpu: Some(cpu), ..Default::default() }
+    }
+
+    #[test]
+    fn regimes_group_counted_seconds_by_what_limited_them() {
+        // 80 graphics-limited seconds at 100 FPS, 40 processor-limited at
+        // 50 FPS, 30 capped at 60 FPS, one uncounted graphics second at 10 FPS.
+        let mut samples: Vec<Sample> = (0..151)
+            .map(|i| {
+                let (mut s, ms) = match i {
+                    0..80 => (smp(i as f32, Some(95.0), Some(50.0), 40.0), 10.0),
+                    80..120 => (smp(i as f32, Some(60.0), Some(95.0), 40.0), 20.0),
+                    _ => (smp(i as f32, Some(40.0), Some(30.0), 20.0), 1000.0 / 60.0),
+                };
+                s.frames = vec![(ms * frames::UNIT) as u16; (1000.0 / ms) as usize];
+                s
+            })
+            .collect();
+        samples[150] = smp(150.0, Some(95.0), Some(50.0), 40.0);
+        samples[150].frames = vec![(100.0 * frames::UNIT) as u16; 10];
+        assert_eq!(classify(&samples[130]), Class::Capped);
+        let counted: HashSet<usize> = (0..150).collect();
+        let r = regimes(&samples, &counted);
+        // Processor-limited time is under a minute, so it isn't its own kind;
+        // "any" has graphics and processor seconds but not the capped ones.
+        let got: Vec<(&str, u32)> = r.iter().map(|g| (g.kind.as_str(), g.seconds)).collect();
+        assert_eq!(got, [("gpu", 80), ("any", 120)]);
+        assert!((r[0].avg_fps - 100.0).abs() < 0.5, "{}", r[0].avg_fps);
+        // 80 s at 100 FPS + 40 s at 50 FPS: 10,000 frames in 120 s.
+        assert!((r[1].avg_fps - 83.3).abs() < 0.5, "{}", r[1].avg_fps);
+        let counted: HashSet<usize> = (0..151).collect();
+        assert_eq!(regimes(&samples, &counted)[0].seconds, 81);
     }
 
     #[test]

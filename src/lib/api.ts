@@ -218,6 +218,8 @@ export interface Baseline {
   latencyMs?: number | null;
   /** The latest full session was a warm-up after an update and didn't count. */
   lastWarmUp?: boolean;
+  /** Shadow only: session-to-session spread within one kind of moment, next to the whole-session spread. Not used for verdicts. */
+  likeForLike?: { kind: "gpu" | "cpu" | "balanced"; sessions: number; fps: number; allFps: number } | null;
 }
 
 export interface PerfFinding {
