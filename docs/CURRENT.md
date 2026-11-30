@@ -15,11 +15,11 @@ Approved by the user. Resume from the first unchecked item. Commit after each st
 - Don't release (tag) without the user's OK. Commit and push to main only.
 
 ## Part 1: frame-time capture
-- [ ] 1. Bundle PresentMon.exe (pinned version + SHA-256) as a Tauri sidecar; fetch script `scripts/fetch-presentmon.mjs`; CI runs it.
-- [ ] 2. `perfcheck/frames.rs`: spawn PresentMon on the game PID, parse CSV columns by header name, roll up per second.
-- [ ] 3. Stats: avg FPS, 1%/0.1% lows, stutter count (frame > 2.5× rolling median), skipping paused gaps. Unit tests.
-- [ ] 4. Feed into the verdict and report; permission check plus the "Enable frame timing" fix in health (undoable).
-- [ ] 5. UI: live FPS line, report frame-time chart with stutter markers, lows in the stats row, fallback label.
+- [x] 1. Bundle PresentMon.exe (pinned version + SHA-256) as a Tauri sidecar; fetch script `scripts/fetch-presentmon.mjs`; CI runs it.
+- [x] 2. `perfcheck/frames.rs`: spawn PresentMon on the game PID, parse CSV columns by header name, roll up per second.
+- [x] 3. Stats: avg FPS, 1%/0.1% lows, stutter count (frame > 2.5× rolling median), skipping paused gaps. Unit tests.
+- [x] 4. Feed into the verdict and report; permission check plus the "Enable frame timing" fix in health (undoable).
+- [x] 5. UI: live FPS line, report frame-time chart with stutter markers, lows in the stats row, fallback label.
 - [ ] 6. Review, fixes, build and tests green, commit.
 
 ## Part 2: proof-of-fix
@@ -31,3 +31,4 @@ Approved by the user. Resume from the first unchecked item. Commit after each st
 - [ ] 12. Review, fixes, build and tests green, commit.
 
 ## Progress log
+- 2026-11-29: Part 1 items 1-5 built (commits 99e1b6b + UI). The live capture can't be tested here: the user isn't in Performance Log Users and games must not be launched. Parsing is tested on real PresentMon output. Next: Sonnet review (item 6).

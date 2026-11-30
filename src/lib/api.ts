@@ -133,6 +133,8 @@ export interface PerfLive {
   thread: number | null;
   inFront: boolean;
   idle: boolean;
+  /** Frames per second over the last couple of seconds; null without frame timing. */
+  fps: number | null;
 }
 
 export interface PerfDone {
@@ -157,6 +159,20 @@ export interface PerfPoint {
   thread: number | null;
   cpu: number | null;
   counted: boolean;
+  /** Missing in reports made before frame timing existed. */
+  fps?: number | null;
+  worstMs?: number | null;
+  stutters?: number;
+}
+
+export interface FrameStats {
+  avgFps: number;
+  low1Fps: number;
+  low01Fps: number;
+  medianMs: number;
+  stutters: number;
+  stuttersPerMin: number;
+  frames: number;
 }
 
 export type PerfVerdict = "gpu" | "cpu" | "capped" | "mixed" | "unknown" | "too_short";
@@ -183,10 +199,13 @@ export interface PerfReport {
     avgThread: number | null;
     peakVram: number | null;
     peakRam: number | null;
+    frames?: FrameStats | null;
   };
   findings: PerfFinding[];
   notes: string[];
   timeline: PerfPoint[];
+  /** "ok" | "not_enabled" | "missing" | "failed"; empty or missing in older reports. */
+  frameTiming?: string;
 }
 
 export interface CommandOutput {

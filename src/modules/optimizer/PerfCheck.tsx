@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Section } from "../../views/SettingsView";
-import { api, errorText, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict } from "../../lib/api";
+import { api, errorText, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
 
@@ -14,6 +14,9 @@ import { useStore } from "../../lib/store";
 // Validated (dataviz validator, dark surface): distinct under all CVD types.
 const GPU_COLOR = "#338ced";
 const CPU_COLOR = "#e76624";
+// Stutter markers: a state (something went wrong), so the warning amber.
+const STUTTER_COLOR = "#fbbf24";
+const FRAME_COLOR = "#a1a1aa";
 const MIN_S = 120;
 const GOOD_S = 300;
 
@@ -212,6 +215,11 @@ function LiveCard({ live }: { live: PerfLive }) {
             <LiveNum color={GPU_COLOR} label="Graphics card" value={live.gpu} />
             <LiveNum color={CPU_COLOR} label="Busiest processor thread" value={live.thread} />
             <LiveNum label="Whole processor" value={live.cpu} />
+            {live.fps != null && (
+              <span className="flex items-center gap-1.5 text-zinc-400">
+                FPS<span className="w-9 text-right font-medium text-zinc-100 tabular-nums">{Math.round(live.fps)}</span>
+              </span>
+            )}
           </div>
         </>
       )}
@@ -325,7 +333,10 @@ function ReportView({ r, onDelete }: { r: PerfReport; onDelete: () => void }) {
         </div>
       )}
 
+      {s.frames && <FrameRow f={s.frames} />}
+
       {r.timeline.length > 1 && <Timeline points={r.timeline} />}
+      {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} />}
 
       <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-lg bg-black/20 px-3 py-2.5 text-[12.5px]">
         <Stat label="Played">{mmss(r.sessionS)}</Stat>
@@ -544,6 +555,123 @@ function Timeline({ points }: { points: PerfPoint[] }) {
             {hp.gpu != null && <div className="text-zinc-100">Graphics card {hp.gpu}%</div>}
             {hp.thread != null && <div className="text-zinc-100">Busiest thread {hp.thread}%</div>}
             {hp.cpu != null && <div className="text-zinc-400">Whole processor {hp.cpu}%</div>}
+            {!hp.counted && <div className="text-zinc-500">Not counted</div>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The headline frame numbers: average FPS, the lows, and stutters. */
+function FrameRow({ f }: { f: FrameStats }) {
+  const tiles: [string, string, string][] = [
+    ["Average FPS", `${Math.round(f.avgFps)}`, `Typical frame ${f.medianMs.toFixed(1)} ms`],
+    ["1% low", `${Math.round(f.low1Fps)}`, "FPS in the slowest 1% of frames"],
+    ["0.1% low", `${Math.round(f.low01Fps)}`, "FPS in the slowest 0.1%"],
+    ["Stutters", `${f.stutters}`, `${f.stuttersPerMin.toFixed(1)} a minute`],
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {tiles.map(([label, value, sub]) => (
+        <div key={label} className="rounded-lg bg-black/20 px-3 py-2">
+          <div className="text-[11px] text-zinc-500">{label}</div>
+          <div className="text-[20px] leading-tight font-semibold text-zinc-50 tabular-nums">{value}</div>
+          <div className="text-[11px] text-zinc-500">{sub}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Slowest frame in each stretch of the session, with stutter markers. */
+function FrameTimeline({ points }: { points: PerfPoint[] }) {
+  const W = 640;
+  const H = 130;
+  const pad = { l: 40, r: 12, t: 10, b: 22 };
+  const ref = useRef<SVGSVGElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const tMax = Math.max(1, points[points.length - 1].t);
+  const worst = points.map((p) => p.worstMs ?? 0).filter((v) => v > 0).sort((a, b) => a - b);
+  // Scale to the 95th percentile so one huge spike doesn't flatten the rest.
+  const yMax = Math.max(33, Math.ceil((worst[Math.floor(worst.length * 0.95)] ?? 33) * 1.25));
+  const x = (t: number) => pad.l + (t / tMax) * (W - pad.l - pad.r);
+  const y = (v: number) => pad.t + (1 - Math.min(v, yMax) / yMax) * (H - pad.t - pad.b);
+
+  let d = "";
+  let pen = false;
+  for (const p of points) {
+    if (p.worstMs == null) {
+      pen = false;
+      continue;
+    }
+    d += `${pen ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.worstMs).toFixed(1)}`;
+    pen = true;
+  }
+  const marks = points.filter((p) => (p.stutters ?? 0) > 0 && p.worstMs != null);
+  const grid = [0, Math.round(yMax / 2), yMax];
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * tMax);
+
+  const onMove = (e: React.PointerEvent) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const t = ((((e.clientX - r.left) / r.width) * W - pad.l) / (W - pad.l - pad.r)) * tMax;
+    let best = 0;
+    points.forEach((p, i) => {
+      if (Math.abs(p.t - t) < Math.abs(points[best].t - t)) best = i;
+    });
+    setHover(best);
+  };
+  const hp = hover != null ? points[hover] : null;
+
+  return (
+    <div className="grid gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-zinc-400">
+        <span className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Slowest frame (ms, lower is smoother)</span>
+        {marks.length > 0 && (
+          <span className="flex items-center gap-1.5">
+            <span className="size-2 rounded-full" style={{ background: STUTTER_COLOR }} /> Stutter
+          </span>
+        )}
+      </div>
+      <div className="relative">
+        <svg
+          ref={ref}
+          viewBox={`0 0 ${W} ${H}`}
+          className="block w-full touch-none select-none"
+          role="img"
+          aria-label="Slowest frame time over the session, with stutters marked"
+          onPointerMove={onMove}
+          onPointerLeave={() => setHover(null)}
+        >
+          {grid.map((v) => (
+            <g key={v}>
+              <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
+              <text x={pad.l - 6} y={y(v) + 3.5} textAnchor="end" fontSize={10} fill="#71717a">
+                {v} ms
+              </text>
+            </g>
+          ))}
+          {ticks.map((t) => (
+            <text key={t} x={x(t)} y={H - 6} textAnchor={t === 0 ? "start" : t === tMax ? "end" : "middle"} fontSize={10} fill="#71717a">
+              {tMax < 180 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}` : `${Math.round(t / 60)} min`}
+            </text>
+          ))}
+          <path d={d} fill="none" stroke={FRAME_COLOR} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          {marks.map((p) => (
+            <circle key={p.t} cx={x(p.t)} cy={y(p.worstMs!)} r={4} fill={STUTTER_COLOR} stroke="#141417" strokeWidth={2} />
+          ))}
+          {hp && <line x1={x(hp.t)} x2={x(hp.t)} y1={pad.t} y2={H - pad.b} stroke="rgba(255,255,255,0.35)" strokeWidth={1} />}
+        </svg>
+        {hp && (
+          <div
+            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-[11.5px] shadow-lg inner-line"
+            style={{ left: `${(x(hp.t) / W) * 100}%`, transform: `translateX(${x(hp.t) > W / 2 ? "calc(-100% - 8px)" : "8px"})` }}
+          >
+            <div className="text-zinc-400">{mmss(hp.t)}</div>
+            {hp.fps != null && <div className="text-zinc-100">{Math.round(hp.fps)} FPS</div>}
+            {hp.worstMs != null && <div className="text-zinc-100">Slowest frame {hp.worstMs} ms</div>}
+            {(hp.stutters ?? 0) > 0 && <div style={{ color: STUTTER_COLOR }}>{hp.stutters} stutter{hp.stutters === 1 ? "" : "s"}</div>}
             {!hp.counted && <div className="text-zinc-500">Not counted</div>}
           </div>
         )}
