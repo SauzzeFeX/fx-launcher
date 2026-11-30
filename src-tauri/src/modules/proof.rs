@@ -2,8 +2,9 @@
 //!
 //! When a fix is applied (a Health fix or game boost), it's recorded with the
 //! time. Performance checks before and after it are compared on frame timing:
-//! average FPS, 1% lows and stutters. A change has to beat the normal
-//! session-to-session wobble of that game before it's called better or worse.
+//! average FPS, 1% lows and frames over 50 ms. A change has to beat the normal
+//! session-to-session wobble of that game, over at least `MIN_AFTER` sessions,
+//! before it's called better or worse.
 //! Undo is offered for "worse" results but never done automatically.
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,9 @@ const KEY: &str = "module.proof.experiments";
 pub const MIN_MEASURED_S: u32 = 180;
 /// How many sessions on each side are compared (medians).
 const PER_SIDE: usize = 3;
+/// Sessions after a change needed before it's judged: one session alone is
+/// too easily a good or bad day.
+pub const MIN_AFTER: usize = 2;
 /// Changes that can be judged; anything else isn't recorded.
 pub const TRACKED: &[&str] = &["gamemode", "gamedvr", "gpupref", "boost"];
 
@@ -46,7 +50,8 @@ pub struct Experiment {
 pub struct Metrics {
     pub avg_fps: f32,
     pub low1_fps: f32,
-    pub stutters_per_min: f32,
+    /// Frames of 50 ms or more, a minute.
+    pub hitches_per_min: f32,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -164,7 +169,7 @@ fn metrics(rs: &[&Report]) -> Option<Metrics> {
     (!f.is_empty()).then(|| Metrics {
         avg_fps: median(f.iter().map(|x| x.avg_fps).collect()),
         low1_fps: median(f.iter().map(|x| x.low1_fps).collect()),
-        stutters_per_min: median(f.iter().map(|x| x.stutters_per_min).collect()),
+        hitches_per_min: median(f.iter().map(|x| x.over50_per_min.unwrap_or(0.0)).collect()),
     })
 }
 
@@ -183,8 +188,8 @@ pub struct Floor {
     pub fps: f32,
     /// Fraction of the 1% low.
     pub low: f32,
-    /// Stutters a minute (absolute).
-    pub stutter: f32,
+    /// Frames over 50 ms a minute (absolute).
+    pub hitch: f32,
     /// FPS varies more than the cap, so only big changes show up.
     pub wide: bool,
 }
@@ -192,13 +197,25 @@ pub struct Floor {
 const FPS_BAND: (f32, f32) = (0.03, 0.25);
 const LOW_BAND: (f32, f32) = (0.045, 0.40);
 
-/// 2 × median absolute deviation, relative to the median.
+/// 2 × sample standard deviation. Not the median absolute deviation: with a
+/// few sessions that collapses toward 0 whenever two of them happen to match
+/// (80, 96, 80 FPS gave 0.5%).
+fn spread(v: &[f32]) -> f32 {
+    let n = v.len() as f32;
+    if n < 2.0 {
+        return 0.0;
+    }
+    let mean = v.iter().sum::<f32>() / n;
+    2.0 * (v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0)).sqrt()
+}
+
+/// `spread` relative to the median.
 fn rel_spread(v: &[f32]) -> f32 {
     let m = median(v.to_vec());
     if m <= 0.0 {
         return f32::INFINITY;
     }
-    2.0 * median(v.iter().map(|x| (x - m).abs()).collect()) / m
+    spread(v) / m
 }
 
 /// The game's normal range from its recent sessions, or None while there are
@@ -211,13 +228,11 @@ pub fn noise_floor(history: &[&Report]) -> Option<Floor> {
     }
     let fps = rel_spread(&f.iter().map(|x| x.avg_fps).collect::<Vec<_>>());
     let low = rel_spread(&f.iter().map(|x| x.low1_fps).collect::<Vec<_>>());
-    let st: Vec<f32> = f.iter().map(|x| x.stutters_per_min).collect();
-    let m = median(st.clone());
-    let st_mad = median(st.iter().map(|x| (x - m).abs()).collect());
+    let hitches: Vec<f32> = f.iter().map(|x| x.over50_per_min.unwrap_or(0.0)).collect();
     Some(Floor {
         fps: fps.clamp(FPS_BAND.0, FPS_BAND.1),
         low: low.clamp(LOW_BAND.0, LOW_BAND.1),
-        stutter: (2.0 * st_mad).max(1.0),
+        hitch: spread(&hitches).max(1.0),
         wide: fps > FPS_BAND.1,
     })
 }
@@ -290,12 +305,12 @@ fn rel(after: f32, before: f32) -> f32 {
 pub fn judge(before: &Metrics, after: &Metrics, floor: &Floor) -> &'static str {
     let fps = rel(after.avg_fps, before.avg_fps);
     let low = rel(after.low1_fps, before.low1_fps);
-    // Stutters: relative to at least 1 a minute, so 0.1 -> 0.3 isn't "3x worse",
-    // and the change has to beat the game's normal stutter wobble.
-    let d = after.stutters_per_min - before.stutters_per_min;
-    let st = d / before.stutters_per_min.max(1.0);
-    let better = fps >= floor.fps || low >= floor.low || (st <= -0.3 && d <= -floor.stutter);
-    let worse = fps <= -floor.fps || low <= -floor.low || (st >= 0.3 && d >= floor.stutter);
+    // Hitches: relative to at least 1 a minute, so 0.1 -> 0.3 isn't "3x worse",
+    // and the change has to beat the game's normal hitch wobble.
+    let d = after.hitches_per_min - before.hitches_per_min;
+    let h = d / before.hitches_per_min.max(1.0);
+    let better = fps >= floor.fps || low >= floor.low || (h <= -0.3 && d <= -floor.hitch);
+    let worse = fps <= -floor.fps || low <= -floor.low || (h >= 0.3 && d >= floor.hitch);
     match (better, worse) {
         (true, false) => "helped",
         (false, true) => "worse",
@@ -368,17 +383,24 @@ pub fn compare_game(e: &Experiment, item_id: i64, reports: &[Report]) -> GameRes
             ),
         ),
         (_, None, _) => ("not_enough", "Run a performance check of 3 minutes or more to see if it helped.".to_string()),
+        _ if after.len() < MIN_AFTER => (
+            "not_enough",
+            format!(
+                "{} of {MIN_AFTER} sessions since this change. One session can be a good or bad day, so it's judged after {MIN_AFTER} sessions of 3 minutes or more.",
+                after.len()
+            ),
+        ),
         (Some(b), Some(a), Some(fl)) => {
             let v = judge(b, a, fl);
             let nums = format!(
-                "FPS {} → {} ({}), 1% low {} → {}, stutters {:.1} → {:.1} a minute.",
+                "FPS {} → {} ({}), 1% low {} → {}, frames over 50 ms {:.1} → {:.1} a minute.",
                 b.avg_fps.round(),
                 a.avg_fps.round(),
                 pct_change(a.avg_fps, b.avg_fps),
                 b.low1_fps.round(),
                 a.low1_fps.round(),
-                b.stutters_per_min,
-                a.stutters_per_min
+                b.hitches_per_min,
+                a.hitches_per_min
             );
             let lead = match v {
                 "helped" => "It helped.",
@@ -470,12 +492,12 @@ mod tests {
         .unwrap();
         r.id = id;
         r.frames_v = crate::modules::perfcheck::FRAMES_VERSION;
-        r.stats.frames = Some(FrameStats { avg_fps: fps, low1_fps: low, stutters_per_min: st, ..Default::default() });
+        r.stats.frames = Some(FrameStats { avg_fps: fps, low1_fps: low, over50_per_min: Some(st), ..Default::default() });
         r
     }
 
     fn floor(fps: f32) -> Floor {
-        Floor { fps, low: fps * 1.5, stutter: 1.0, wide: false }
+        Floor { fps, low: fps * 1.5, hitch: 1.0, wide: false }
     }
 
     fn exp(at: i64) -> Experiment {
@@ -491,32 +513,43 @@ mod tests {
 
     #[test]
     fn helped_when_beyond_noise() {
-        let rs = vec![rep(1, 7, 10, 100.0, 70.0, 1.0), rep(2, 7, 20, 101.0, 71.0, 1.0), rep(3, 7, 30, 99.0, 69.0, 1.0), rep(4, 7, 50, 112.0, 80.0, 1.0)];
+        let mut rs = vec![rep(1, 7, 10, 100.0, 70.0, 1.0), rep(2, 7, 20, 101.0, 71.0, 1.0), rep(3, 7, 30, 99.0, 69.0, 1.0), rep(4, 7, 50, 112.0, 80.0, 1.0)];
+        // One session after isn't judged yet.
+        let g = compare_game(&exp(40), 7, &rs);
+        assert_eq!(g.verdict, "not_enough");
+        assert!(g.text.starts_with("1 of 2 sessions"), "{}", g.text);
+        rs.push(rep(5, 7, 60, 111.0, 79.0, 1.0));
         let g = compare_game(&exp(40), 7, &rs);
         assert_eq!(g.verdict, "helped", "{}", g.text);
-        assert_eq!((g.before_n, g.after_n), (3, 1));
-        assert_eq!(g.after_ids, vec![4]);
+        assert_eq!((g.before_n, g.after_n), (3, 2));
+        assert_eq!(g.after_ids, vec![4, 5]);
     }
 
     #[test]
     fn within_noise_is_no_change() {
-        let rs = vec![rep(1, 7, 10, 90.0, 60.0, 1.0), rep(2, 7, 20, 110.0, 75.0, 1.0), rep(3, 7, 30, 100.0, 70.0, 1.0), rep(4, 7, 50, 106.0, 72.0, 1.0)];
+        let rs = vec![
+            rep(1, 7, 10, 90.0, 60.0, 1.0),
+            rep(2, 7, 20, 110.0, 75.0, 1.0),
+            rep(3, 7, 30, 100.0, 70.0, 1.0),
+            rep(4, 7, 50, 106.0, 72.0, 1.0),
+            rep(5, 7, 60, 104.0, 71.0, 1.0),
+        ];
         assert_eq!(compare_game(&exp(40), 7, &rs).verdict, "no_change");
     }
 
     #[test]
     fn worse_and_mixed() {
-        let b = Metrics { avg_fps: 100.0, low1_fps: 70.0, stutters_per_min: 1.0 };
+        let b = Metrics { avg_fps: 100.0, low1_fps: 70.0, hitches_per_min: 1.0 };
         let f = floor(0.05);
         assert_eq!(judge(&b, &Metrics { avg_fps: 90.0, ..b.clone() }, &f), "worse");
-        assert_eq!(judge(&b, &Metrics { stutters_per_min: 4.0, ..b.clone() }, &f), "worse");
-        assert_eq!(judge(&b, &Metrics { avg_fps: 110.0, stutters_per_min: 4.0, ..b.clone() }, &f), "no_change");
-        assert_eq!(judge(&Metrics { stutters_per_min: 3.0, ..b.clone() }, &Metrics { stutters_per_min: 0.5, ..b.clone() }, &f), "helped");
-        // One extra stutter in a short session isn't "worse".
-        assert_eq!(judge(&Metrics { stutters_per_min: 0.0, ..b.clone() }, &Metrics { stutters_per_min: 0.3, ..b.clone() }, &f), "no_change");
-        // A game whose stutters normally swing by 30 a minute: +20 is ordinary.
-        let wobbly = Floor { stutter: 30.0, ..f.clone() };
-        assert_eq!(judge(&Metrics { stutters_per_min: 60.0, ..b.clone() }, &Metrics { stutters_per_min: 80.0, ..b.clone() }, &wobbly), "no_change");
+        assert_eq!(judge(&b, &Metrics { hitches_per_min: 4.0, ..b.clone() }, &f), "worse");
+        assert_eq!(judge(&b, &Metrics { avg_fps: 110.0, hitches_per_min: 4.0, ..b.clone() }, &f), "no_change");
+        assert_eq!(judge(&Metrics { hitches_per_min: 3.0, ..b.clone() }, &Metrics { hitches_per_min: 0.5, ..b.clone() }, &f), "helped");
+        // One extra hitch in a short session isn't "worse".
+        assert_eq!(judge(&Metrics { hitches_per_min: 0.0, ..b.clone() }, &Metrics { hitches_per_min: 0.3, ..b.clone() }, &f), "no_change");
+        // A game whose hitches normally swing by 30 a minute: +20 is ordinary.
+        let wobbly = Floor { hitch: 30.0, ..f.clone() };
+        assert_eq!(judge(&Metrics { hitches_per_min: 60.0, ..b.clone() }, &Metrics { hitches_per_min: 80.0, ..b.clone() }, &wobbly), "no_change");
     }
 
     #[test]
@@ -568,6 +601,8 @@ mod tests {
         }
         rs.push(rep(100, 1, 50, 120.0, 85.0, 1.0));
         rs.push(rep(101, 2, 50, 80.0, 50.0, 1.0));
+        rs.push(rep(102, 1, 60, 121.0, 86.0, 1.0));
+        rs.push(rep(103, 2, 60, 81.0, 51.0, 1.0));
         let r = evaluate(&exp(40), &rs, true);
         assert_eq!(r.verdict, "worse");
         assert_eq!(r.games.len(), 2);
@@ -578,7 +613,7 @@ mod tests {
     fn noise_floor_bounds_and_spread() {
         let rs = [rep(1, 1, 1, 100.0, 1.0, 0.0), rep(2, 1, 2, 100.0, 1.0, 0.0), rep(3, 1, 3, 100.0, 1.0, 0.0)];
         let refs: Vec<&Report> = rs.iter().collect();
-        assert_eq!(noise_floor(&refs), Some(Floor { fps: 0.03, low: 0.045, stutter: 1.0, wide: false }));
+        assert_eq!(noise_floor(&refs), Some(Floor { fps: 0.03, low: 0.045, hitch: 1.0, wide: false }));
         assert_eq!(noise_floor(&refs[..2]), None);
         // Like the first two real WoW sessions plus one more: FPS ~9% apart,
         // lows and stutters ~2x apart.
@@ -587,8 +622,15 @@ mod tests {
         let f = noise_floor(&refs).unwrap();
         assert!((f.fps - 2.0 * 3.4 / 77.0).abs() < 1e-3, "{f:?}");
         assert_eq!(f.low, 0.40);
-        assert!((f.stutter - 44.0).abs() < 1e-3, "{f:?}");
+        // 111, 58, 80 a minute: 2 x sample SD.
+        assert!((f.hitch - 2.0 * 709f32.sqrt()).abs() < 1e-2, "{f:?}");
         assert!(!f.wide);
+        // Real WoW sessions 4-6: two nearly equal, one far off. The median
+        // absolute deviation gave 0.5% here; the spread is closer to 20%.
+        let rs = [rep(1, 1, 1, 80.4, 30.0, 50.0), rep(2, 1, 2, 95.9, 30.0, 50.0), rep(3, 1, 3, 80.2, 30.0, 50.0)];
+        let refs: Vec<&Report> = rs.iter().collect();
+        let f = noise_floor(&refs).unwrap();
+        assert!(f.fps > 0.18 && f.fps < 0.25, "{f:?}");
         // Swings past the cap are flagged.
         let rs = [rep(1, 1, 1, 50.0, 1.0, 0.0), rep(2, 1, 2, 100.0, 1.0, 0.0), rep(3, 1, 3, 150.0, 1.0, 0.0)];
         let refs: Vec<&Report> = rs.iter().collect();

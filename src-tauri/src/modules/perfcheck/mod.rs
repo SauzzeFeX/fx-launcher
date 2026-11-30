@@ -362,7 +362,8 @@ pub struct Report {
 
 /// Bumped when a change makes frame numbers incomparable with older reports.
 /// 2: double presents (WoW on DirectX 12) count as one frame.
-pub const FRAMES_VERSION: u32 = 2;
+/// 3: frames over 50 / 100 ms a minute are recorded; comparisons judge on them.
+pub const FRAMES_VERSION: u32 = 3;
 /// Reports saved before `frames_v` existed but after the double-present fix
 /// (commit c972970, 2026-11-30 14:20 -05:00) already counted frames the new way.
 const FOLDED_SINCE: i64 = 1_796_066_424;
@@ -1385,7 +1386,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         if !what.is_empty() {
             report.notes.push(format!(
                 "Graphics settings changed since the last session ({}). Sessions at the old settings don't count toward this game's normal range.",
-                what.join(", ")
+                crate::wow_config::list(&what)
             ));
         }
     }
@@ -1471,7 +1472,8 @@ mod tests {
         assert_eq!((r.frames_v, r.auto), (0, false));
         assert_eq!(frames_version(&r), 0);
         r.created_at = FOLDED_SINCE;
-        assert_eq!(frames_version(&r), FRAMES_VERSION);
+        assert_eq!(frames_version(&r), 2);
+        assert!(frames_version(&r) < FRAMES_VERSION);
         r.frames_v = 3;
         assert_eq!(frames_version(&r), 3);
     }

@@ -200,7 +200,8 @@ export interface PerfDone {
 export interface NoiseFloor {
   fps: number;
   low: number;
-  stutter: number;
+  /** Frames over 50 ms a minute. */
+  hitch: number;
   wide: boolean;
 }
 
@@ -244,6 +245,9 @@ export interface FrameStats {
   stutters: number;
   stuttersPerMin: number;
   frames: number;
+  /** Frames of 50 / 100 ms or more a minute; missing in older reports. */
+  over50PerMin?: number | null;
+  over100PerMin?: number | null;
 }
 
 export type PerfVerdict = "gpu" | "cpu" | "capped" | "mixed" | "unknown" | "too_short";

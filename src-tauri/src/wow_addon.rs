@@ -213,6 +213,9 @@ fn remove_in(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Longest string literal read as a record; FX records are far shorter.
+const MAX_STRING: usize = 200_000;
+
 /// The string literals in a saved-variables file that are FX records.
 /// WoW writes them as `"..."` with backslash escapes.
 fn parse_saved(src: &str) -> Vec<Record> {
@@ -222,20 +225,26 @@ fn parse_saved(src: &str) -> Vec<Record> {
         if c != '"' {
             continue;
         }
+        // An over-long string is read to its closing quote but not kept, so
+        // the quotes after it stay paired.
         let mut s = String::new();
+        let mut too_long = false;
         while let Some(c) = chars.next() {
-            match c {
+            let c = match c {
                 '"' => break,
-                '\\' => {
-                    if let Some(n) = chars.next() {
-                        s.push(n);
-                    }
-                }
-                _ => s.push(c),
+                '\\' => match chars.next() {
+                    Some(n) => n,
+                    None => break,
+                },
+                _ => c,
+            };
+            if !too_long {
+                s.push(c);
+                too_long = s.len() > MAX_STRING;
             }
-            if s.len() > 200_000 {
-                break;
-            }
+        }
+        if too_long {
+            continue;
         }
         if let Some(r) = parse_record(&s) {
             out.push(r);
@@ -495,6 +504,16 @@ FXLauncherDB = {
         let s = combine(&more, 900, 2400).unwrap();
         assert_eq!(s.loads, 3);
         assert!((s.addons[0].avg_ms - 0.4).abs() < 1e-4);
+    }
+
+    #[test]
+    fn long_string_doesnt_shift_the_quotes_after_it() {
+        // Another addon's huge string, then a real record: the record must
+        // still be read as a string, not as the text between two strings.
+        let src = format!("Other = \"{}\"\nFXLauncherDB = {{ \"FXP1;1;2;600;10.0;1;A=0.1:1:0\" }}", "x".repeat(MAX_STRING + 10));
+        let recs = parse_saved(&src);
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].addons[0].0, "A");
     }
 
     #[test]

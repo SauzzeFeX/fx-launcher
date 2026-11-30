@@ -769,7 +769,13 @@ function FrameRow({ f }: { f: FrameStats }) {
     ["Average FPS", `${Math.round(f.avgFps)}`, `Typical frame ${f.medianMs.toFixed(1)} ms`],
     ["1% low", `${Math.round(f.low1Fps)}`, "FPS in the slowest 1% of frames"],
     ["0.1% low", `${Math.round(f.low01Fps)}`, "FPS in the slowest 0.1%"],
-    ["Stutters", `${f.stutters}`, `${f.stuttersPerMin.toFixed(1)} a minute`],
+    [
+      "Stutters",
+      `${f.stutters}`,
+      f.over50PerMin != null && f.over100PerMin != null
+        ? `${f.stuttersPerMin.toFixed(1)} a minute · over 50 ms ${f.over50PerMin.toFixed(1)}, over 100 ms ${f.over100PerMin.toFixed(1)} a minute`
+        : `${f.stuttersPerMin.toFixed(1)} a minute`,
+    ],
   ];
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

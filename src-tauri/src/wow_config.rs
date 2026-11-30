@@ -12,7 +12,7 @@ use crate::models::Item;
 /// The file is a few KB; anything far bigger isn't WoW's.
 const MAX_FILE: u64 = 1 << 20;
 
-/// Config.wtf name (lowercase) and the name shown in the WoW menu.
+/// Config.wtf name (lowercase) and a readable name (the WoW menu's where it has one).
 const KEYS: &[(&str, &str)] = &[
     ("graphicsviewdistance", "View distance"),
     ("graphicsenvironmentdetail", "Environment detail"),
@@ -27,11 +27,57 @@ const KEYS: &[(&str, &str)] = &[
     ("graphicscomputeeffects", "Compute effects"),
     ("graphicsprojectedtextures", "Projected textures"),
     ("graphicsoutlinemode", "Outline mode"),
+    ("graphicsquality", "Graphics quality preset"),
     ("renderscale", "Render scale"),
     ("gxapi", "Graphics API"),
+    ("vsync", "Vertical sync"),
+    ("lowlatencymode", "Low latency mode"),
     ("maxfps", "Max foreground FPS"),
     ("usemaxfps", "Max foreground FPS on/off"),
+    ("maxfpsbk", "Max background FPS"),
+    ("usemaxfpsbk", "Max background FPS on/off"),
+    // Raid and battleground settings (used there when enabled).
+    ("raidsettingsenabled", "Raid and battleground settings on/off"),
+    ("raidgraphicsquality", "Raid graphics quality preset"),
+    ("raidgraphicsviewdistance", "Raid view distance"),
+    ("raidgraphicsenvironmentdetail", "Raid environment detail"),
+    ("raidgraphicsgroundclutter", "Raid ground clutter"),
+    ("raidgraphicsparticledensity", "Raid particle density"),
+    ("raidgraphicsspelldensity", "Raid spell density"),
+    ("raidgraphicsshadowquality", "Raid shadow quality"),
+    ("raidgraphicstextureresolution", "Raid texture resolution"),
+    ("raidgraphicsliquiddetail", "Raid liquid detail"),
+    ("raidgraphicsssao", "Raid SSAO"),
+    ("raidgraphicsdeptheffects", "Raid depth effects"),
+    ("raidgraphicscomputeeffects", "Raid compute effects"),
+    ("raidgraphicsprojectedtextures", "Raid projected textures"),
+    ("raidgraphicsoutlinemode", "Raid outline mode"),
+    // Console-only distance, detail and streaming settings.
+    ("farclip", "Draw distance (farclip)"),
+    ("horizonstart", "Horizon start"),
+    ("horizonclip", "Horizon clip"),
+    ("terrainloddist", "Terrain detail distance"),
+    ("wmoloddist", "Building detail distance"),
+    ("entityloddist", "Object detail distance"),
+    ("entitylodoffset", "Object detail offset"),
+    ("doodadlodscale", "Doodad detail scale"),
+    ("lodobjectcullsize", "Small object cull size"),
+    ("lodobjectfadescale", "Object fade distance"),
+    ("lodobjectminsize", "Object minimum size"),
+    ("particlemtdensity", "Multithreaded particle density"),
+    ("worldpreloadnoncritical", "World preload (non-critical)"),
+    ("worldpreloadhighrestextures", "World preload (high-res textures)"),
+    ("preloadstreamingdistobject", "Streaming preload distance (objects)"),
+    ("preloadstreamingdistterrain", "Streaming preload distance (terrain)"),
+    ("preloadloadingdistobject", "Loading preload distance (objects)"),
+    ("preloadloadingdistterrain", "Loading preload distance (terrain)"),
+    ("preloadplayermodels", "Preload player models"),
+    ("worldviewcullmaxjobs", "World cull jobs"),
+    ("locateviewermaxjobs", "Viewer locate jobs"),
 ];
+
+/// Most names shown in a "settings changed" note; the rest are counted.
+const MAX_LISTED: usize = 4;
 
 /// The listed settings from a Config.wtf. Missing ones (at WoW's default)
 /// are left out; values that don't look like a setting are dropped.
@@ -69,6 +115,14 @@ pub fn read(item: &Item) -> Option<BTreeMap<String, String>> {
     (!s.is_empty()).then_some(s)
 }
 
+/// A short list for a note: "A, B, C, D and 3 more".
+pub fn list(names: &[&str]) -> String {
+    if names.len() <= MAX_LISTED {
+        return names.join(", ");
+    }
+    format!("{} and {} more", names[..MAX_LISTED].join(", "), names.len() - MAX_LISTED)
+}
+
 /// Menu names of the settings that differ, in a stable order.
 pub fn changed(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> Vec<&'static str> {
     KEYS.iter().filter(|(k, _)| a.get(*k) != b.get(*k)).map(|(_, label)| *label).collect()
@@ -85,7 +139,7 @@ mod tests {
         assert_eq!(s.get("gxapi").map(String::as_str), Some("d3d11"));
     }
 
-    const CFG: &str = "SET accountName \"secret-account\"\r\nSET realmName \"Somewhere\"\r\nSET graphicsViewDistance \"1\"\r\nSET RenderScale \"1.5\"\r\nSET GxApi \"d3d12\"\r\nSET raidGraphicsViewDistance \"0\"\r\nSET graphicsParticleDensity \"3\"\r\nSET maxFPS \"180\"\r\nSET graphicsShadowQuality \"x y\"\r\ngarbage\r\n";
+    const CFG: &str = "SET accountName \"secret-account\"\r\nSET realmName \"Somewhere\"\r\nSET graphicsViewDistance \"1\"\r\nSET RenderScale \"1.5\"\r\nSET GxApi \"d3d12\"\r\nSET raidGraphicsViewDistance \"0\"\r\nSET RAIDfarclip \"1500\"\r\nSET graphicsParticleDensity \"3\"\r\nSET maxFPS \"180\"\r\nSET graphicsShadowQuality \"x y\"\r\ngarbage\r\n";
 
     #[test]
     fn keeps_only_listed_settings() {
@@ -93,9 +147,11 @@ mod tests {
         assert_eq!(s.get("graphicsviewdistance").map(String::as_str), Some("1"));
         assert_eq!(s.get("renderscale").map(String::as_str), Some("1.5"));
         assert_eq!(s.get("gxapi").map(String::as_str), Some("d3d12"));
-        assert_eq!(s.len(), 5, "{s:?}");
+        assert_eq!(s.get("raidgraphicsviewdistance").map(String::as_str), Some("0"));
+        // RAIDfarclip isn't listed (only the menu raid settings are).
+        assert_eq!(s.len(), 6, "{s:?}");
         let json = serde_json::to_string(&s).unwrap();
-        assert!(!json.contains("secret") && !json.contains("Somewhere") && !json.contains("raid"), "{json}");
+        assert!(!json.contains("secret") && !json.contains("Somewhere") && !json.contains("1500"), "{json}");
     }
 
     #[test]
@@ -106,5 +162,20 @@ mod tests {
         b.remove("renderscale");
         assert_eq!(changed(&a, &b), vec!["View distance", "Render scale"]);
         assert!(changed(&a, &a).is_empty());
+    }
+
+    #[test]
+    fn long_change_lists_are_shortened() {
+        assert_eq!(list(&["A", "B"]), "A, B");
+        assert_eq!(list(&["A", "B", "C", "D", "E", "F"]), "A, B, C, D and 2 more");
+    }
+
+    #[test]
+    fn every_listed_name_is_lowercase_and_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for (k, _) in KEYS {
+            assert_eq!(*k, k.to_ascii_lowercase());
+            assert!(seen.insert(*k), "{k} twice");
+        }
     }
 }

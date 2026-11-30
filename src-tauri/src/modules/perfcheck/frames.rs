@@ -583,11 +583,22 @@ pub struct FrameStats {
     pub stutters: u32,
     pub stutters_per_min: f32,
     pub frames: u32,
+    /// Frames of 50 ms or more, a minute. A fixed threshold, so a frame cap
+    /// or a higher typical frame time doesn't change what counts. None in
+    /// reports from before `FRAMES_VERSION` 3.
+    #[serde(default)]
+    pub over50_per_min: Option<f32>,
+    /// Frames of 100 ms or more, a minute (clearly visible hitches).
+    #[serde(default)]
+    pub over100_per_min: Option<f32>,
 }
 
 /// A stutter: a frame at least 2.5x the recent typical frame and at least
 /// 20 ms (so 300 FPS hiccups don't count).
 const STUTTER_X: f32 = 2.5;
+/// Fixed hitch thresholds (frames this long or longer).
+pub const HITCH_MS: f32 = 50.0;
+const BIG_HITCH_MS: f32 = 100.0;
 const STUTTER_MIN_MS: f32 = 20.0;
 const WINDOW: usize = 120;
 /// Fewer frames than this and the numbers mean little.
@@ -641,6 +652,10 @@ pub fn frame_stats(frames: &[u16], stutters: u32) -> Option<FrameStats> {
     let mut sorted = frames.to_vec();
     sorted.sort_unstable();
     let minutes = (total_ms / 60_000.0) as f32;
+    let per_min = |ms: f32| {
+        let n = frames.iter().filter(|&&f| f as f32 / UNIT >= ms).count() as f32;
+        if minutes > 0.0 { n / minutes } else { 0.0 }
+    };
     Some(FrameStats {
         avg_fps: (frames.len() as f64 / total_ms * 1000.0) as f32,
         low1_fps: 1000.0 / pctl(&sorted, 0.99),
@@ -649,6 +664,8 @@ pub fn frame_stats(frames: &[u16], stutters: u32) -> Option<FrameStats> {
         stutters,
         stutters_per_min: if minutes > 0.0 { stutters as f32 / minutes } else { 0.0 },
         frames: frames.len() as u32,
+        over50_per_min: Some(per_min(HITCH_MS)),
+        over100_per_min: Some(per_min(BIG_HITCH_MS)),
     })
 }
 
@@ -856,6 +873,20 @@ mod tests {
         assert!(s.low01_fps < 50.0);
         assert_eq!(s.stutters, 1);
         assert!(frame_stats(&frames[..100], 0).is_none());
+    }
+
+    #[test]
+    fn hitch_rates_use_fixed_thresholds() {
+        // About a minute of 10 ms frames with three 60 ms frames and one 120 ms.
+        let mut frames = vec![1000u16; 6000];
+        for i in [100, 200, 300] {
+            frames[i] = 6000;
+        }
+        frames[400] = 12000;
+        let s = frame_stats(&frames, 0).unwrap();
+        let minutes = (5996.0 * 10.0 + 180.0 + 120.0) / 60_000.0;
+        assert!((s.over50_per_min.unwrap() - 4.0 / minutes).abs() < 1e-3, "{s:?}");
+        assert!((s.over100_per_min.unwrap() - 1.0 / minutes).abs() < 1e-3, "{s:?}");
     }
 
     #[test]
