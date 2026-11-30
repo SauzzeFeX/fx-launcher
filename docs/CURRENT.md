@@ -91,8 +91,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | A3 | Warm-up tag after a driver or game-build change; within-session drift | done | See PAST.md |
 | W1 | Wi-Fi passive sensing (signal, resends, background scans) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | done | See PAST.md. Live readings unverified until W0 (radio off here) |
 | C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | done | See PAST.md. Not checked by eye (no screenshots here) |
-| A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | active | |
-| A7 | Overlay and interferer inventory per session (process list, overlay settings) | pending | Swap-chain heuristic only after a real capture shows it works |
+| A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | done | See PAST.md |
+| A7 | Overlay and interferer inventory per session (process list, overlay settings) | active | Swap-chain heuristic only after a real capture shows it works |
 | C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | pending | |
 | C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | pending | |
 | A4 | Stutter labels in the black box | pending | Display only, synthetic tests; no kernel trace until real sessions exist |
@@ -138,7 +138,7 @@ Collected for the end-of-queue presentation; not approved.
 - **S0-4 network event overhead:** CPU passed, throughput inconclusive. Retest with FX's real consumer before W2.
 
 ## WoW stutter plan (user's own steps, proposed 2026-11-30)
-One change at a time, each for 2 sessions of ~10 minutes on the same route (Silvermoon flying), launched from FX with measuring on. Judge on frames over 50 ms and the 1% low, not average FPS. Until A2 registers user changes, comparisons are read from the reports by hand.
+One change at a time, each for 2 sessions of ~10 minutes on the same route (Silvermoon flying), launched from FX with measuring on. Judge on frames over 50 ms and the 1% low, not average FPS. FX now registers driver, Windows, game, settings and addon changes itself (A2) and judges them under Changes > "Did it help?".
 1. **Preload and streaming settings:** `worldPreloadNonCritical`, `worldPreloadHighResTextures`, `preloadStreamingDistObject/Terrain` and `preloadLoadingDistObject/Terrain` are all 0 here (likely from a tweak guide). Reset them to defaults with `C_CVar.SetCVar(k, C_CVar.GetCVarDefault(k))`. To undo, set them all back to 0.
 2. **Addons:** off, on, off, on (WoW's "Disable all", then turn FXLauncher back on). Clearly fewer hitches with addons off → halve the addon list until the culprit is found.
 3. **Background apps:** close memory-heavy ones (hard faults spike to 30–50/s system-wide at stutter moments).

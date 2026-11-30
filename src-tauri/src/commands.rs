@@ -558,9 +558,12 @@ pub fn proof_results(state: State<'_, AppState>) -> CmdResult<Vec<ExperimentResu
 pub async fn proof_undo(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<()> {
     let db = state.db.clone();
     let e = proof::load(&db).into_iter().find(|e| e.id == id).ok_or("That change is no longer tracked.")?;
+    if !proof::TRACKED.contains(&e.fix.as_str()) {
+        return Err("FX didn't make this change, so it can't undo it.".into());
+    }
     // Re-check now: the list on screen may be stale.
     let in_effect = match e.item_id {
-        Some(item) => db.get_item(item).ok().flatten().is_some_and(|i| i.optimize_on_launch),
+        Some(item) => e.fix == "boost" && db.get_item(item).ok().flatten().is_some_and(|i| i.optimize_on_launch),
         None => health::fix_in_effect(&db, &e.fix),
     };
     let reports = perfcheck::reports(&state).map_err(err)?;

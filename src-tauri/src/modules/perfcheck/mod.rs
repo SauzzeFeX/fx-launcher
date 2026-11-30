@@ -1556,10 +1556,20 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     }
     match save(&st, report_id, &report) {
         Ok(id) => {
+            notice_changes(&st, &past, &report, report_id);
             let msg = ended_by_cap.then(|| "The check stopped after 4 hours. Here's what it found.".to_string());
             done(Some(id), msg)
         }
         Err(e) => done(None, Some(format!("The check finished but couldn't be saved: {e}"))),
+    }
+}
+
+/// Registers what changed since the last full sessions (driver, Windows,
+/// game update, graphics settings, addons) so "Did it help?" can judge it.
+/// Errors are ignored.
+fn notice_changes(st: &AppState, past: &[Report], r: &Report, this: Option<i64>) {
+    for n in super::proof::changes_since(past, r, this) {
+        let _ = super::proof::record(&st.db, n.kind, &n.label, n.item_id, n.at);
     }
 }
 
@@ -1813,7 +1823,7 @@ mod tests {
         let s = build_report(&ctx(), &v, false).stats;
         assert_eq!((s.wifi_signal, s.wifi_retry, s.wifi_searches), (None, None, None));
         let v: Vec<Sample> = (0..400)
-            .map(|i| Sample { wifi: Some(Second { rssi: Some(-60 - (i % 3) as i32), retry: (i % 2 == 0).then_some(5.0), scans: (i % 100 == 50) as u32 }), ..smp(i as f32, Some(55.0), Some(99.0), 30.0) })
+            .map(|i| Sample { wifi: Some(Second { rssi: Some(-60 - (i % 3)), retry: (i % 2 == 0).then_some(5.0), scans: (i % 100 == 50) as u32 }), ..smp(i as f32, Some(55.0), Some(99.0), 30.0) })
             .collect();
         let s = build_report(&ctx(), &v, false).stats;
         assert_eq!(s.wifi_signal, Some(-61.0));

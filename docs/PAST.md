@@ -2,6 +2,15 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## A2 Change ledger (2026-11-30)
+- **FX notices changes it didn't make** and judges them in "Did it help?" like its own fixes (`proof::changes_since`, called after a full session is saved): graphics driver updated, Windows updated (build + update number, new `Fingerprint.windows`), game updated, the game's graphics settings changed, addons added or removed. The entry is labelled "FX noticed this change; it didn't make it."
+- **Compared with:** PC-wide changes with the last full session of any game; game changes with that game's last full session. Empty old values (older reports) are never a change. Driver changes count only when a driver was replaced, not added.
+- **Addons** compare names (new `AddonStats.loaded`: every addon that used time, off the upload summary), not counts. Load-on-demand modules and Blizzard's own addons aren't a change. Because addons are per character, a new set must hold for two sessions in a row; the change then dates from the first of them. A, B, A (alt played once) registers nothing.
+- **Kept apart from FX's fixes:** noticed entries are evicted first when the list is full (after undone ones), can't be undone (`proof_undo` refuses them; this also closed a hole where any entry with an item id could reach the boost undo), and aren't written to "What FX changed". A new notice of the same kind and game replaces the open one, so an after-window never spans two of them. The "other changes" caveat now names Windows and game updates and skips the change being judged.
+- Tests: `noticed_pc_needs_known_values_and_a_real_replacement`, `noticed_game_build_and_settings`, `addons_count_once_the_new_set_held_two_sessions`, `addons_loaded_only_when_needed_arent_a_change`, `changes_since_picks_the_right_earlier_sessions`, `caveat_names_other_changes_but_not_the_one_judged`, `noticed_changes_never_push_out_the_users_fixes`; the schema privacy test sets the Windows build and an addon name.
+- Sonnet review: no blocking bugs. Fixed: alt characters' addon sets read as changes (now must hold two sessions); session selection moved into the pure, tested `changes_since`.
+- Known limits: an alt played twice in a row still registers as an addon change; a new addon named like an installed one ("AtlasLoot" beside "Atlas") isn't noticed; monthly Windows updates add an entry each (hide them); the `proof_undo` guard (commands.rs) has no unit test.
+
 ## C2 Navigation split (2026-11-30)
 - **PC health page has tabs** (`OptimizerView.tsx`): PC health, Game sessions, Changes, Network. It opens on Game sessions while a check runs or a report is being opened, otherwise PC health. Shared `Tabs` + `tabPanel` in `ui.tsx` (arrow keys, Home, End; only the chosen tab is in the Tab order; modifier keys pass through). `DiscoveryModal` uses the same tabs. `Chip` moved to `ui.tsx`.
 - **Changes tab** (`src/modules/optimizer/Changes.tsx`): "Did it help?" (moved out of the sessions view) and "What FX changed", now always open with a count and "Show all". Undo there refreshes the log.

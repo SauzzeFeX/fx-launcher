@@ -54,6 +54,10 @@ pub struct AddonStats {
     pub addons: Vec<AddonTime>,
     /// Addons with time that weren't listed.
     pub more: u32,
+    /// Every addon with time, by name (the list above stops at `TOP`), so an
+    /// addon added or removed can be noticed. Empty in older reports.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loaded: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -305,6 +309,8 @@ fn combine(records: &[Record], since: i64, until: i64) -> Option<AddonStats> {
     addons.sort_by(|a, b| b.avg_ms.total_cmp(&a.avg_ms).then_with(|| b.peak_ms.total_cmp(&a.peak_ms)).then_with(|| a.name.cmp(&b.name)));
     let total_ms = addons.iter().map(|a| a.avg_ms).sum();
     let more = addons.len().saturating_sub(TOP) as u32;
+    let mut loaded: Vec<String> = addons.iter().map(|a| a.name.clone()).collect();
+    loaded.sort();
     addons.truncate(TOP);
     Some(AddonStats {
         loads: picked.len() as u32,
@@ -313,6 +319,7 @@ fn combine(records: &[Record], since: i64, until: i64) -> Option<AddonStats> {
         total_ms,
         addons,
         more,
+        loaded,
     })
 }
 

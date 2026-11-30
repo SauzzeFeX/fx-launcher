@@ -123,7 +123,8 @@ mod tests {
             notes: vec![secret.into()],
             timeline: vec![],
             frame_timing: "ok".into(),
-            fingerprint: None,
+            // The Windows build stays local.
+            fingerprint: Some(crate::modules::proof::Fingerprint { windows: "26200.7171".into(), ..Default::default() }),
             black_box: None,
             frames_v: 2,
             auto: false,
@@ -132,6 +133,7 @@ mod tests {
                 loads: 1,
                 profiler_on: true,
                 addons: vec![crate::wow_addon::AddonTime { name: secret.into(), avg_ms: 1.0, ..Default::default() }],
+                loaded: vec![secret.into()],
                 ..Default::default()
             }),
             // Game settings stay local too.
@@ -151,7 +153,7 @@ mod tests {
         }
         assert_eq!(keys.len(), ALLOWED.len());
         let text = json.to_string();
-        for bad in ["someone", "SecretGame", "Users", "1700000000", "\"42\"", ":42,", "-61", "7.5", "4321"] {
+        for bad in ["someone", "SecretGame", "Users", "1700000000", "\"42\"", ":42,", "-61", "7.5", "4321", "26200"] {
             assert!(!text.contains(bad), "{bad} leaked: {text}");
         }
         assert_eq!(json["sessionMin"], 30);

@@ -47,8 +47,9 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
     <Section title="Did it help?">
       {proofs.length === 0 && (
         <p className="px-1 text-body text-zinc-500">
-          When you apply a PC health fix or boost a game, FX compares your next session checks with the ones before and shows here whether it
-          helped.
+          When you apply a PC health fix or boost a game, FX compares your next measured sessions with the ones before and shows here whether it
+          helped. Changes FX notices on its own show here too: a graphics driver, Windows or game update, new graphics settings, or addons added
+          or removed.
         </p>
       )}
       {proofs.map((p) => (
@@ -68,6 +69,7 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
               </div>
             ))
           )}
+          {p.experiment.fix.startsWith("noticed_") && <p className="text-small text-zinc-500">FX noticed this change; it didn't make it.</p>}
           {p.experiment.undoneAt != null && <p className="text-small text-zinc-500">Undone {formatRelative(p.experiment.undoneAt)}.</p>}
           <div className="flex flex-wrap gap-2">
             {p.verdict === "worse" && p.canUndo && (

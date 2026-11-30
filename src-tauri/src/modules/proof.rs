@@ -6,6 +6,8 @@
 //! session-to-session wobble of that game, over at least `MIN_AFTER` sessions,
 //! before it's called better or worse.
 //! Undo is offered for "worse" results but never done automatically.
+//! Changes FX didn't make (a driver, Windows or game update, the game's
+//! settings, addons) are noticed between sessions and judged the same way.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,8 +22,11 @@ const PER_SIDE: usize = 3;
 /// Sessions after a change needed before it's judged: one session alone is
 /// too easily a good or bad day.
 pub const MIN_AFTER: usize = 2;
-/// Changes that can be judged; anything else isn't recorded.
+/// Changes FX makes that can be judged (and undone).
 pub const TRACKED: &[&str] = &["gamemode", "gamedvr", "gpupref", "boost"];
+/// Changes FX notices on its own between sessions. Judged the same way, but
+/// FX didn't make them, so it can't undo them.
+pub const NOTICED: &[&str] = &["noticed_driver", "noticed_windows", "noticed_game", "noticed_settings", "noticed_addons"];
 
 /// What else about the PC could explain a difference.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -35,13 +40,17 @@ pub struct Fingerprint {
     /// reports and when unknown.
     #[serde(default)]
     pub game_build: String,
+    /// Windows build and update number, e.g. "26200.7171". Empty in older
+    /// reports.
+    #[serde(default)]
+    pub windows: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Experiment {
     pub id: i64,
-    /// Health fix id, or "boost".
+    /// Health fix id, "boost", or one of `NOTICED`.
     pub fix: String,
     pub label: String,
     /// The game, for per-game changes (boost).
@@ -110,10 +119,11 @@ fn store(db: &Db, v: &[Experiment]) -> anyhow::Result<()> {
     db.set_setting(KEY, &serde_json::to_string(v)?)
 }
 
-/// Records that `fix` was just applied. Untracked fixes are ignored.
+/// Records that `fix` was just applied (or noticed). Anything not in
+/// `TRACKED` or `NOTICED` is ignored.
 /// Returns the new comparison's id.
 pub fn record(db: &Db, fix: &str, label: &str, item_id: Option<i64>, now: i64) -> anyhow::Result<Option<i64>> {
-    if !TRACKED.contains(&fix) {
+    if !TRACKED.contains(&fix) && !NOTICED.contains(&fix) {
         return Ok(None);
     }
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -122,9 +132,14 @@ pub fn record(db: &Db, fix: &str, label: &str, item_id: Option<i64>, now: i64) -
     v.retain(|e| !(e.fix == fix && e.item_id == item_id && e.undone_at.is_none()));
     let id = v.iter().map(|e| e.id).max().unwrap_or(0) + 1;
     v.push(Experiment { id, fix: fix.into(), label: label.into(), item_id, applied_at: now, undone_at: None });
-    // Keep the list short: drop the oldest finished ones first.
+    // Keep the list short: drop finished ones first, then the oldest
+    // noticed changes (they come often), so the user's fixes stay.
     while v.len() > 20 {
-        let i = v.iter().position(|e| e.undone_at.is_some()).unwrap_or(0);
+        let i = v
+            .iter()
+            .position(|e| e.undone_at.is_some())
+            .or_else(|| v.iter().position(|e| NOTICED.contains(&e.fix.as_str())))
+            .unwrap_or(0);
         v.remove(i);
     }
     store(db, &v)?;
@@ -216,11 +231,7 @@ fn build_changed(a: &str, b: &str) -> bool {
 /// "driver", "game" or "driver_game"; None when nothing changed or unknown.
 pub fn warm_up(prev: &Report, r: &Report) -> Option<String> {
     let (Some(a), Some(b)) = (&prev.fingerprint, &r.fingerprint) else { return None };
-    // Replaced, not only added or removed: a virtual display adapter
-    // (streaming, VR, remote desktop) coming or going isn't an update.
-    let set = |s: &str| s.split(',').filter(|v| !v.is_empty()).map(str::to_string).collect::<std::collections::HashSet<_>>();
-    let (da, db) = (set(&a.gpu_driver), set(&b.gpu_driver));
-    let driver = da.difference(&db).next().is_some() && db.difference(&da).next().is_some();
+    let driver = !new_drivers(&a.gpu_driver, &b.gpu_driver).is_empty();
     let game = build_changed(&a.game_build, &b.game_build);
     match (driver, game) {
         (true, true) => Some("driver_game".into()),
@@ -228,6 +239,133 @@ pub fn warm_up(prev: &Report, r: &Report) -> Option<String> {
         (false, true) => Some("game".into()),
         _ => None,
     }
+}
+
+/// Driver versions in `b` that replaced ones in `a`. Replaced, not only
+/// added or removed: a virtual display adapter (streaming, VR, remote
+/// desktop) coming or going isn't an update. Empty when unknown.
+fn new_drivers(a: &str, b: &str) -> Vec<String> {
+    let set = |s: &str| s.split(',').filter(|v| !v.is_empty()).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+    let (da, db) = (set(a), set(b));
+    if da.difference(&db).next().is_none() {
+        return Vec::new();
+    }
+    db.difference(&da).cloned().collect()
+}
+
+/// PC-wide changes since `prev`, the last full session of any game, as
+/// (kind, label). A value unknown on either side is never a change (older
+/// reports have no Windows build).
+pub fn noticed_pc(prev: &Report, r: &Report) -> Vec<(&'static str, String)> {
+    let (Some(a), Some(b)) = (&prev.fingerprint, &r.fingerprint) else { return Vec::new() };
+    let mut out = Vec::new();
+    let drivers = new_drivers(&a.gpu_driver, &b.gpu_driver);
+    if !drivers.is_empty() {
+        out.push(("noticed_driver", format!("Graphics driver updated ({})", drivers.join(", "))));
+    }
+    if !a.windows.is_empty() && !b.windows.is_empty() && a.windows != b.windows {
+        out.push(("noticed_windows", format!("Windows updated (build {})", b.windows)));
+    }
+    out
+}
+
+/// Changes to one game since `prev`, its last full session: the game's
+/// programs and its graphics settings (addons: `noticed_addons`).
+pub fn noticed_game(prev: &Report, r: &Report) -> Vec<(&'static str, String)> {
+    let game = &r.game;
+    let mut out = Vec::new();
+    if let (Some(a), Some(b)) = (&prev.fingerprint, &r.fingerprint) {
+        if build_changed(&a.game_build, &b.game_build) {
+            out.push(("noticed_game", format!("{game} was updated")));
+        }
+    }
+    if let (Some(a), Some(b)) = (&prev.game_settings, &r.game_settings) {
+        let what = crate::wow_config::changed(a, b);
+        if !what.is_empty() {
+            out.push(("noticed_settings", format!("Changed {game}'s graphics settings ({})", crate::wow_config::list(&what))));
+        }
+    }
+    out
+}
+
+/// Addons added or removed between `older` and `prev`, the game's two
+/// sessions before `r`, once `r` shows the new set held. Addons are chosen
+/// per character, so one session on another character isn't a change; two
+/// in a row on it still reads as one. The change dates from `prev`.
+pub fn noticed_addons(older: &Report, prev: &Report, r: &Report) -> Option<String> {
+    let set = |x: &Report| x.addons.as_ref().filter(|a| a.profiler_on && !a.loaded.is_empty()).map(|a| a.loaded.clone());
+    let (o, p, n) = (set(older)?, set(prev)?, set(r)?);
+    if !uncovered(&n, &p).is_empty() || !uncovered(&p, &n).is_empty() {
+        return None;
+    }
+    let (added, removed) = (uncovered(&p, &o), uncovered(&o, &p));
+    let mut parts = Vec::new();
+    if !added.is_empty() {
+        parts.push(format!("added {}", crate::wow_config::list(&added)));
+    }
+    if !removed.is_empty() {
+        parts.push(format!("removed {}", crate::wow_config::list(&removed)));
+    }
+    (!parts.is_empty()).then(|| format!("Addons changed in {}: {}", r.game, parts.join("; ")))
+}
+
+/// A change noticed at the end of a session.
+#[derive(Debug, PartialEq)]
+pub struct Noticed {
+    pub kind: &'static str,
+    pub label: String,
+    /// None for PC-wide changes.
+    pub item_id: Option<i64>,
+    /// When it took effect: the start of the first session that had it.
+    pub at: i64,
+}
+
+/// Everything that changed since the last full sessions in `past`, for the
+/// full session `r` (`this`: r's own checkpoint row, skipped). PC-wide
+/// changes compare with the last full session of any game, the rest with
+/// this game's.
+pub fn changes_since(past: &[Report], r: &Report, this: Option<i64>) -> Vec<Noticed> {
+    if !played(r) {
+        return Vec::new();
+    }
+    let mut earlier: Vec<&Report> = past.iter().filter(|p| Some(p.id) != this && p.created_at < r.created_at && played(p)).collect();
+    earlier.sort_by_key(|p| std::cmp::Reverse(p.created_at));
+    let mut out = Vec::new();
+    if let Some(p) = earlier.first() {
+        out.extend(noticed_pc(p, r).into_iter().map(|(kind, label)| Noticed { kind, label, item_id: None, at: r.created_at }));
+    }
+    let game: Vec<&Report> = earlier.iter().copied().filter(|p| p.item_id == r.item_id).take(2).collect();
+    if let Some(p) = game.first() {
+        out.extend(noticed_game(p, r).into_iter().map(|(kind, label)| Noticed { kind, label, item_id: Some(r.item_id), at: r.created_at }));
+    }
+    if let [p, older] = game[..] {
+        if let Some(label) = noticed_addons(older, p, r) {
+            out.push(Noticed { kind: "noticed_addons", label, item_id: Some(r.item_id), at: p.created_at });
+        }
+    }
+    out
+}
+
+/// Addons in `xs` with nothing like them in `other`. WoW loads some addons
+/// only when needed (a dungeon module, an options panel), so an addon counts
+/// as present when one shares the start of its name ("WeakAuras" /
+/// "WeakAurasOptions") or its first part ("DBM-Core" / "DBM-Party-...").
+/// Blizzard's own addons are skipped. Known limit: a new addon whose name
+/// starts like an installed one ("AtlasLoot" next to "Atlas") isn't noticed.
+fn uncovered<'a>(xs: &'a [String], other: &[String]) -> Vec<&'a str> {
+    let head = |s: &str| s.split(['-', '_', ' ']).next().unwrap_or("").to_string();
+    let other: Vec<String> = other.iter().map(|o| o.to_lowercase()).collect();
+    xs.iter()
+        .filter(|x| {
+            let n = x.to_lowercase();
+            let h = head(&n);
+            !n.starts_with("blizzard_")
+                && !other.iter().any(|o| {
+                    (o.len() >= 3 && n.starts_with(o.as_str())) || (n.len() >= 3 && o.starts_with(n.as_str())) || (h.len() >= 3 && h == head(o))
+                })
+        })
+        .map(String::as_str)
+        .collect()
 }
 
 /// The normal session-to-session wobble of one game, per measure. A change
@@ -398,17 +536,18 @@ fn pct_change(a: f32, b: f32) -> String {
 fn caveat(fix: &str, before: &[&Report], after: &[&Report]) -> Option<String> {
     let mut what = Vec::new();
     // Before and after each come from one settings group (history is
-    // filtered); after can still differ.
+    // filtered); after can still differ. A noticed change isn't its own
+    // caveat.
     if let (Some(b), Some(a)) = (before.last(), after.last()) {
-        if b.game_settings.is_some() && a.game_settings.is_some() && b.game_settings != a.game_settings {
+        if fix != "noticed_settings" && b.game_settings.is_some() && a.game_settings.is_some() && b.game_settings != a.game_settings {
             what.push("the game's graphics settings");
         }
     }
     let fp = |rs: &[&Report]| rs.iter().rev().find_map(|r| r.fingerprint.clone());
     let (Some(a), Some(b)) = (fp(before), fp(after)) else {
-        return (!what.is_empty()).then(|| format!("{} also changed in between, so part of the difference may come from that.", capitalize(&what.join(" and "))));
+        return also_changed(&what);
     };
-    if a.gpu_driver != b.gpu_driver && !a.gpu_driver.is_empty() && !b.gpu_driver.is_empty() {
+    if fix != "noticed_driver" && a.gpu_driver != b.gpu_driver && !a.gpu_driver.is_empty() && !b.gpu_driver.is_empty() {
         what.push("your graphics driver");
     }
     if a.display != b.display && !a.display.is_empty() && !b.display.is_empty() {
@@ -418,7 +557,22 @@ fn caveat(fix: &str, before: &[&Report], after: &[&Report]) -> Option<String> {
     if fix != "boost" && a.power_plan != b.power_plan && !a.power_plan.is_empty() && !b.power_plan.is_empty() {
         what.push("your power plan");
     }
-    (!what.is_empty()).then(|| format!("{} also changed in between, so part of the difference may come from that.", capitalize(&what.join(" and "))))
+    if fix != "noticed_windows" && a.windows != b.windows && !a.windows.is_empty() && !b.windows.is_empty() {
+        what.push("the Windows version");
+    }
+    if fix != "noticed_game" && build_changed(&a.game_build, &b.game_build) {
+        what.push("the game version");
+    }
+    also_changed(&what)
+}
+
+fn also_changed(what: &[&str]) -> Option<String> {
+    let list = match what {
+        [] => return None,
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    Some(format!("{} also changed in between, so part of the difference may come from that.", capitalize(&list)))
 }
 
 fn capitalize(s: &str) -> String {
@@ -518,7 +672,7 @@ pub fn evaluate(e: &Experiment, reports: &[Report], in_effect: bool) -> Experime
 
 // ---------- fingerprint ----------
 
-/// Driver version(s), main display mode and power plan, read-only.
+/// Driver version(s), main display mode, power plan and Windows build, read-only.
 pub fn fingerprint() -> Fingerprint {
     use winreg::enums::HKEY_LOCAL_MACHINE;
     use winreg::RegKey;
@@ -541,7 +695,12 @@ pub fn fingerprint() -> Fingerprint {
         .and_then(|o| super::optimizer::parse_active_scheme(&o))
         .map(|(g, _)| g)
         .unwrap_or_default();
-    Fingerprint { gpu_driver: drivers.join(","), display, power_plan, game_build: String::new() }
+    let windows = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .ok()
+        .and_then(|k| Some(format!("{}.{}", k.get_value::<String, _>("CurrentBuild").ok()?, k.get_value::<u32, _>("UBR").ok()?)))
+        .unwrap_or_default();
+    Fingerprint { gpu_driver: drivers.join(","), display, power_plan, game_build: String::new(), windows }
 }
 
 #[cfg(test)]
@@ -580,6 +739,130 @@ mod tests {
     fn fingerprint_without_game_build_still_loads() {
         let f: Fingerprint = serde_json::from_value(serde_json::json!({"gpuDriver": "1", "display": "d", "powerPlan": "p"})).unwrap();
         assert_eq!(f.game_build, "");
+        assert_eq!(f.windows, "");
+    }
+
+    #[test]
+    fn noticed_pc_needs_known_values_and_a_real_replacement() {
+        let (mut a, mut b) = (rep(1, 7, 10, 100.0, 70.0, 1.0), rep(2, 8, 20, 100.0, 70.0, 1.0));
+        // An older report has no Windows build; a virtual adapter went away.
+        a.fingerprint = Some(Fingerprint { gpu_driver: "1,9".into(), ..Default::default() });
+        b.fingerprint = Some(Fingerprint { gpu_driver: "1".into(), windows: "26200.7171".into(), ..Default::default() });
+        assert!(noticed_pc(&a, &b).is_empty());
+        a.fingerprint.as_mut().unwrap().windows = "26200.7019".into();
+        b.fingerprint.as_mut().unwrap().gpu_driver = "2".into();
+        let n = noticed_pc(&a, &b);
+        assert_eq!(n, [("noticed_driver", "Graphics driver updated (2)".to_string()), ("noticed_windows", "Windows updated (build 26200.7171)".to_string())]);
+    }
+
+    fn addons(names: &[&str]) -> Option<crate::wow_addon::AddonStats> {
+        Some(crate::wow_addon::AddonStats { profiler_on: true, loaded: names.iter().map(|s| s.to_string()).collect(), ..Default::default() })
+    }
+
+    #[test]
+    fn noticed_game_build_and_settings() {
+        let (mut a, mut b) = (rep(1, 7, 10, 100.0, 70.0, 1.0), rep(2, 7, 20, 100.0, 70.0, 1.0));
+        a.fingerprint = fp("1", "wow.exe=10-1");
+        b.fingerprint = fp("1", "wow.exe=11-2");
+        let (a, b) = (with_settings(a, "1"), with_settings(b, "2"));
+        let n = noticed_game(&a, &b);
+        assert_eq!(n.iter().map(|x| x.0).collect::<Vec<_>>(), ["noticed_game", "noticed_settings"]);
+        assert_eq!(n[0].1, "G was updated");
+        assert!(n[1].1.starts_with("Changed G's graphics settings ("), "{}", n[1].1);
+        assert!(noticed_game(&b, &b).is_empty());
+    }
+
+    fn with_addons(id: i64, names: &[&str]) -> Report {
+        let mut r = rep(id, 7, id * 10, 100.0, 70.0, 1.0);
+        r.addons = addons(names);
+        r
+    }
+
+    #[test]
+    fn addons_count_once_the_new_set_held_two_sessions() {
+        let old = ["Details", "DBM-Core", "WeakAuras"];
+        let new = ["DBM-Core", "WeakAuras", "Plater"];
+        let (a, b, c) = (with_addons(1, &old), with_addons(2, &new), with_addons(3, &new));
+        assert_eq!(noticed_addons(&a, &b, &c).as_deref(), Some("Addons changed in G: added Plater; removed Details"));
+        // One session on another character, then back: not a change.
+        assert_eq!(noticed_addons(&a, &b, &with_addons(3, &old)), None);
+        // Not yet held, or nothing changed.
+        assert_eq!(noticed_addons(&a, &with_addons(2, &old), &b), None);
+        assert_eq!(noticed_addons(&b, &c, &with_addons(4, &new)), None);
+    }
+
+    #[test]
+    fn addons_loaded_only_when_needed_arent_a_change() {
+        // Same addons installed: a dungeon loaded a DBM module and the
+        // WeakAuras options were opened in some sessions only.
+        let base = ["DBM-Core", "Details", "WeakAuras"];
+        let busy = ["Blizzard_Collections", "DBM-Core", "DBM-Party-Midnight", "Details", "WeakAuras", "WeakAurasOptions"];
+        assert_eq!(noticed_addons(&with_addons(1, &base), &with_addons(2, &busy), &with_addons(3, &busy)), None);
+        assert_eq!(noticed_addons(&with_addons(1, &busy), &with_addons(2, &base), &with_addons(3, &base)), None);
+        // Older reports have no full list; a profiler that was off says nothing.
+        let plater = ["Plater"];
+        assert_eq!(noticed_addons(&with_addons(1, &[]), &with_addons(2, &plater), &with_addons(3, &plater)), None);
+        let mut off = with_addons(1, &["Details"]);
+        off.addons.as_mut().unwrap().profiler_on = false;
+        assert_eq!(noticed_addons(&off, &with_addons(2, &plater), &with_addons(3, &plater)), None);
+    }
+
+    #[test]
+    fn changes_since_picks_the_right_earlier_sessions() {
+        let at = |id: i64, item: i64, t: i64, driver: &str, build: &str| {
+            let mut r = rep(id, item, t, 100.0, 70.0, 1.0);
+            r.fingerprint = fp(driver, build);
+            r
+        };
+        // Game 7 earlier, then game 8 after a driver update, then game 7
+        // again (updated). r's own checkpoint row must be skipped.
+        let past = vec![at(1, 7, 10, "1", "wow.exe=1-1"), at(2, 8, 20, "2", "x.exe=1-1"), at(9, 7, 30, "3", "wow.exe=9-9")];
+        let r = at(9, 7, 30, "2", "wow.exe=2-2");
+        let n = changes_since(&past, &r, Some(9));
+        // The driver changed before game 8's session, so it isn't new here.
+        assert_eq!(n, [Noticed { kind: "noticed_game", label: "G was updated".into(), item_id: Some(7), at: 30 }]);
+        // Without game 8's session, the driver change is noticed here.
+        let n = changes_since(&past[..1], &r, None);
+        assert_eq!(n[0], Noticed { kind: "noticed_driver", label: "Graphics driver updated (2)".into(), item_id: None, at: 30 });
+        // A session too short to count notices nothing.
+        let mut short = r.clone();
+        short.partial = true;
+        assert!(changes_since(&past, &short, Some(9)).is_empty());
+        // Addons date from the first session that had the new set.
+        let mut past = vec![with_addons(1, &["Details"]), with_addons(2, &["Plater"])];
+        let r = with_addons(3, &["Plater"]);
+        past.push(r.clone());
+        let n = changes_since(&past, &r, Some(3));
+        assert_eq!(n, [Noticed { kind: "noticed_addons", label: "Addons changed in G: added Plater; removed Details".into(), item_id: Some(7), at: 20 }]);
+    }
+
+    #[test]
+    fn caveat_names_other_changes_but_not_the_one_judged() {
+        let (mut a, mut b) = (rep(1, 7, 10, 100.0, 70.0, 1.0), rep(2, 7, 20, 100.0, 70.0, 1.0));
+        a.fingerprint = Some(Fingerprint { gpu_driver: "1".into(), windows: "1.1".into(), game_build: "wow.exe=1-1".into(), ..Default::default() });
+        b.fingerprint = Some(Fingerprint { gpu_driver: "2".into(), windows: "1.2".into(), game_build: "wow.exe=2-2".into(), ..Default::default() });
+        let tail = "also changed in between, so part of the difference may come from that.";
+        assert_eq!(caveat("gamedvr", &[&a], &[&b]).unwrap(), format!("Your graphics driver, the Windows version and the game version {tail}"));
+        assert_eq!(caveat("noticed_driver", &[&a], &[&b]).unwrap(), format!("The Windows version and the game version {tail}"));
+        assert_eq!(caveat("noticed_windows", &[&a], &[&b]).unwrap(), format!("Your graphics driver and the game version {tail}"));
+        assert_eq!(caveat("noticed_game", &[&a], &[&b]).unwrap(), format!("Your graphics driver and the Windows version {tail}"));
+        let (a, b) = (with_settings(rep(1, 7, 10, 100.0, 70.0, 1.0), "1"), with_settings(rep(2, 7, 20, 100.0, 70.0, 1.0), "2"));
+        assert_eq!(caveat("noticed_settings", &[&a], &[&b]), None);
+        assert!(caveat("gamedvr", &[&a], &[&b]).is_some());
+    }
+
+    #[test]
+    fn noticed_changes_never_push_out_the_users_fixes() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(record(&db, "gamedvr", "x", None, 1).unwrap().is_some());
+        assert!(record(&db, "something_else", "x", None, 1).unwrap().is_none());
+        for i in 0..30 {
+            assert!(record(&db, "noticed_game", "u", Some(i), 2 + i).unwrap().is_some());
+        }
+        let v = load(&db);
+        assert_eq!(v.len(), 20);
+        assert!(v.iter().any(|e| e.fix == "gamedvr"));
+        assert_eq!(v.iter().filter(|e| e.fix == "noticed_game").filter_map(|e| e.item_id).min(), Some(11));
     }
 
     #[test]
