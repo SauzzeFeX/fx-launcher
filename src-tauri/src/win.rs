@@ -371,3 +371,15 @@ pub fn on_battery() -> bool {
     // ACLineStatus 0 = offline; BatteryFlag 128 = no system battery.
     unsafe { GetSystemPowerStatus(&mut s).is_ok() && s.ACLineStatus == 0 && s.BatteryFlag != 128 }
 }
+
+/// Brings an FX window to the front without faking input. Tauri's own
+/// `set_focus` falls back to a synthetic Alt key press (SendInput) when
+/// Windows refuses, which a game in the foreground would receive. Here a
+/// refusal just leaves the window shown behind (Windows flashes its taskbar
+/// button instead).
+pub fn focus<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) {
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    if let Ok(h) = w.hwnd() {
+        let _ = unsafe { SetForegroundWindow(windows::Win32::Foundation::HWND(h.0)) };
+    }
+}

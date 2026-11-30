@@ -33,6 +33,11 @@ jobs:
 
       - run: node scripts/fetch-presentmon.mjs
 
+      # Anti-cheat guard: fail the release if the app or PresentMon can reach
+      # a forbidden Windows function (see scripts/audit-imports.mjs).
+      - run: npx tauri build --no-bundle
+      - run: node scripts/audit-imports.mjs "src-tauri/target/release/FX Launcher.exe" src-tauri/binaries/presentmon-x86_64-pc-windows-msvc.exe
+
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

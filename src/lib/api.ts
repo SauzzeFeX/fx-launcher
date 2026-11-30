@@ -354,6 +354,8 @@ export const api = {
   healthApplyFix: (id: string) => invoke<void>("health_apply_fix", { id }),
   healthUndoFix: (id: string) => invoke<void>("health_undo_fix", { id }),
   proofResults: () => invoke<ProofResult[]>("proof_results"),
+  showMainWindow: () => invoke<void>("show_main_window"),
+  compatAll: () => invoke<Record<number, Compat>>("compat_all"),
   proofUndo: (id: number) => invoke<void>("proof_undo", { id }),
   proofDismiss: (id: number) => invoke<void>("proof_dismiss", { id }),
   healthOpenLink: (target: string) => invoke<void>("health_open_link", { target }),
@@ -382,3 +384,10 @@ export function errorText(e: unknown): string {
   if (e instanceof Error) return e.message;
   return JSON.stringify(e);
 }
+
+/** Per-game compatibility policy (see src-tauri/src/compat.rs). */
+export type Compat = {
+  policy: "standard" | "strict";
+  antiCheat: { name: string; certainty: "detected" | "possible"; evidence: string }[];
+  reason: string;
+};

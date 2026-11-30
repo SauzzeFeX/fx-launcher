@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::models::{now_unix, Item, LaunchEvent};
+use crate::procs::{Proc, ProcReader};
 use crate::scanners::filters::is_broad_dir;
 use crate::{tray, win, AppState};
 
@@ -86,9 +86,15 @@ fn run_session(app: &AppHandle, item: Item) {
     if item.optimize_on_launch {
         emit(app, item.id, "optimizing", None);
         let (states, errors) = st.hooks.before_launch(&st.db, &item);
+        // Notices: things a hook deliberately didn't do (e.g. commands skipped
+        // for an anti-cheat game), so the user knows why.
+        let mut notes: Vec<String> = states.values().filter_map(|v| v.get("notice").and_then(|n| n.as_str())).map(String::from).collect();
         hook_states = states;
         if !errors.is_empty() {
-            emit(app, item.id, "optimizing", Some(format!("Optimizer warnings: {}", errors.join("; "))));
+            notes.push(format!("Optimizer warnings: {}", errors.join("; ")));
+        }
+        if !notes.is_empty() {
+            emit(app, item.id, "optimizing", Some(notes.join(" ")));
         }
     }
 
@@ -241,32 +247,62 @@ impl Watch {
         self.pid.is_some() || self.exe.is_some() || self.dir.is_some()
     }
 
-    pub(crate) fn matches(&self, p: &sysinfo::Process) -> bool {
-        if self.pid == Some(p.pid().as_u32()) {
+    /// `exe` is the process's full path when Windows could name it.
+    pub(crate) fn matches(&self, pid: u32, name: &str, exe: Option<&str>) -> bool {
+        if self.pid == Some(pid) {
             return true;
         }
-        match p.exe() {
+        match exe {
             Some(e) => {
-                let e = norm(e);
-                self.exe.as_deref() == Some(e.as_str()) || self.dir.as_deref().is_some_and(|d| e.starts_with(d))
+                let e = norm(Path::new(e));
+                self.exe.as_deref() == Some(e.as_str())
+                    || self.dir.as_deref().is_some_and(|d| e.starts_with(d))
+                    // Network paths come back as \\server\share even when the
+                    // game was added from a mapped drive letter: fall back to name.
+                    || (e.starts_with(r"\\") && self.exe_name.as_deref().is_some_and(|n| name.eq_ignore_ascii_case(n)))
             }
-            // Elevated processes hide their path from us; fall back to name.
-            None => self.exe_name.as_deref().is_some_and(|n| p.name().to_string_lossy().eq_ignore_ascii_case(n)),
+            None => self.exe_name.as_deref().is_some_and(|n| name.eq_ignore_ascii_case(n)),
         }
+    }
+
+    /// PIDs in `procs` that belong to this session. Paths come from a
+    /// system query; no process is opened.
+    pub(crate) fn pids_in(&self, r: &mut ProcReader, procs: &[Proc]) -> Vec<u32> {
+        let need_path = self.exe.is_some() || self.dir.is_some();
+        procs
+            .iter()
+            .filter(|p| p.pid != 0)
+            .filter(|p| {
+                let exe = if need_path && self.pid != Some(p.pid) { r.image_path(p) } else { None };
+                self.matches(p.pid, &p.name, exe.as_deref())
+            })
+            .map(|p| p.pid)
+            .collect()
     }
 
     /// Blocks until the session ends. Returns playtime in seconds, or None if
     /// the process never appeared.
     fn wait(&self) -> Option<i64> {
-        let Ok(mut sys) = System::new() else { return None };
-        let kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet);
+        let mut reader = ProcReader::default();
+        let none = std::collections::HashSet::new();
         let start = Instant::now();
         let mut first_seen: Option<Instant> = None;
         let mut last_seen = Instant::now();
         let mut misses = 0;
+        let mut failures = 0;
         loop {
-            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-            let alive = sys.processes().values().any(|p| self.matches(p));
+            // A failed snapshot counts as "still running" rather than an exit,
+            // but not forever (about 5 minutes of failures ends the session).
+            let alive = match reader.snapshot(&none) {
+                Some(procs) => {
+                    failures = 0;
+                    !self.pids_in(&mut reader, &procs).is_empty()
+                }
+                None => {
+                    failures += 1;
+                    first_seen.is_some() && failures < 150
+                }
+            };
             if alive {
                 let now = Instant::now();
                 first_seen.get_or_insert(now);

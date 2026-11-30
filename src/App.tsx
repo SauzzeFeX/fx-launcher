@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { getName } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FilePlus2 } from "lucide-react";
 import TitleBar from "./components/TitleBar";
 import Sidebar from "./components/Sidebar";
@@ -98,20 +97,13 @@ export default function App() {
         // The update question (and, from the tray or dock, a failed launch's
         // message) needs the window to be seen.
         const st = useStore.getState();
-        if (st.updatePrompt?.id === item.id || !ok) {
-          const w = getCurrentWindow();
-          await w.unminimize();
-          await w.show();
-          await w.setFocus();
-        }
+        // Shown and focused by the backend, which never fakes key presses.
+        if (st.updatePrompt?.id === item.id || !ok) await api.showMainWindow();
       }),
       // From the Origami dock: open the library on a page.
       listen<View>("dock-nav", async ({ payload }) => {
         useStore.getState().set({ view: payload });
-        const w = getCurrentWindow();
-        await w.unminimize();
-        await w.show();
-        await w.setFocus();
+        await api.showMainWindow();
       }),
       // The dock saves its own position/pin; keep our copy current so our
       // next save doesn't put the old values back. Only the dock part is

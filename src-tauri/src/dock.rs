@@ -185,7 +185,7 @@ pub fn dock_focus(app: AppHandle, on: bool) {
             if fg != own {
                 *prev = fg;
             }
-            let _ = win.set_focus();
+            crate::win::focus(&win);
         } else if *prev != 0 {
             let h = HWND(*prev as *mut _);
             if IsWindow(Some(h)).as_bool() {

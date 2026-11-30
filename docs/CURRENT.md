@@ -1,4 +1,41 @@
-# Current work: frame timing + proof-of-fix (started 2026-11-29)
+# Roadmap: Autonomous Gaming Runtime (approved 2026-11-30)
+The user approved the whole roadmap without approval between phases, provided each phase passes its gates. Stop and ask on: significant architecture changes, unresolved anti-cheat concerns, security or privacy risks, destructive changes, or failed gates that can't be resolved safely. Research features stay separate from production until shown feasible and safe.
+
+User decisions:
+- AC0 (anti-cheat compatibility) is release-blocking.
+- FX automatically rolls back its own session-scoped changes on measured regressions. Persistent changes need explicit authorization.
+- EcoQoS is allowed on eligible non-game processes, with strict exclusions.
+- Automatic session telemetry is opt-in and low-overhead.
+- Opaque user commands are off under Strict.
+- Seek official anti-cheat guidance.
+- Collective learning is a future, opt-in research direction: local schemas only, with no PII, gameplay content, paths or names.
+
+Every intervention records its reason, expected benefit, authorization level, measured outcome, rollback, and audit trail, all visible to the user. FX's own resource use is a first-class constraint.
+
+| Phase | Content | Status |
+|---|---|---|
+| AC0 | Handle-free process list, compatibility policy, binary/source/crate audit | Done (see Compatibility policy) |
+| G0 + S0 | Gates (below) | Mostly blocked on the user |
+| P1 | Telemetry core on one clock; intervention log (reason, benefit, authorization, outcome, rollback, audit); PresentMon CPU/GPU-busy, present mode, display pacing; throttle/DPC/hard-fault/shared-VRAM/I-O counters; per-game retention; FX self-cost line; opt-in-ready schemas | Next: passive parts only |
+| P2 | Stutter black box; network ETW lane in the same timeline; change-point regression alerts | ETW lane gated on S0-1 |
+| P3 | Action registry with locks + FX cost governor; EcoQoS on non-game processes; upload shaping | Upload shaping gated on S0-2 |
+| P4 | Sequential A/B experiments in sessions (randomized order, carryover, autocorrelation, workload changes, multiple testing, sequential stopping, minimum meaningful effect) | Gated on the noise floor |
+| P5 | Thompson sampling over validated actions; preference learning | After P4 |
+| Research | Game-state recognition without capture, Windows ML/NPU, digital twins, post-session CV (never real-time assistance), fleet data | Not scheduled |
+
+Gates. "Blocked" means it needs a game launch, Performance Log Users, admin, or a system change, none of which may be done on this PC without the user:
+- G0 noise floor (session-to-session spread per game): blocked, needs real game sessions.
+- G0 does the dock change a game's present mode: blocked, needs a game.
+- G0 sysinfo access rights: resolved, sysinfo removed (AC0).
+- G0 non-admin kernel trace (DPC, context switches): blocked, needs a trace session test by the user.
+- G0 DxTimingCaptureLibrary on other processes: open research question.
+- G0 PresentMon overhead: blocked, needs a game.
+- S0-1 live ETW session as Performance Log Users: blocked, needs PLU.
+- S0-2 QoS throttle + DSCP: blocked, needs the user's OK (system change).
+- S0-3 media streaming mode vs latency spikes: blocked, system change.
+- S0-4 event overhead under a 300+ Mbps download: blocked on S0-1.
+
+# Previous work: frame timing + proof-of-fix (started 2026-11-29)
 
 Approved by the user. Resume from the first unchecked item. Commit after each stage.
 
@@ -49,3 +86,14 @@ Optional, off by default (Settings → Origami dock). A second window (label `do
 - Library: grid clips leaving cards so the scrollbar updates with the filter.
 - Security audit (no critical/high): cmd metachar stripping for NEXUS_* values, native confirm before saving custom commands, redirect allowlist, capped downloads + image magic check, `discard` rejects `..`, dock capability narrowed, CI actions pinned to SHAs, weekly dependency audit workflow, private vulnerability reporting + Dependabot alerts on.
 - Open: SteamGridDB key is stored in plain text (low value); installer is not Authenticode-signed; turn on 2FA and protect `v*` tags on GitHub.
+
+## Compatibility policy (AC0, 2026-11-30)
+Release-blocking. FX never reads or writes game memory, injects code, hooks graphics or input, simulates input, touches game files or packets, or interferes with anti-cheat. Passing these checks shows observed compatibility only; it is not proof that an account can't be banned.
+- **Passive monitoring** (always allowed): process snapshots from `NtQuerySystemInformation` (`procs.rs`; no process handles are opened), system counters, and PresentMon ETW (which opens games only with `PROCESS_QUERY_LIMITED_INFORMATION`).
+- **Authorized interventions**: session-scoped, reversible system settings the user turned on (power plan via `optimize_on_launch`). Persistent changes need explicit authorization (health fixes, each undoable).
+- **Per-game policy** (`compat.rs`): Strict when anti-cheat is detected, possible (Steam → VAC, Battle.net → Blizzard), or unknown (no install folder, or the folder scan hit a limit or an unreadable folder). Strict skips the user's opaque before/after commands and shows "Commands off"; the power plan switch still applies. Standard is for apps and games with no anti-cheat files found; the UI says that isn't a guarantee.
+- **Guard** (`scripts/audit-imports.mjs`): fails on forbidden imports or names (memory access, injection, module enumeration incl. Toolhelp, hooks, input simulation, debugging, thread suspend/context, `Zw*` aliases) in release binaries; on forbidden calls in FX's source and `tauri.conf.json`; and on banned crates in `Cargo.lock` (sysinfo, input simulation, injection, hooking, memory access), so a dependency update can't quietly bring one back. CI runs the source and crate checks on every audit and the binary check before every release. It doesn't check `OpenProcess` in binaries; FX's own source is checked for it.
+- Allowed-but-unreachable `SendInput`: tao presses Alt (`force_window_active`) from `set_focus` and when creating a fullscreen window, so FX uses `win::focus` (SetForegroundWindow only), the capability no longer allows `setFocus`, and fullscreen is banned in source and config. muda's predefined Edit items send Ctrl+keys; FX doesn't use them. PresentMon only presses keys with `--scroll_ind`/`--hotkey`, which FX never passes; it opens games with `PROCESS_QUERY_LIMITED_INFORMATION` (from reading its source, not checked by the script). Checked against tao 0.37.3, muda 0.20.0, PresentMon 2.6.0.
+- Review (Sonnet) fixed: release workflow wasn't running the binary check; `SendInput` source rule; incomplete scans now Strict, depth 6, more markers; mapped-drive games fall back to name matching; snapshot failures end a session after ~5 min; chip renamed. Not changed: failed path lookups stay cached per process (low); FX can no longer pull itself in front of a fullscreen game (by design).
+- `sysinfo` was removed (it opened processes with `PROCESS_VM_READ` and enumerated modules).
+- Still to do: official compatibility guidance from Riot, Easy Anti-Cheat, BattlEye, Activision and Blizzard; no game was launched to test.

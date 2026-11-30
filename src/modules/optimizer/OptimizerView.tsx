@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Toggle } from "../../components/LaunchProfileModal";
 import { Section } from "../../views/SettingsView";
-import { api, errorText, type CommandOutput, type HealthCheck, type HealthReport, type OptimizerConfig } from "../../lib/api";
+import { api, errorText, type Compat, type CommandOutput, type HealthCheck, type HealthReport, type OptimizerConfig } from "../../lib/api";
 import { useStore } from "../../lib/store";
 import PerfCheck from "./PerfCheck";
 
@@ -42,6 +42,7 @@ export default function OptimizerView() {
   const updateItem = useStore((s) => s.updateItem);
   const perfRunning = useStore((s) => s.perfLive !== null);
   const [config, setConfig] = useState<OptimizerConfig | null>(null);
+  const [compat, setCompat] = useState<Record<number, Compat>>({});
   const [report, setReport] = useState<HealthReport | null>(null);
   const [scanning, setScanning] = useState(false);
   const [step, setStep] = useState(0);
@@ -140,6 +141,10 @@ export default function OptimizerView() {
     [items],
   );
   const enabledCount = games.filter((g) => g.optimizeOnLaunch).length;
+  const libraryKey = items.map((i) => `${i.id}:${i.source}:${i.installDir ?? ""}:${i.path ?? ""}`).join("|");
+  useEffect(() => {
+    api.compatAll().then(setCompat).catch(() => {});
+  }, [libraryKey]);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
@@ -233,6 +238,11 @@ export default function OptimizerView() {
               {games.map((g) => (
                 <div key={g.id} className="flex items-center gap-3 px-4 py-2.5">
                   <span className="flex-1 truncate text-[13px] text-zinc-200">{g.name}</span>
+                  {compat[g.id]?.policy === "strict" && (
+                    <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-zinc-400" title={compat[g.id].reason}>
+                      Commands off
+                    </span>
+                  )}
                   <span className="text-[11px] text-zinc-500">{g.kind === "game" ? "Game" : "App"}</span>
                   <button
                     role="switch"
@@ -374,6 +384,10 @@ function AdvancedTools({
           <p className="px-1 text-[12.5px] text-zinc-400">
             Only for people who already use their own tweak or benchmark scripts. FX Launcher can run them for you before a boosted game starts,
             after it closes, or on demand. Leave these empty if you're not sure: nothing here is needed for the health check.
+          </p>
+          <p className="px-1 text-[12.5px] text-zinc-400">
+            FX can't see what your commands do, so they're never run for games marked "Commands off": ones where anti-cheat was found, may be
+            in use, or couldn't be checked. The power plan switch still applies to those games.
           </p>
           <CommandField
             label="Run before a boosted game starts"

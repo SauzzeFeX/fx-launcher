@@ -6,15 +6,10 @@
 //!   * Per-thread CPU time comes from one system-wide snapshot
 //!     (NtQuerySystemInformation), not from opening the game's threads.
 
-use std::collections::HashSet;
-
 use windows::core::PCWSTR;
-use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
 use windows::Win32::System::Performance::*;
 
-const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
-const SYSTEM_PROCESS_INFORMATION_CLASS: SYSTEM_INFORMATION_CLASS = SYSTEM_INFORMATION_CLASS(5);
 const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
 const PDH_FMT_NOCAP100: u32 = 0x8000;
 
@@ -209,115 +204,7 @@ impl Drop for Counters {
 
 // ---------- processes and threads (one system-wide snapshot) ----------
 
-#[derive(Debug, Clone)]
-pub struct Proc {
-    pub pid: u32,
-    pub name: String,
-    /// User + kernel time, 100 ns units.
-    pub cpu_time: i64,
-    /// (thread id, creation time, user + kernel time). Only for requested pids.
-    pub threads: Vec<(u32, i64, i64)>,
-}
-
-#[derive(Default)]
-pub struct ProcReader {
-    buf: Vec<u64>,
-}
-
-fn rd<T: Copy>(b: &[u8], off: usize) -> Option<T> {
-    if off + std::mem::size_of::<T>() > b.len() {
-        return None;
-    }
-    Some(unsafe { std::ptr::read_unaligned(b.as_ptr().add(off) as *const T) })
-}
-
-// x64 layouts of SYSTEM_PROCESS_INFORMATION (0x100 bytes) and the
-// SYSTEM_THREAD_INFORMATION entries (0x50 bytes) that follow it.
-const P_NEXT: usize = 0x00;
-const P_THREADS: usize = 0x04;
-const P_USER: usize = 0x28;
-const P_KERNEL: usize = 0x30;
-const P_NAME_LEN: usize = 0x38;
-const P_NAME_PTR: usize = 0x40;
-const P_PID: usize = 0x50;
-const P_SIZE: usize = 0x100;
-const T_KERNEL: usize = 0x00;
-const T_USER: usize = 0x08;
-const T_CREATE: usize = 0x10;
-const T_TID: usize = 0x30;
-const T_SIZE: usize = 0x50;
-
-impl ProcReader {
-    /// Every process with its CPU time; thread times only for `threads_of`.
-    pub fn snapshot(&mut self, threads_of: &HashSet<u32>) -> Option<Vec<Proc>> {
-        if self.buf.is_empty() {
-            self.buf = vec![0u64; 512 * 1024]; // 4 MB to start
-        }
-        let mut len = 0u32;
-        for _ in 0..5 {
-            let bytes = (self.buf.len() * 8) as u32;
-            let st = unsafe { NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION_CLASS, self.buf.as_mut_ptr().cast(), bytes, &mut len) };
-            if st.0 == STATUS_INFO_LENGTH_MISMATCH {
-                self.buf = vec![0u64; (len as usize / 8 + 64 * 1024).max(self.buf.len() * 2)];
-                continue;
-            }
-            if st.0 < 0 {
-                return None;
-            }
-            let b = unsafe { std::slice::from_raw_parts(self.buf.as_ptr() as *const u8, (len as usize).min(self.buf.len() * 8)) };
-            return Some(parse_snapshot(b, threads_of));
-        }
-        None
-    }
-}
-
-fn parse_snapshot(b: &[u8], threads_of: &HashSet<u32>) -> Vec<Proc> {
-    let mut out = Vec::with_capacity(512);
-    let mut off = 0usize;
-    loop {
-        let (Some(next), Some(nthreads), Some(user), Some(kernel), Some(pid)) = (
-            rd::<u32>(b, off + P_NEXT),
-            rd::<u32>(b, off + P_THREADS),
-            rd::<i64>(b, off + P_USER),
-            rd::<i64>(b, off + P_KERNEL),
-            rd::<usize>(b, off + P_PID),
-        ) else {
-            break;
-        };
-        let name_len = rd::<u16>(b, off + P_NAME_LEN).unwrap_or(0) as usize / 2;
-        let name_ptr = rd::<usize>(b, off + P_NAME_PTR).unwrap_or(0);
-        // The name buffer points into the same snapshot buffer.
-        let name = if name_ptr != 0 && name_len > 0 {
-            let start = name_ptr.wrapping_sub(b.as_ptr() as usize);
-            if start.checked_add(name_len * 2).is_some_and(|e| e <= b.len()) {
-                let s: Vec<u16> = (0..name_len).filter_map(|i| rd::<u16>(b, start + i * 2)).collect();
-                String::from_utf16_lossy(&s)
-            } else {
-                String::new()
-            }
-        } else {
-            String::new()
-        };
-        let pid = pid as u32;
-        let mut threads = Vec::new();
-        if threads_of.contains(&pid) {
-            for t in 0..nthreads as usize {
-                let toff = off + P_SIZE + t * T_SIZE;
-                if let (Some(k), Some(u), Some(c), Some(tid)) =
-                    (rd::<i64>(b, toff + T_KERNEL), rd::<i64>(b, toff + T_USER), rd::<i64>(b, toff + T_CREATE), rd::<usize>(b, toff + T_TID))
-                {
-                    threads.push((tid as u32, c, k + u));
-                }
-            }
-        }
-        out.push(Proc { pid, name, cpu_time: user + kernel, threads });
-        if next == 0 {
-            break;
-        }
-        off += next as usize;
-    }
-    out
-}
+pub use crate::procs::ProcReader;
 
 // ---------- user activity ----------
 
@@ -356,6 +243,8 @@ pub fn controller_packets() -> Vec<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    use crate::procs::Proc;
+    use std::collections::HashSet;
     use super::*;
 
     #[test]

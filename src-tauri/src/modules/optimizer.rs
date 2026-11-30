@@ -4,6 +4,8 @@
 //! Auto-Revert on Exit") it can:
 //!   * switch to the High Performance power plan and restore the previous one;
 //!   * run your own before/after command (PowerShell, Python, an .exe...).
+//!     Only for games under the Standard compatibility policy (see compat.rs):
+//!     with anti-cheat detected, possible or unknown they are skipped.
 //!
 //! The quick scan is read-only and mirrors part of SCAN-METHOD.md.
 
@@ -175,6 +177,14 @@ impl LaunchHook for Optimizer {
         }
         let cfg = load_config(db);
         let mut state = json!({});
+        let has_commands = !cfg.before_command.trim().is_empty() || !cfg.after_command.trim().is_empty();
+        let commands_ok = !has_commands || {
+            let compat = crate::compat::assess(item);
+            if !compat.allows_user_commands() {
+                state["notice"] = json!(format!("Your before/after commands were skipped. {}", compat.reason));
+            }
+            compat.allows_user_commands()
+        };
         if cfg.power_plan_boost {
             let mut boost = BOOST.lock().unwrap_or_else(|e| e.into_inner());
             if boost.0 > 0 {
@@ -188,7 +198,7 @@ impl LaunchHook for Optimizer {
                 }
             }
         }
-        if !cfg.before_command.trim().is_empty() {
+        if commands_ok && !cfg.before_command.trim().is_empty() {
             match run_command_line(&cfg.before_command, "before", Some(item), Duration::from_secs(cfg.command_timeout_secs)) {
                 Ok(o) => state["beforeExit"] = json!(o.code),
                 Err(e) => {
@@ -204,7 +214,7 @@ impl LaunchHook for Optimizer {
         }
         // Record the after command now so a later config edit cannot change
         // what gets run to revert this session.
-        if !cfg.after_command.trim().is_empty() {
+        if commands_ok && !cfg.after_command.trim().is_empty() {
             state["afterCommand"] = json!(cfg.after_command);
             state["timeout"] = json!(cfg.command_timeout_secs);
         }
@@ -278,5 +288,36 @@ mod tests {
             added_at: 0,
         };
         assert_eq!(Optimizer.on_before_launch(&db, &item).unwrap(), Value::Null);
+    }
+
+    #[test]
+    fn commands_skipped_when_anti_cheat_is_unknown() {
+        let db = Db::open_in_memory().unwrap();
+        let cfg = OptimizerConfig { before_command: "exit 0".into(), after_command: "exit 0".into(), ..Default::default() };
+        save_config(&db, &cfg).unwrap();
+        // A game with no install folder: anti-cheat can't be ruled out.
+        let item = Item {
+            id: 1,
+            name: "x".into(),
+            kind: "game".into(),
+            source: "manual".into(),
+            path: None,
+            launch_uri: None,
+            args: None,
+            working_dir: None,
+            install_dir: None,
+            steam_appid: None,
+            artwork_path: None,
+            icon_path: None,
+            favorite: false,
+            hidden: false,
+            optimize_on_launch: true,
+            total_playtime_seconds: 0,
+            last_played: None,
+            added_at: 0,
+        };
+        let st = Optimizer.on_before_launch(&db, &item).unwrap();
+        assert!(st.get("beforeExit").is_none() && st.get("afterCommand").is_none());
+        assert!(st["notice"].as_str().unwrap().contains("skipped"));
     }
 }

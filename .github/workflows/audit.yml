@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # FX source must not call things that fake input or open processes.
+      - run: node scripts/audit-imports.mjs
       - run: npm audit --omit=dev --audit-level=high
       - run: cargo install cargo-audit --locked
       - run: cargo audit

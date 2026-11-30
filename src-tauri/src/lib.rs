@@ -1,10 +1,12 @@
 mod artwork;
 mod commands;
+mod compat;
 mod db;
 mod dock;
 mod models;
 mod modules;
 mod process_manager;
+mod procs;
 mod scanners;
 mod tray;
 mod versions;
@@ -104,7 +106,7 @@ pub fn run() {
             if !(dock_cfg.enabled && dock_cfg.start_hidden && dock_ok) {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();
-                    let _ = w.set_focus();
+                    win::focus(&w);
                 }
             }
             Ok(())
@@ -156,6 +158,7 @@ pub fn run() {
             commands::health_apply_fix,
             commands::health_undo_fix,
             commands::proof_results,
+            commands::compat_all,
             commands::proof_undo,
             commands::proof_dismiss,
             commands::health_open_link,

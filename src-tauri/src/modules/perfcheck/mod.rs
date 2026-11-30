@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sysinfo::{CpuRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::models::{now_unix, Item};
@@ -855,9 +854,8 @@ impl Drop for ClearActive {
 }
 
 fn already_running(watch: &Watch) -> bool {
-    let Ok(mut si) = System::new() else { return false };
-    si.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet));
-    si.processes().values().any(|p| watch.matches(p))
+    let mut r = sys::ProcReader::default();
+    r.snapshot(&HashSet::new()).is_some_and(|procs| !watch.pids_in(&mut r, &procs).is_empty())
 }
 
 fn lower_name(n: &str) -> String {
@@ -883,14 +881,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     let st = app.state::<AppState>();
     let done = |report_id: Option<i64>, message: Option<String>| DoneEvent { item_id: item.id, game: item.name.clone(), report_id, message };
     let watch = Watch::for_item(item, None);
-    let Ok(mut si) = System::new() else {
-        return done(None, Some("Couldn't read system information, so the check couldn't run.".into()));
-    };
-    si.refresh_cpu_list(CpuRefreshKind::nothing());
-    let ncpu = match si.cpus().len() {
-        0 => std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
-        n => n,
-    } as f64;
+    let ncpu = crate::procs::cpu_count() as f64;
     // Game boost runs its launch steps before the game starts, which can
     // take minutes when a step is slow; that's only an outer bound; once
     // the game is started the normal timer applies.
@@ -914,7 +905,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         game: item.name.clone(),
         exe: item.path.clone().filter(|p| p.to_ascii_lowercase().ends_with(".exe")),
         boost_on: item.optimize_on_launch,
-        cpu_name: si.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_default(),
+        cpu_name: crate::procs::cpu_name(),
         adapters: sys::adapters(),
         monitor_hz: win::displays().iter().map(|d| d.max_hz).max(),
         fingerprint: Some(super::proof::fingerprint()),
@@ -925,7 +916,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     let mut counters_at = Instant::now();
     ctx.has_gpu = counters.as_ref().is_some_and(|c| c.has_gpu());
     let mut reader = sys::ProcReader::default();
-    let proc_kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet);
+    let no_threads: HashSet<u32> = HashSet::new();
 
     let started = Instant::now();
     let mut game_pids: HashSet<u32> = HashSet::new();
@@ -954,8 +945,9 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
             break;
         }
         if pids_at.is_none_or(|t| tick_start.duration_since(t) >= PID_REFRESH) {
-            si.refresh_processes_specifics(ProcessesToUpdate::All, true, proc_kind);
-            game_pids = si.processes().values().filter(|p| watch.matches(p)).map(|p| p.pid().as_u32()).collect();
+            if let Some(procs) = reader.snapshot(&no_threads) {
+                game_pids = watch.pids_in(&mut reader, &procs).into_iter().collect();
+            }
             pids_at = Some(tick_start);
         }
         let snap = reader.snapshot(&game_pids);
@@ -1092,9 +1084,8 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         s.disk = cs.disk_busy;
 
         // ---- memory, input, power ----
-        si.refresh_memory();
-        if si.total_memory() > 0 {
-            s.ram = Some((si.used_memory() as f64 / si.total_memory() as f64 * 100.0) as f32);
+        if let Some((total, avail)) = crate::procs::memory() {
+            s.ram = Some(((total - avail.min(total)) as f64 / total as f64 * 100.0) as f32);
         }
         let now_pads = sys::controller_packets();
         if now_pads != pads {

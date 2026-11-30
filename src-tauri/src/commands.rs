@@ -611,3 +611,12 @@ pub fn perf_reports(state: State<'_, AppState>) -> CmdResult<Vec<Report>> {
 pub fn perf_delete_report(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
     state.db.delete_perf_report(id).map_err(err)
 }
+
+/// Compatibility policy of every game, keyed by item id. Read-only.
+#[tauri::command]
+pub async fn compat_all(state: State<'_, AppState>) -> CmdResult<std::collections::HashMap<i64, crate::compat::Compat>> {
+    let items = state.db.list_items().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || items.iter().filter(|i| !i.hidden).map(|i| (i.id, crate::compat::assess(i))).collect())
+        .await
+        .map_err(err)
+}

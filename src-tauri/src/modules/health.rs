@@ -283,15 +283,7 @@ pub fn scan(db: &Db) -> HealthReport {
     }
     let modules = list(&probe["ram"]);
     let total_gb: f64 = modules.iter().filter_map(|m| m["gb"].as_f64()).sum();
-    let mut sys = sysinfo::System::new().ok();
-    let total_gb = if total_gb > 0.0 {
-        total_gb
-    } else {
-        sys.as_mut().map(|s| {
-            s.refresh_memory();
-            s.total_memory() as f64 / 1_073_741_824.0
-        }).unwrap_or(0.0)
-    };
+    let total_gb = if total_gb > 0.0 { total_gb } else { crate::procs::total_memory() as f64 / 1_073_741_824.0 };
     let configured: Option<u32> = modules.iter().filter_map(|m| m["configured"].as_u64()).map(|v| v as u32).filter(|v| *v > 0).min();
     if total_gb > 0.0 {
         let speed = configured.map(|v| format!(" at {v} MT/s")).unwrap_or_default();
@@ -511,10 +503,9 @@ pub fn scan(db: &Db) -> HealthReport {
             c.push(chk("ram-speed", MEM, "Memory speed", format!("{cur} MT/s"), "good", "Your memory runs at its rated speed."));
         }
     }
-    if let Some(sys) = sys.as_mut() {
-        sys.refresh_memory();
-        let (used, total) = (sys.used_memory() as f64, sys.total_memory() as f64);
-        if total > 0.0 {
+    if let Some((total, avail)) = crate::procs::memory() {
+        let (used, total) = ((total - avail.min(total)) as f64, total as f64);
+        {
             let pct = 100.0 * used / total;
             c.push(chk("ram-use", MEM, "Memory in use right now", format!("{pct:.0}%"),
                 if pct > 85.0 { "warn" } else { "good" },
@@ -546,15 +537,10 @@ pub fn scan(db: &Db) -> HealthReport {
         c.push(chk("hdd-games", DISK, "Games on a hard drive", plural(on_hdd.len(), "game"), "warn",
             format!("{names}{more} are on a hard drive. Moving them to an SSD makes loading much faster and reduces stutter in open-world games. Steam and most launchers have a \"Move install folder\" option.")));
     }
-    for d in sysinfo::Disks::new_with_refreshed_list().iter().flat_map(|d| d.iter()) {
-        let total = d.total_space() as f64;
-        if total <= 0.0 || d.is_removable() {
-            continue;
-        }
-        let free = d.available_space() as f64;
+    for (mount, total, free) in crate::procs::fixed_drives() {
+        let (total, free) = (total as f64, free as f64);
         let free_gb = free / 1_073_741_824.0;
         let pct_free = 100.0 * free / total;
-        let mount = d.mount_point().to_string_lossy().trim_end_matches('\\').to_string();
         let (status, why) = if pct_free < 5.0 || free_gb < 10.0 {
             ("critical", "This drive is nearly full. Windows updates and game patches can fail, and the PC can slow down. Free up space or uninstall games you don't play.")
         } else if pct_free < 10.0 || free_gb < 30.0 {
@@ -578,7 +564,7 @@ pub fn scan(db: &Db) -> HealthReport {
         .open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending")
         .is_ok()
         || RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired").is_ok();
-    let up_days = sysinfo::System::uptime().unwrap_or(0) / 86_400;
+    let up_days = crate::procs::uptime_secs() / 86_400;
     if reboot_pending {
         c.push(chk("restart", SYS, "Restart needed", "Updates waiting", "warn", "Windows has updates waiting for a restart. Restart before a long gaming session so it doesn't interrupt you or run slowly in the background."));
     } else if up_days >= 7 {
@@ -632,15 +618,18 @@ pub fn scan(db: &Db) -> HealthReport {
 }
 
 fn background_check() -> HealthCheck {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
-    let Ok(mut sys) = sysinfo::System::new() else {
+    // Two system-wide snapshots 1.5 s apart; no process is opened.
+    let mut reader = crate::procs::ProcReader::default();
+    let none = std::collections::HashSet::new();
+    let before = reader.snapshot(&none);
+    let t0 = std::time::Instant::now();
+    std::thread::sleep(Duration::from_millis(1500));
+    let (Some(before), Some(after)) = (before, reader.snapshot(&none)) else {
         return chk("background", BG, "Busy background programs", "Couldn't read", "info", "");
     };
-    let kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-    std::thread::sleep(Duration::from_millis(1500));
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f32;
+    let elapsed = t0.elapsed().as_secs_f64() * 1e7; // 100 ns units
+    let cores = crate::procs::cpu_count() as f64;
+    let prev: HashMap<(u32, i64), i64> = before.iter().map(|p| ((p.pid, p.create_time), p.cpu_time)).collect();
     let me = std::process::id();
     const SKIP: &[&str] = &[
         "system", "idle", "system idle process", "memory compression", "registry", "dwm.exe", "explorer.exe", "csrss.exe", "msmpeng.exe",
@@ -650,18 +639,19 @@ fn background_check() -> HealthCheck {
         "spoolsv.exe", "dllhost.exe", "nissrv.exe", "mpdefendercoreservice.exe", "vmmem", "vmmemwsl",
     ];
     let mut by_name: HashMap<String, (f32, u64)> = HashMap::new();
-    for (pid, p) in sys.processes() {
-        if pid.as_u32() == me {
+    for p in &after {
+        if p.pid == me || p.pid == 0 {
             continue;
         }
-        let name = p.name().to_string_lossy().to_string();
-        let lower = name.to_ascii_lowercase();
+        let lower = p.name.to_ascii_lowercase();
         if SKIP.contains(&lower.as_str()) || lower.starts_with("fx launcher") || lower.starts_with("nexuslaunch") {
             continue;
         }
-        let e = by_name.entry(name).or_default();
-        e.0 += p.cpu_usage() / cores;
-        e.1 += p.memory();
+        let used = prev.get(&(p.pid, p.create_time)).map_or(0, |b| (p.cpu_time - b).max(0));
+        let cpu = if elapsed > 0.0 { (used as f64 / elapsed * 100.0 / cores) as f32 } else { 0.0 };
+        let e = by_name.entry(p.name.clone()).or_default();
+        e.0 += cpu;
+        e.1 += p.working_set;
     }
     let mut heavy: Vec<(String, f32, u64)> = by_name
         .into_iter()
