@@ -65,6 +65,22 @@ export interface Callbacks {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const rad = (d: number) => (d * Math.PI) / 180;
+/** Share of the way to a target to move this frame, given the share per
+ * 60 Hz frame: the same speed at any refresh rate or frame time. */
+const ease = (k: number, dt: number) => 1 - Math.pow(1 - k, dt * 60);
+
+/** Last value written per element and property. Writing an unchanged style
+ * still costs the browser style work, and the frame loop writes every frame. */
+const written = new WeakMap<HTMLElement, Record<string, string>>();
+function put(el: HTMLElement, prop: string, v: string) {
+  let w = written.get(el);
+  if (!w) written.set(el, (w = {}));
+  if (w[prop] === v) return;
+  w[prop] = v;
+  if (prop === "cssText") el.style.cssText = v;
+  else if (prop === "text") el.textContent = v;
+  else el.style.setProperty(prop, v);
+}
 
 class Spring {
   x: number;
@@ -221,6 +237,8 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   const tab = q<HTMLElement>(".o-tab");
   const lab = q<HTMLElement>(".o-lab");
   const flash = q<HTMLElement>(".o-flash");
+  const labName = lab.querySelector("b") as HTMLElement;
+  const labMeta = lab.querySelector("span") as HTMLElement;
   const snd = new Crinkle();
   const crinkle = (v?: number, f?: number, l?: number) => snd.play(v, f, l);
 
@@ -237,6 +255,10 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   const st = { mode: "idle" as "idle" | "open" | "launch", peek: false, hover: -1, viaKey: false };
   let strips: HTMLElement[] = [];
   let cards: HTMLElement[] = [];
+  /** Per strip: front shade, back shade, crease. Per card: sheen, lifted shadow. */
+  let folds: HTMLElement[][] = [];
+  let sheens: HTMLElement[] = [];
+  let lifts: HTMLElement[] = [];
   let pops: Spring[] = [];
   let popWant: number[] = [];
   let hv: number[] = [];
@@ -253,6 +275,8 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   let hiddenCard = -1;
   let plane: HTMLElement | null = null;
   let trail: { x: number; y: number; t: number }[] = [];
+  /** Area the trail drew last frame (scene units): x0, y0, x1, y1. */
+  let trailBox: [number, number, number, number] | null = null;
   let flashUntil = 0;
   const spark: number[] = [];
   let sparkKind: "ft" | "cpu" = "cpu";
@@ -306,7 +330,7 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
       ? games
           .map(
             (g, k) =>
-              `<div class="ocard" data-k="${k}" title="${esc(g.name)}" style="width:${cw}px;height:${ch}px;background-image:url(&quot;${cssUrl(covers[k])}&quot;)"><i class="sheen"></i>${g.running ? '<i class="run"></i>' : ""}</div>`,
+              `<div class="ocard" data-k="${k}" title="${esc(g.name)}" style="width:${cw}px;height:${ch}px;background-image:url(&quot;${cssUrl(covers[k])}&quot;)"><i class="lift"></i><i class="gloss"><i class="sheen"></i></i>${g.running ? '<i class="run"></i>' : ""}</div>`,
           )
           .join("")
       : '<p class="empty">No games yet. Open the library to add some.</p>';
@@ -317,6 +341,12 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
     tilt.innerHTML = `<div class="s s1">${face("p1", teleH)}<div class="s s2">${face("p2 cards", `<div class="in">${cardsH}</div>`)}<div class="s s3">${face("p3", `<div class="in acts">${acts}</div>`)}</div></div></div>`;
     strips = [...tilt.querySelectorAll<HTMLElement>(".s")];
     cards = [...tilt.querySelectorAll<HTMLElement>(".ocard")];
+    folds = strips.map((el) => {
+      const [front, back] = [el.children[0], el.children[1]];
+      return [front.querySelector(":scope>.shade"), back.firstElementChild, front.querySelector(":scope>.crease")] as HTMLElement[];
+    });
+    sheens = cards.map((c) => c.querySelector(".sheen") as HTMLElement);
+    lifts = cards.map((c) => c.querySelector(".lift") as HTMLElement);
     const set = (el: HTMLElement, o: Record<string, number>) => Object.entries(o).forEach(([k, v]) => el.style.setProperty(k, `${v}px`));
     if (e === "top") {
       set(strips[0], { left: 0, top: 0, width: d.len, height: d.a });
@@ -334,7 +364,6 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
     const og = e === "top" ? "50% 0" : e === "left" ? "0 50%" : "100% 50%";
     strips.forEach((s) => (s.style.transformOrigin = og));
     tilt.style.transformOrigin = og;
-    dock.style.perspectiveOrigin = og;
     pops = games.map(() => new Spring(90, 260, 20));
     popWant = games.map(() => 90);
     hv = games.map(() => 0);
@@ -431,19 +460,22 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
       prev = a;
     }
     const tr = (i: number, sc: number) => `translate(${P[i][0]}px,${P[i][1]}px) rotate(${A[i]}deg) scale(${sc})`;
-    const dur = cfg.reduced ? 10 : 2100;
-    pl.animate(
-      [
-        { transform: tr(0, 1), clipPath: RECT, offset: 0 },
-        { transform: `translate(0,${-n[1] * 6}px) scale(.85)`, clipPath: HALF, offset: 0.1 },
-        { transform: tr(1, 0.6), clipPath: PL, offset: 0.24, easing: "ease-in" },
-        { transform: tr(2, 0.55), clipPath: PL, offset: 0.42 },
-        { transform: tr(3, 0.5), clipPath: PL, offset: 0.6 },
-        { transform: tr(4, 0.42), clipPath: PL, offset: 0.8 },
-        { transform: tr(5, 0.3), clipPath: PL, offset: 1 },
-      ],
-      { duration: dur, easing: "linear", fill: "forwards" },
-    );
+    // Reduced motion: the card just fades, so a launch still shows.
+    if (cfg.reduced) pl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: "ease-out", fill: "forwards" });
+    else {
+      pl.animate(
+        [
+          { transform: tr(0, 1), clipPath: RECT, offset: 0 },
+          { transform: `translate(0,${-n[1] * 6}px) scale(.85)`, clipPath: HALF, offset: 0.1 },
+          { transform: tr(1, 0.6), clipPath: PL, offset: 0.24, easing: "ease-in" },
+          { transform: tr(2, 0.55), clipPath: PL, offset: 0.42 },
+          { transform: tr(3, 0.5), clipPath: PL, offset: 0.6 },
+          { transform: tr(4, 0.42), clipPath: PL, offset: 0.8 },
+          { transform: tr(5, 0.3), clipPath: PL, offset: 1 },
+        ],
+        { duration: 2100, easing: "linear", fill: "forwards" },
+      );
+    }
     crinkle(0.25, 1800, 0.12);
     const id = games[k].id;
     const name = games[k].name;
@@ -466,7 +498,7 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
         hiddenCard = -1;
         kick();
       },
-      cfg.reduced ? 20 : 2200,
+      cfg.reduced ? 300 : 2200,
     );
     kick();
   }
@@ -706,37 +738,62 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   // ---------- frame ----------
   let raf = 0;
   let last = performance.now();
+  let inFrame = false;
+  let frames = 0;
+  let watchdog = 0;
+  /** Asks for a frame. From inside the loop `last` is kept, so the next step
+   * covers the whole frame interval, not just the time after this frame's work. */
   function kick() {
-    if (!raf) {
-      last = performance.now();
-      raf = requestAnimationFrame(frame);
-      // rAF is paused while the window is hidden; make sure one frame runs anyway.
-      const id = raf;
-      setTimeout(() => { if (raf === id) { cancelAnimationFrame(id); frame(performance.now()); } }, 120);
+    if (raf) return;
+    if (!inFrame) last = performance.now();
+    raf = requestAnimationFrame(frame);
+    // rAF is paused while the window is hidden; make sure a frame runs anyway.
+    if (!watchdog) {
+      const at = frames;
+      watchdog = window.setTimeout(() => {
+        watchdog = 0;
+        if (raf && frames === at) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+          frame(performance.now());
+        }
+      }, 120);
     }
   }
   function frame(now: number) {
     raf = 0;
-    const dt = Math.min(0.033, (now - last) / 1000);
+    frames++;
+    inFrame = true;
+    try {
+      step(now);
+    } finally {
+      inFrame = false;
+    }
+  }
+  function step(now: number) {
+    const dt = clamp((now - last) / 1000, 0, 0.033);
     last = now;
     const reduced = cfg.reduced;
     const d = dims();
     const sd = side();
     const { x0, mid } = anchor();
-    if (!sd) dock.style.cssText = `left:${x0}px;top:0;width:${d.len}px;height:${d.a}px`;
-    else dock.style.cssText = `left:${cfg.edge === "left" ? 0 : SW - d.a}px;top:${x0}px;width:${d.a}px;height:${d.len}px`;
+    const o = win ?? { x: 0, y: 0 };
+    // Read layout before this frame writes any style: a read after a write
+    // makes the browser lay the page out twice in one frame.
+    const hovR = st.mode === "open" && st.hover >= 0 && cards[st.hover] ? cards[st.hover].getBoundingClientRect() : null;
+    const planeR = plane && !reduced ? plane.getBoundingClientRect() : null;
+    put(dock, "cssText", !sd ? `left:${x0}px;top:0;width:${d.len}px;height:${d.a}px` : `left:${cfg.edge === "left" ? 0 : SW - d.a}px;top:${x0}px;width:${d.a}px;height:${d.len}px`);
     sp.forEach((s) => s.step(dt, reduced, () => crinkle()));
     const f = sp.map((s) => s.x);
     const vis = [f[0] < 89.5, f[0] < 89.5 && f[1] < 178.5, f[0] < 89.5 && f[1] < 178.5 && f[2] < 178.5];
     strips.forEach((el, i) => {
-      el.style.transform = rot(f[i]);
-      el.style.visibility = vis[i] ? "visible" : "hidden";
+      put(el, "transform", rot(f[i]));
+      put(el, "visibility", vis[i] ? "visible" : "hidden");
       const s = Math.abs(Math.sin(rad(f[i])));
-      const front = el.children[0] as HTMLElement;
-      const back = el.children[1] as HTMLElement;
-      (front.querySelector(":scope>.shade") as HTMLElement).style.opacity = (s * 0.85).toFixed(3);
-      (back.firstElementChild as HTMLElement).style.opacity = (s * 0.5 + (f[i] > 90 ? 0.1 : 0)).toFixed(3);
-      (front.querySelector(":scope>.crease") as HTMLElement).style.opacity = (s * 0.9).toFixed(3);
+      const [shade, backShade, crease] = folds[i];
+      put(shade, "opacity", (s * 0.85).toFixed(3));
+      put(backShade, "opacity", (s * 0.5 + (f[i] > 90 ? 0.1 : 0)).toFixed(3));
+      put(crease, "opacity", (s * 0.9).toFixed(3));
     });
     const c0 = Math.max(0, Math.cos(rad(f[0])));
     const c1 = Math.max(0, Math.cos(rad(f[1])));
@@ -769,16 +826,23 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
     // Tilt toward the cursor.
     const ta = !reduced && st.mode === "open" && ptr.x > -900 ? clamp(((sd ? ptr.y : ptr.x) - mid) / d.len, -1, 1) * 6 : 0;
     const tb = !reduced && st.mode === "open" && ptr.x > -900 ? clamp(((cfg.edge === "top" ? ptr.y : cfg.edge === "left" ? ptr.x : SW - ptr.x) - 200) / 400, -1, 1) * -3 : 0;
-    tiltA = reduced ? ta : lerp(tiltA, ta, 0.08);
-    tiltB = reduced ? tb : lerp(tiltB, tb, 0.08);
-    tilt.style.transform =
-      cfg.edge === "top" ? `rotateY(${tiltA}deg) rotateX(${tiltB}deg)` : `rotateX(${cfg.edge === "left" ? -tiltA : tiltA}deg) rotateY(${cfg.edge === "left" ? -tiltB : tiltB}deg)`;
+    tiltA = reduced ? ta : lerp(tiltA, ta, ease(0.08, dt));
+    tiltB = reduced ? tb : lerp(tiltB, tb, ease(0.08, dt));
+    put(
+      tilt,
+      "transform",
+      cfg.edge === "top" ? `rotateY(${tiltA}deg) rotateX(${tiltB}deg)` : `rotateX(${cfg.edge === "left" ? -tiltA : tiltA}deg) rotateY(${cfg.edge === "left" ? -tiltB : tiltB}deg)`,
+    );
 
     // Cast shadow.
     const so = (Math.min(1, vd / 40) * 0.6).toFixed(3);
-    if (cfg.edge === "top") psh.style.cssText = `opacity:${so};left:${x0 + 10}px;top:0;width:${d.len - 20}px;height:${vd}px;transform:translateY(14px)`;
+    if (cfg.edge === "top") put(psh, "cssText", `opacity:${so};left:${x0 + 10}px;top:0;width:${d.len - 20}px;height:${vd}px;transform:translateY(14px)`);
     else
-      psh.style.cssText = `opacity:${so};top:${x0 + 10}px;height:${d.len - 20}px;width:${vd}px;left:${cfg.edge === "left" ? 0 : SW - vd}px;transform:translateX(${cfg.edge === "left" ? 14 : -14}px)`;
+      put(
+        psh,
+        "cssText",
+        `opacity:${so};top:${x0 + 10}px;height:${d.len - 20}px;width:${vd}px;left:${cfg.edge === "left" ? 0 : SW - vd}px;transform:translateX(${cfg.edge === "left" ? 14 : -14}px)`,
+      );
 
     // Cards flip down one after another.
     let cardsBusy = false;
@@ -791,7 +855,7 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
       }
       pops[k].step(dt, reduced, () => {});
       const hvT = st.mode === "open" && st.hover === k ? 1 : 0;
-      hv[k] = reduced ? hvT : lerp(hv[k], hvT, 0.18);
+      hv[k] = reduced ? hvT : lerp(hv[k], hvT, ease(0.18, dt));
       if (!pops[k].settled || Math.abs(hv[k] - hvT) > 0.01) cardsBusy = true;
       const h = hv[k];
       let tx = 0;
@@ -800,60 +864,59 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
         ty = clamp((lastClient.x - (hoverRect.left + hoverRect.width / 2)) / (hoverRect.width / 2), -1, 1) * 14 * h;
         tx = -clamp((lastClient.y - (hoverRect.top + hoverRect.height / 2)) / (hoverRect.height / 2), -1, 1) * 10 * h;
       }
-      el.style.transform = `rotateX(${-pops[k].x}deg) translateZ(${h * 36}px) rotateX(${tx}deg) rotateY(${ty}deg) scale(${1 + h * 0.06})`;
-      el.style.boxShadow = `0 ${3 + h * 24}px ${5 + h * 28}px rgba(0,0,0,${(0.3 + h * 0.3).toFixed(2)})`;
-      el.style.visibility = pops[k].x > 88 || f[1] > 85 || hiddenCard === k ? "hidden" : "visible";
-      (el.firstElementChild as HTMLElement).style.backgroundPosition = `${100 - h * 60 - ty * 2}% 0`;
+      put(el, "transform", `rotateX(${-pops[k].x}deg) translateZ(${h * 36}px) rotateX(${tx}deg) rotateY(${ty}deg) scale(${1 + h * 0.06})`);
+      // The lifted shadow fades in on its own layer: animating a blurred
+      // box-shadow would repaint the card every frame.
+      put(lifts[k], "opacity", h.toFixed(3));
+      put(el, "visibility", pops[k].x > 88 || f[1] > 85 || hiddenCard === k ? "hidden" : "visible");
+      // The sheen is 2.6x the card's width; this matches the old
+      // background-position of (100 - h * 60 - ty * 2)%.
+      put(sheens[k], "transform", `translateX(${(-(100 - h * 60 - ty * 2) * (1.6 / 2.6)).toFixed(2)}%)`);
     });
 
-    // Hover label.
-    if (st.mode === "open" && st.hover >= 0 && cards[st.hover]) {
-      const r = cards[st.hover].getBoundingClientRect();
-      const o = win ?? { x: 0, y: 0 };
-      const cx = (r.left + r.width / 2 + o.x) / cfg.size;
-      const cy = (r.top + r.height / 2 + o.y) / cfg.size;
+    // Hover label (moved with a transform, so it never triggers layout).
+    if (hovR) {
+      const cx = Math.round(((hovR.left + hovR.width / 2 + o.x) / cfg.size) * 10) / 10;
+      const cy = Math.round(((hovR.top + hovR.height / 2 + o.y) / cfg.size) * 10) / 10;
       const sum = d.a + d.b + d.c;
-      lab.querySelector("b")!.textContent = games[st.hover].name;
-      lab.querySelector("span")!.textContent = games[st.hover].meta;
-      lab.style.opacity = "1";
-      if (cfg.edge === "top") {
-        lab.style.left = `${cx}px`;
-        lab.style.top = `${sum + 16}px`;
-        lab.style.transform = "translateX(-50%)";
-      } else if (cfg.edge === "left") {
-        lab.style.left = `${sum + 16}px`;
-        lab.style.top = `${cy}px`;
-        lab.style.transform = "translateY(-50%)";
-      } else {
-        lab.style.left = `${SW - sum - 16}px`;
-        lab.style.top = `${cy}px`;
-        lab.style.transform = "translate(-100%,-50%)";
-      }
-    } else lab.style.opacity = "0";
+      put(labName, "text", games[st.hover].name);
+      put(labMeta, "text", games[st.hover].meta);
+      put(lab, "opacity", "1");
+      put(
+        lab,
+        "transform",
+        cfg.edge === "top"
+          ? `translate(${cx}px,${sum + 16}px) translateX(-50%)`
+          : cfg.edge === "left"
+            ? `translate(${sum + 16}px,${cy}px) translateY(-50%)`
+            : `translate(${SW - sum - 16}px,${cy}px) translate(-100%,-50%)`,
+      );
+    } else put(lab, "opacity", "0");
 
     // Corner tab (never shown while pinned: the strip is the handle).
     const showTab = st.mode === "idle" && !cfg.pinned && !(cfg.inGame && !st.peek);
     const tabT = (st.peek || drag) && st.mode === "idle" ? 1 : 0;
-    tabH = reduced ? tabT : lerp(tabH, tabT, 0.15);
+    tabH = reduced ? tabT : lerp(tabH, tabT, ease(0.15, dt));
     const off = st.mode === "idle" ? d.a * (vis[0] ? c0 : 0) : 0;
     const ax = cfg.edge === "top" ? mid : cfg.edge === "left" ? 0 : SW;
     const ay = cfg.edge === "top" ? 0 : mid;
     const rr = cfg.edge === "top" ? 0 : cfg.edge === "left" ? -90 : 90;
-    tab.style.transform = `translate(${ax}px,${ay}px) rotate(${rr}deg) translate(0,${off - 4 + tabH * 8}px) scale(${1 + tabH * 0.22}) translate(-48px,0)`;
-    tab.style.opacity = showTab ? "1" : "0";
-    tab.style.pointerEvents = showTab ? "auto" : "none";
+    put(tab, "transform", `translate(${ax}px,${ay}px) rotate(${rr}deg) translate(0,${off - 4 + tabH * 8}px) scale(${1 + tabH * 0.22}) translate(-48px,0)`);
+    put(tab, "opacity", showTab ? "1" : "0");
+    put(tab, "pointer-events", showTab ? "auto" : "none");
 
     // Paper-plane trail.
     const trailBusy = !!plane || trail.length > 0;
     if (trailBusy) {
-      const o = win ?? { x: 0, y: 0 };
-      tc.clearRect(0, 0, trailCv.width, trailCv.height);
-      if (plane) {
-        const r = plane.getBoundingClientRect();
-        trail.push({ x: (r.left + r.width / 2 + o.x) / cfg.size, y: (r.top + r.height / 2 + o.y) / cfg.size, t: now });
-      }
+      // Clear only where the last frame drew, not the whole work area.
+      if (trailBox) tc.clearRect(trailBox[0] - 8, trailBox[1] - 8, trailBox[2] - trailBox[0] + 16, trailBox[3] - trailBox[1] + 16);
+      trailBox = null;
+      if (planeR) trail.push({ x: (planeR.left + planeR.width / 2 + o.x) / cfg.size, y: (planeR.top + planeR.height / 2 + o.y) / cfg.size, t: now });
       trail = trail.filter((p) => now - p.t < 1300);
       if (trail.length > 1) {
+        const xs = trail.map((p) => p.x);
+        const ys = trail.map((p) => p.y);
+        trailBox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
         tc.setLineDash([7, 9]);
         tc.lineWidth = 2.5;
         tc.lineCap = "round";
@@ -946,6 +1009,7 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
     },
     destroy() {
       cancelAnimationFrame(raf);
+      clearTimeout(watchdog);
       root.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       root.removeEventListener("pointerup", onUp);

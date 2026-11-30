@@ -2,6 +2,13 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## D1 Origami dock smoothness (2026-11-30)
+- Why the fly-away "didn't work" and hover felt instant: FX's "Reduced Motion / Performance Mode" was on in this PC's settings. The dock honours it by design (it doubles as the accessibility setting). Now, in that mode, the launched card fades out over 250 ms instead of vanishing, so a launch still shows.
+- Frame-loop fixes in `src/dock/engine.ts`: styles are written only when they change (`put`); layout is read at the start of a frame, before any writes; the hover shadow is a fixed shadow layer that fades (`.lift`) instead of a blurred box-shadow repainted every frame; the sheen moves by transform inside a clipped wrapper; the hover label moves by transform on its own layer; the trail canvas clears only where it drew; easing is frame-rate independent (`ease`); the frame step no longer gets shortened by each frame's own work (it could even go negative); one 120 ms watchdog replaces a timer per frame.
+- Removed `dock.style.perspectiveOrigin` in `build()`: the frame loop's `cssText` overwrote it every frame, so it never took effect (no visual change).
+- Sonnet review fixes: `last` still reset by kicks from inside a frame; label and sheen still repainting; full-canvas trail clears; per-frame timers.
+- Not measured: there is no way to watch the dock window's frame rate from here. Check by eye with Performance Mode off.
+
 ## A6 Smoothness budget (2026-11-30)
 - Each game's baseline shows a hitch allowance (frames of 50 ms or more, an hour) and how the last counted session did against it (`proof::Smoothness`). Allowance = (median + spread, spread at least 1 a minute, as in `noise_floor`) × 60, from up to 10 usable same-settings sessions before the last one; needs 3.
 - Also names which parts of the last session's frame times were slower than their normal range: typical frame, slowest 1%, slowest 0.1%. Bands are the session-to-session spread, clamped like `noise_floor` (the 0.1% low gets a 20% floor, being noisy).

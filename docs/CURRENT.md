@@ -103,13 +103,16 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W3 | Per-network shadow analysis (scans vs stalls) | pending | Needs W1 + W2 data |
 | W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | pending | Needs W0 passed, W3 evidence, and the Strict decision |
 | W5 | Network judge | pending | After W4 |
-| D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | pending | The user asked for this last. Cause found: FX's own Performance Mode (`reducedMotion`) is on in this PC's settings; Windows animation effects are on. Performance Mode makes the dock's fly-away 10 ms and hover/tilt instant by design. Decide with the user whether Performance Mode should keep the dock's cheap animations, then check 60 fps with it off |
-| Z | Present innovation ideas found along the way | pending | At the end |
+| D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | done | See PAST.md. The cause was FX's Performance Mode being on (by design it cuts the animations); turn it off for the full fly-away and hover. Frame-loop costs fixed; not measured by eye here |
+| Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 
 ## Ideas found along the way
 Collected for the end-of-queue presentation; not approved.
 - **Per-frame CPU vs GPU verdict.** PresentMon 2.6 already gives `MsCPUBusy` and `MsCPUWait` for every frame (seen in real output, 2026-11-30). Next to `MsGPUBusy`, that names the limit frame by frame, from the game's own frames, instead of from whole-PC load counters. Could make the bottleneck verdict sharper and per-moment (e.g. "graphics-limited in town, processor-limited in raids").
 - **"Expect a warm-up" before play.** A3 detects a driver update only after the session. The same fingerprint check at launch could tell the player before they queue for a raid: "Graphics driver updated: the first session will stutter while shaders rebuild; a few minutes somewhere quiet first helps." Cheap, uses data FX already has.
+- **Moments labelled by the game, not by load.** A5's kinds (graphics-busy, processor-busy) come from load, which follows the frame rate, so they're partly circular. Two fixes: the per-frame CPU/GPU split above, or the FX WoW addon writing the zone type (city, raid, open world) with a timestamp. The addon route needs the user's OK to change its Lua.
+- **Which apps go with worse sessions.** A7 records what runs beside each game. Over many sessions FX could say "sessions with X running had about twice the hitches" (worded as a pattern, not a cause), using A6's hitch counts.
+- **The dock checks its own smoothness.** The dock's frame loop already times every frame. If a PC can't hold 60 fps, it could drop its costliest touches (paper texture blend, sheen) by itself, instead of the user having to find Performance Mode.
 - **Latency without watching input.** `MsPCLatency` comes from the game's own Reflex markers (WoW has a low-latency setting), so FX can show latency without tracking keyboard or mouse at all. Click-to-photon needs input tracking, which FX keeps off.
 
 ## Roadmap phases and gates

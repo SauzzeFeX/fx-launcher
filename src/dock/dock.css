@@ -69,9 +69,11 @@ html.dock-window #root {
 /* cards strip */
 .ori .cards .in { justify-content: center; gap: 18px; }
 .ori.e-left .cards .in, .ori.e-right .cards .in { gap: 16px; }
-.ori .ocard { flex: none; position: relative; transform-origin: 50% 100%; border-radius: 4px; background-size: cover; background-position: center; cursor: pointer; will-change: transform; }
+.ori .ocard { flex: none; position: relative; transform-origin: 50% 100%; border-radius: 4px; background-size: cover; background-position: center; cursor: pointer; will-change: transform; box-shadow: 0 3px 5px rgba(0, 0, 0, 0.3); }
+.ori .ocard .lift { position: absolute; inset: 0; border-radius: 4px; box-shadow: 0 27px 33px rgba(0, 0, 0, 0.6); opacity: 0; pointer-events: none; will-change: opacity; }
 .ori .ocard::before { content: ""; position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.14) 0 49.6%, rgba(0, 0, 0, 0.24) 50%, rgba(0, 0, 0, 0.04)); }
-.ori .ocard .sheen { position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.32) 48%, transparent 62%); background-size: 260% 100%; mix-blend-mode: screen; pointer-events: none; }
+.ori .ocard .gloss { position: absolute; inset: 0; border-radius: 4px; overflow: hidden; pointer-events: none; }
+.ori .ocard .sheen { position: absolute; left: 0; top: 0; bottom: 0; width: 260%; background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.32) 48%, transparent 62%); mix-blend-mode: screen; will-change: transform; }
 .ori .ocard .run { position: absolute; left: 6px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35), 0 0 10px #34d399; }
 .ori .empty { font: 500 13px var(--font-ui); opacity: 0.7; text-align: center; max-width: 340px; }
 
@@ -94,7 +96,7 @@ html.dock-window #root {
 .ori.e-left .o-tab span { transform: rotate(90deg) translateX(2px); }
 .ori.e-right .o-tab span { transform: rotate(-90deg) translateX(-2px); }
 
-.ori .o-lab { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; background: var(--o-p1); color: var(--o-ink1); padding: 8px 12px; border-radius: 3px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4); opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
+.ori .o-lab { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; background: var(--o-p1); color: var(--o-ink1); padding: 8px 12px; border-radius: 3px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4); opacity: 0; transition: opacity 0.2s; white-space: nowrap; will-change: transform, opacity; }
 .ori .o-lab b { display: block; font: 700 17px var(--o-display); }
 .ori .o-lab span { font: 500 12px var(--o-mono); opacity: 0.7; }
 .ori .plane { position: absolute; z-index: 7; pointer-events: none; background-size: cover; background-position: center; transform-origin: 50% 50%; }
