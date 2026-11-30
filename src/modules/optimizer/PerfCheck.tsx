@@ -496,11 +496,18 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
                   </tr>
                 ))}
                 <tr>
-                  <td className="pr-4 whitespace-nowrap text-zinc-500">Busiest other program</td>
-                  <td className="pr-4 text-right">–</td>
+                  <td className="pr-4 align-top whitespace-nowrap text-zinc-500">Busiest other program</td>
+                  <td className="pr-4 text-right align-top">–</td>
                   {bb.moments.map((m) => (
-                    <td key={m.t} className="max-w-[9rem] truncate pr-4 text-right" title={m.topProgram ?? undefined}>
-                      {m.topProgram ? `${m.topProgram} (${(m.topProgramCpu ?? 0).toFixed(1)}%)` : "–"}
+                    <td key={m.t} className="pr-4 text-right align-top" title={m.topProgram ?? undefined}>
+                      {m.topProgram ? (
+                        <>
+                          <div className="ml-auto max-w-[8rem] truncate">{m.topProgram}</div>
+                          <div className="text-zinc-500">{(m.topProgramCpu ?? 0).toFixed(1)}%</div>
+                        </>
+                      ) : (
+                        "–"
+                      )}
                     </td>
                   ))}
                 </tr>
