@@ -279,29 +279,20 @@ fn is_format_char(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
 }
 
-/// Records whose UI load ended inside the session, combined: averages
-/// weighted by frames, peaks and boss-fight averages by their highest.
+/// Records whose UI load ended inside the session. WoW's profiler numbers
+/// don't restart on /reload (a peak repeated exactly across one), so the
+/// last record already covers the whole game run: its addon numbers are
+/// used as they are. Frames and seconds are the addon's own per-load
+/// counters, so those are summed.
 fn combine(records: &[Record], since: i64, until: i64) -> Option<AddonStats> {
     let picked: Vec<&Record> = records.iter().filter(|r| r.stop >= since && r.stop <= until && r.start <= r.stop).collect();
-    if picked.is_empty() {
-        return None;
-    }
+    // Prefer the latest load that has numbers (the profiler may have been off
+    // for the last one); frames break ties between identical times.
+    let last = picked.iter().max_by_key(|r| (!r.addons.is_empty(), r.stop, r.start, r.frames))?;
     let frames: u64 = picked.iter().map(|r| r.frames).sum();
     let secs: f64 = picked.iter().map(|r| r.secs).sum();
-    let mut by: std::collections::HashMap<&str, (f64, f32, f32)> = std::collections::HashMap::new();
-    for r in &picked {
-        let w = r.frames.max(1);
-        for (name, avg, peak, boss) in &r.addons {
-            let b = by.entry(name.as_str()).or_default();
-            b.0 += *avg as f64 * w as f64;
-            b.1 = b.1.max(*peak);
-            b.2 = b.2.max(*boss);
-        }
-    }
-    // An addon missing from a load ran 0 ms then, so divide by all frames.
-    let all = picked.iter().map(|r| r.frames.max(1)).sum::<u64>() as f64;
     let mut addons: Vec<AddonTime> =
-        by.into_iter().map(|(name, (sum, peak, boss))| AddonTime { name: name.into(), avg_ms: (sum / all) as f32, peak_ms: peak, boss_ms: boss }).collect();
+        last.addons.iter().map(|(name, avg, peak, boss)| AddonTime { name: name.clone(), avg_ms: *avg, peak_ms: *peak, boss_ms: *boss }).collect();
     addons.sort_by(|a, b| b.avg_ms.total_cmp(&a.avg_ms).then_with(|| b.peak_ms.total_cmp(&a.peak_ms)).then_with(|| a.name.cmp(&b.name)));
     let total_ms = addons.iter().map(|a| a.avg_ms).sum();
     let more = addons.len().saturating_sub(TOP) as u32;
@@ -488,16 +479,22 @@ FXLauncherDB = {
         assert_eq!(s.loads, 2);
         assert!(s.profiler_on);
         assert!((s.frame_ms.unwrap() - 10.0).abs() < 1e-3);
+        // The profiler carries across /reload, so the last load's numbers
+        // already cover the run; they aren't averaged with earlier loads.
         assert_eq!(s.addons[0].name, "BigWigs");
-        assert!((s.addons[0].avg_ms - 0.3).abs() < 1e-4);
+        assert!((s.addons[0].avg_ms - 0.4).abs() < 1e-4);
         assert_eq!(s.addons[0].peak_ms, 9.0);
-        assert_eq!(s.addons[0].boss_ms, 0.9);
-        // Details ran in only one of the two loads.
-        let d = s.addons.iter().find(|a| a.name == "Details").unwrap();
-        assert!((d.avg_ms - 0.05).abs() < 1e-4);
-        assert!(s.addons.iter().all(|a| a.name != "Old"));
-        assert!((s.total_ms - (0.3 + 0.05 + 0.025)).abs() < 1e-4);
+        assert_eq!(s.addons[0].boss_ms, 0.0);
+        // Details was turned off before the last load.
+        assert!(s.addons.iter().all(|a| a.name != "Details" && a.name != "Old"));
+        assert!((s.total_ms - (0.4 + 0.05)).abs() < 1e-4);
         assert!(combine(&recs, 5000, 6000).is_none());
+        // A later load without numbers doesn't hide the earlier one's.
+        let mut more = recs.clone();
+        more.extend(parse_saved("\"FXP1;2310;2350;100;1.0;0\""));
+        let s = combine(&more, 900, 2400).unwrap();
+        assert_eq!(s.loads, 3);
+        assert!((s.addons[0].avg_ms - 0.4).abs() < 1e-4);
     }
 
     #[test]
@@ -525,8 +522,10 @@ FXLauncherDB = {
             std::fs::write(sv.join("FXLauncher.lua"), format!("FXLauncherDB = {{ [\"s\"] = {{ \"{rec}\" }} }}")).unwrap();
         }
         let s = session_stats(&item(&ed), 900, 2000).unwrap();
+        // Both folders were read; the later record covers the whole run.
         assert_eq!(s.loads, 2);
-        assert_eq!(s.addons.len(), 2);
+        assert_eq!(s.addons.len(), 1);
+        assert_eq!(s.addons[0].name, "A");
         let json = serde_json::to_string(&s).unwrap();
         assert!(!json.contains("111") && !json.contains("222"), "account names must not leak: {json}");
         let _ = std::fs::remove_dir_all(ed.parent().unwrap());
