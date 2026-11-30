@@ -1,0 +1,9 @@
+## Interface: {INTERFACE}
+## Title: FX Launcher
+## Notes: Saves WoW's own per-addon timings when you log out, for FX Launcher's performance reports. Changes no settings.
+## Author: FX Launcher
+## Version: {VERSION}
+## X-FX-Launcher: {VERSION}
+## SavedVariables: FXLauncherDB
+
+FXLauncher.lua

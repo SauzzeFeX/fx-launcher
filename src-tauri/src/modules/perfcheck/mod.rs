@@ -350,6 +350,10 @@ pub struct Report {
     /// Measured automatically during normal play, not a check the user started.
     #[serde(default)]
     pub auto: bool,
+    /// WoW only: time per frame by addon, from the FX companion addon's
+    /// saved file. None for other games, or when nothing was saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addons: Option<crate::wow_addon::AddonStats>,
 }
 
 /// Bumped when a change makes frame numbers incomparable with older reports.
@@ -702,6 +706,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         black_box: blackbox::black_box(samples, &counted, &stutter),
         frames_v: FRAMES_VERSION,
         auto: ctx.auto,
+        addons: None,
     }
 }
 
@@ -1351,7 +1356,12 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         act.ending.store(true, Ordering::SeqCst);
         act.auto.load(Ordering::SeqCst)
     };
-    let report = build_report(&ctx, &samples, false);
+    let mut report = build_report(&ctx, &samples, false);
+    // WoW saves the companion addon's numbers when the player logs out,
+    // which is before the game closes. Only loads that ended during this
+    // session count.
+    let until = now_unix();
+    report.addons = crate::wow_addon::session_stats(item, until - fs.elapsed().as_secs() as i64 - 60, until + 60);
     // A background session that can't teach anything (too short, no frame
     // timing) isn't kept, so quick launches don't fill the list.
     if ctx.auto && !super::proof::usable(&report) {

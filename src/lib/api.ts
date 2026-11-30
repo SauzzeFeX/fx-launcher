@@ -332,6 +332,35 @@ export interface PerfReport {
   frameTiming?: string;
   /** Measured automatically during normal play. */
   auto?: boolean;
+  /** WoW only: time per frame by addon, from the FX companion addon. */
+  addons?: AddonStats | null;
+}
+
+/** One addon's time per frame over a WoW session, from WoW's own profiler. */
+export interface AddonTime {
+  name: string;
+  avgMs: number;
+  peakMs: number;
+  /** 0 when there were no boss encounters. */
+  bossMs: number;
+}
+
+export interface AddonStats {
+  /** UI loads combined (each login or /reload). */
+  loads: number;
+  profilerOn: boolean;
+  /** Average frame time counted by the FX addon, ms. */
+  frameMs: number | null;
+  totalMs: number;
+  addons: AddonTime[];
+  /** Addons with time that weren't listed. */
+  more: number;
+}
+
+export interface WowAddonStatus {
+  itemId: number;
+  game: string;
+  state: "missing" | "outdated" | "installed" | "foreign";
 }
 
 export type ProofVerdict = "helped" | "no_change" | "worse" | "not_enough";
@@ -447,6 +476,9 @@ export const api = {
   perfReports: () => invoke<PerfReport[]>("perf_reports"),
   perfDeleteReport: (id: number) => invoke<void>("perf_delete_report", { id }),
   perfBaselines: () => invoke<Baseline[]>("perf_baselines"),
+  wowAddonStatus: () => invoke<WowAddonStatus[]>("wow_addon_status"),
+  /** Installs or updates (install: true) or removes the FX addon. */
+  wowAddonSet: (id: number, install: boolean) => invoke<WowAddonStatus>("wow_addon_set", { id, install }),
   optimizerRunScanCommand: () => invoke<CommandOutput>("optimizer_run_scan_command"),
 };
 

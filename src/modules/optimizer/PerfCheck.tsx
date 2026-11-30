@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { Activity, ChevronDown, ChevronRight, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Section } from "../../views/SettingsView";
 import { Toggle } from "../../components/LaunchProfileModal";
-import { api, errorText, type Baseline, type BlackBox, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings } from "../../lib/api";
+import { api, errorText, type AddonStats, type Baseline, type BlackBox, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
 
@@ -51,6 +51,8 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
   const [starting, setStarting] = useState(false);
   const [proofs, setProofs] = useState<ProofResult[]>([]);
   const [baselines, setBaselines] = useState<Baseline[]>([]);
+  const [wow, setWow] = useState<WowAddonStatus[]>([]);
+  const loadWow = () => api.wowAddonStatus().then(setWow).catch(() => {});
   const loadProofs = () => api.proofResults().then(setProofs).catch(() => {});
 
   const games = useMemo(
@@ -72,6 +74,7 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
       .catch((e) => toast(`Couldn't load past checks: ${errorText(e)}`, "error"));
     loadProofs();
     api.perfBaselines().then(setBaselines).catch(() => {});
+    loadWow();
   }, [version, toast]);
 
   useEffect(() => {
@@ -147,6 +150,8 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
         </div>
       )}
 
+      <WowAddons statuses={wow} reload={loadWow} />
+
       <NormalRange baselines={baselines} />
 
       {proofs.length > 0 && <ProofList proofs={proofs} reload={loadProofs} />}
@@ -154,7 +159,16 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
       {shown.length > 0 && (
         <div className="grid gap-2">
           {shown.map((r) => (
-            <ReportRow key={r.id} r={r} proofs={proofs} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onDelete={() => remove(r.id)} />
+            <ReportRow
+              key={r.id}
+              r={r}
+              proofs={proofs}
+              wow={wow.find((w) => w.itemId === r.itemId)}
+              reloadWow={loadWow}
+              open={open === r.id}
+              onToggle={() => setOpen(open === r.id ? null : r.id)}
+              onDelete={() => remove(r.id)}
+            />
           ))}
         </div>
       )}
@@ -274,7 +288,23 @@ function VerdictIcon({ v }: { v: PerfVerdict }) {
   return <Gauge size={17} className="shrink-0 text-zinc-400" />;
 }
 
-function ReportRow({ r, proofs, open, onToggle, onDelete }: { r: PerfReport; proofs: ProofResult[]; open: boolean; onToggle: () => void; onDelete: () => void }) {
+function ReportRow({
+  r,
+  proofs,
+  wow,
+  reloadWow,
+  open,
+  onToggle,
+  onDelete,
+}: {
+  r: PerfReport;
+  proofs: ProofResult[];
+  wow?: WowAddonStatus;
+  reloadWow: () => void;
+  open: boolean;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
   return (
     <div className="rounded-xl bg-white/[0.03] inner-line">
       <button className="flex w-full items-center gap-3 px-4 py-2.5 text-left" onClick={onToggle} aria-expanded={open}>
@@ -285,12 +315,24 @@ function ReportRow({ r, proofs, open, onToggle, onDelete }: { r: PerfReport; pro
         <span className="w-24 text-right text-[11.5px] text-zinc-500">{formatRelative(r.createdAt)}</span>
         <ChevronDown size={14} className={`text-zinc-500 transition-transform ${open ? "" : "-rotate-90"}`} />
       </button>
-      {open && <ReportView r={r} proofs={proofs} onDelete={onDelete} />}
+      {open && <ReportView r={r} proofs={proofs} wow={wow} reloadWow={reloadWow} onDelete={onDelete} />}
     </div>
   );
 }
 
-function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResult[]; onDelete: () => void }) {
+function ReportView({
+  r,
+  proofs,
+  wow,
+  reloadWow,
+  onDelete,
+}: {
+  r: PerfReport;
+  proofs: ProofResult[];
+  wow?: WowAddonStatus;
+  reloadWow: () => void;
+  onDelete: () => void;
+}) {
   const since = proofs.flatMap((p) => p.games.filter((g) => g.afterIds.includes(r.id) && g.verdict !== "not_enough").map((g) => ({ id: p.experiment.id, label: p.experiment.label, g })));
   const important = r.findings.filter((f) => f.important);
   const other = r.findings.filter((f) => !f.important);
@@ -415,6 +457,17 @@ function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResul
           ))}
         </div>
       )}
+
+      {r.addons ? (
+        <AddonTimes a={r.addons} />
+      ) : wow && (wow.state === "missing" || wow.state === "outdated") ? (
+        <WowAddonAlert s={wow} reload={reloadWow} />
+      ) : wow?.state === "installed" ? (
+        <p className="text-[12px] text-zinc-500">
+          No addon times for this session. WoW saves them when you log out, exit or /reload, so a check stopped while you're
+          still logged in has none.
+        </p>
+      ) : null}
 
       {r.notes.length > 0 && (
         <ul className="grid gap-0.5 text-[11.5px] text-zinc-500">
@@ -914,6 +967,150 @@ function ProofList({ proofs, reload }: { proofs: ProofResult[]; reload: () => vo
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The FX companion addon, per WoW edition in the library. */
+function WowAddons({ statuses, reload }: { statuses: WowAddonStatus[]; reload: () => void }) {
+  if (statuses.length === 0) return null;
+  return (
+    <div className="grid gap-2">
+      {statuses.map((s) =>
+        s.state === "missing" || s.state === "outdated" ? (
+          <WowAddonAlert key={s.itemId} s={s} reload={reload} />
+        ) : (
+          <div key={s.itemId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-white/[0.03] px-4 py-2.5 text-[12.5px] inner-line">
+            <span className="text-zinc-200">{s.game}:</span>
+            <span className="min-w-0 flex-1 text-zinc-400">
+              {s.state === "foreign"
+                ? "another addon named FXLauncher is installed, so FX Launcher leaves it alone and can't show addon times."
+                : "FX addon installed. WoW's reports show time per frame by addon after you log out."}
+            </span>
+            {s.state === "installed" && <AddonButton s={s} install={false} reload={reload} />}
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+function WowAddonAlert({ s, reload }: { s: WowAddonStatus; reload: () => void }) {
+  const outdated = s.state === "outdated";
+  return (
+    <div className="grid gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-4 py-3">
+      <div className="flex items-start gap-2.5">
+        <TriangleAlert size={16} className="mt-0.5 shrink-0 text-amber-300" />
+        <div className="grid min-w-0 flex-1 gap-1">
+          <p className="text-[13px] text-zinc-100">
+            {outdated
+              ? `${s.game}: the FX addon needs updating for this WoW version, or WoW may skip it as out of date.`
+              : `${s.game}: the FX addon isn't installed, so reports can't show which addons take frame time.`}
+          </p>
+          <p className="text-[12px] leading-relaxed text-zinc-400">
+            It adds one small folder, Interface\AddOns\FXLauncher. When you log out, it saves WoW's own per-addon timings, and
+            FX Launcher reads them after WoW closes. FX Launcher never talks to the running game. If WoW is open, type /reload
+            after installing.
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 pl-[26px]">
+        <AddonButton s={s} install reload={reload} />
+        {outdated && <AddonButton s={s} install={false} reload={reload} />}
+      </div>
+    </div>
+  );
+}
+
+function AddonButton({ s, install, reload }: { s: WowAddonStatus; install: boolean; reload: () => void }) {
+  const toast = useStore((st) => st.toast);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      await api.wowAddonSet(s.itemId, install);
+      toast(
+        install
+          ? `FX addon ${s.state === "missing" ? "installed" : "updated"} for ${s.game}. If WoW is open, type /reload.`
+          : `FX addon removed from ${s.game}. WoW stops loading it at the next login or /reload.`,
+        "success",
+      );
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(false);
+      reload();
+    }
+  };
+  const label = !install ? "Remove FX addon" : s.state === "outdated" ? "Update FX addon" : "Install FX addon";
+  return (
+    <button className={`btn ${install ? "btn-primary" : ""} !py-1 text-[12px]`} onClick={run} disabled={busy}>
+      {busy && <Loader2 size={13} className="animate-spin" />} {label}
+    </button>
+  );
+}
+
+function ms(v: number) {
+  return v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2);
+}
+
+/** Time per frame by addon, from WoW's own profiler via the FX addon. */
+function AddonTimes({ a }: { a: AddonStats }) {
+  const [all, setAll] = useState(false);
+  if (!a.profilerOn) {
+    return (
+      <p className="text-[12px] text-zinc-500">
+        WoW didn't report addon times for this session: its addon profiler was off, or this edition of WoW doesn't have one.
+      </p>
+    );
+  }
+  if (a.addons.length === 0) return <p className="text-[12px] text-zinc-500">No addon took measurable time this session.</p>;
+  const pct = (v: number) => Math.round((v / (a.frameMs ?? 1)) * 1000) / 10;
+  const boss = a.addons.some((x) => x.bossMs > 0);
+  const rows = all ? a.addons : a.addons.slice(0, 8);
+  return (
+    <div className="grid gap-2">
+      <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Addons: time per frame</div>
+      <p className="text-[12.5px] text-zinc-300">
+        All addons together: {ms(a.totalMs)} ms per frame
+        {a.frameMs ? `, ${pct(a.totalMs)}% of the average frame (${ms(a.frameMs)} ms)` : ""}.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[12px] tabular-nums">
+          <thead className="text-left text-zinc-500">
+            <tr>
+              <th className="py-1 pr-3 font-medium">Addon</th>
+              <th className="py-1 pr-3 text-right font-medium">Average</th>
+              <th className="py-1 pr-3 text-right font-medium">Longest frame</th>
+              {boss && <th className="py-1 text-right font-medium">Boss fights</th>}
+            </tr>
+          </thead>
+          <tbody className="text-zinc-300">
+            {rows.map((x) => (
+              <tr key={x.name} className="border-t border-white/[0.04]">
+                <td className="max-w-[16rem] truncate py-1 pr-3" title={x.name}>
+                  {x.name}
+                </td>
+                <td className="py-1 pr-3 text-right">
+                  {ms(x.avgMs)} ms{a.frameMs ? ` (${pct(x.avgMs)}%)` : ""}
+                </td>
+                <td className="py-1 pr-3 text-right">{ms(x.peakMs)} ms</td>
+                {boss && <td className="py-1 text-right">{x.bossMs > 0 ? `${ms(x.bossMs)} ms` : "-"}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {a.addons.length > 8 && (
+        <button className="justify-self-start text-[12px] text-zinc-400 hover:text-zinc-200" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${a.addons.length}`}
+        </button>
+      )}
+      <p className="text-[11px] text-zinc-500">
+        From WoW's own addon profiler, saved by the FX addon when you logged out
+        {a.loads > 1 ? ` (${a.loads} logins or reloads combined)` : ""}.{a.more > 0 ? ` ${a.more} more addons took less time.` : ""}{" "}
+        Measurements only: an addon that takes time isn't necessarily what caused a stutter.
+      </p>
     </div>
   );
 }

@@ -95,11 +95,11 @@ pub fn parse_build_info(src: &str) -> Vec<BuildRow> {
         .collect()
 }
 
-fn build_rows(dir: &Path) -> Vec<BuildRow> {
+pub(crate) fn build_rows(dir: &Path) -> Vec<BuildRow> {
     std::fs::read_to_string(dir.join(".build.info")).map(|s| parse_build_info(&s)).unwrap_or_default()
 }
 
-fn flavor_product(dir: &Path) -> Option<String> {
+pub(crate) fn flavor_product(dir: &Path) -> Option<String> {
     let src = std::fs::read_to_string(dir.join(".flavor.info")).ok()?;
     let p = src.lines().map(str::trim).filter(|l| !l.is_empty()).nth(1)?.to_ascii_lowercase();
     valid_code(&p).then_some(p)

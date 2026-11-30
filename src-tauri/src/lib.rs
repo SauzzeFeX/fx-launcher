@@ -11,6 +11,7 @@ mod procs;
 mod scanners;
 mod tray;
 mod versions;
+mod wow_addon;
 mod win;
 
 use std::collections::HashSet;
@@ -171,6 +172,8 @@ pub fn run() {
             commands::perf_reports,
             commands::perf_delete_report,
             commands::perf_baselines,
+            commands::wow_addon_status,
+            commands::wow_addon_set,
             commands::game_info,
             commands::check_updates_now,
             commands::set_variant,

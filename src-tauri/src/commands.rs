@@ -663,6 +663,55 @@ pub fn perf_baselines(state: State<'_, AppState>) -> CmdResult<Vec<crate::module
     Ok(crate::modules::proof::baselines(&perfcheck::reports(&state).map_err(err)?))
 }
 
+/// The FX companion addon's state in each WoW edition in the library.
+#[tauri::command]
+pub async fn wow_addon_status(state: State<'_, AppState>) -> CmdResult<Vec<crate::wow_addon::Status>> {
+    let items = state.db.list_items().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || items.iter().filter(|i| !i.hidden).filter_map(crate::wow_addon::status).collect())
+        .await
+        .map_err(err)
+}
+
+/// Installs, updates ("install" again) or removes the companion addon.
+/// Writes only FX's own addon folder, on the user's click; logged.
+#[tauri::command]
+pub async fn wow_addon_set(state: State<'_, AppState>, id: i64, install: bool) -> CmdResult<crate::wow_addon::Status> {
+    let item = state.db.get_item(id).map_err(err)?.ok_or("That game is no longer in your library.")?;
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let before = crate::wow_addon::status(&item).ok_or("This isn't a World of Warcraft game.")?;
+        if !install && before.state == "missing" {
+            // Nothing installed: at most clears a leftover file. Not a change worth logging.
+            crate::wow_addon::remove(&item)?;
+            return crate::wow_addon::status(&item).ok_or_else(|| "This isn't a World of Warcraft game.".to_string());
+        }
+        let (action, res) = if install {
+            (if before.state == "outdated" { "wow_addon_update" } else { "wow_addon_install" }, crate::wow_addon::install(&item))
+        } else {
+            ("wow_addon_remove", crate::wow_addon::remove(&item))
+        };
+        let (reason, expected, rollback) = if install {
+            (
+                "You clicked Install FX addon.",
+                "WoW reports show time per frame by addon after you log out.",
+                "Remove FX addon on the PC Health Check page; WoW stops loading it at the next login or /reload.",
+            )
+        } else {
+            ("You clicked Remove FX addon.", "WoW reports stop showing addon times.", "Install FX addon again.")
+        };
+        let event = if res.is_ok() { Event::Applied } else { Event::Failed };
+        let e = Entry::new(action, event, Scope::Persistent, Authorization::Click).item(item.id).why(reason, expected, rollback);
+        interventions::log(&db, match &res {
+            Ok(()) => e.outcome("Done."),
+            Err(m) => e.outcome(m.clone()),
+        });
+        res?;
+        crate::wow_addon::status(&item).ok_or_else(|| "This isn't a World of Warcraft game.".to_string())
+    })
+    .await
+    .map_err(err)?
+}
+
 #[tauri::command]
 pub fn perf_delete_report(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
     state.db.delete_perf_report(id).map_err(err)

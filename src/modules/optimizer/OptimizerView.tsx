@@ -280,6 +280,9 @@ const ACTION_LABEL: Record<string, string> = {
   after_command: "Your after command",
   user_commands: "Your before/after commands",
   scan_command: "Your external scan",
+  wow_addon_install: "FX addon installed",
+  wow_addon_update: "FX addon updated",
+  wow_addon_remove: "FX addon removed",
 };
 const EVENT_LABEL: Record<Intervention["event"], string> = { applied: "Done", reverted: "Undone", skipped: "Skipped", failed: "Failed" };
 const AUTH_LABEL: Record<Intervention["authorization"], string> = {

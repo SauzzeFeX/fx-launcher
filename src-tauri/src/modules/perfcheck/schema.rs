@@ -123,6 +123,13 @@ mod tests {
             black_box: None,
             frames_v: 2,
             auto: false,
+            // Addon names are free text from the player's PC: must not reach the summary.
+            addons: Some(crate::wow_addon::AddonStats {
+                loads: 1,
+                profiler_on: true,
+                addons: vec![crate::wow_addon::AddonTime { name: secret.into(), avg_ms: 1.0, ..Default::default() }],
+                ..Default::default()
+            }),
         }
     }
 
