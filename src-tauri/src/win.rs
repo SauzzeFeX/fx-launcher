@@ -254,6 +254,50 @@ pub fn shell_open(target: &str, args: Option<&str>, dir: Option<&str>) -> Result
     Ok(())
 }
 
+/// Runs `exe args` as administrator: Windows shows its permission prompt,
+/// then this waits (up to `timeout`) and returns the exit code. Saying no
+/// to the prompt returns an error that says so.
+pub fn run_elevated(exe: &str, args: &str, timeout: std::time::Duration) -> Result<u32> {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    let file = wide(OsStr::new(exe));
+    let params = wide(OsStr::new(args));
+    let verb = wide(OsStr::new("runas"));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: PCWSTR(verb.as_ptr()),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(params.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if let Err(e) = ShellExecuteExW(&mut info) {
+            if e.code() == ERROR_CANCELLED.to_hresult() {
+                return Err(anyhow!("Windows asked for permission and it wasn't given, so nothing was changed."));
+            }
+            return Err(anyhow!("couldn't start the change: {e}"));
+        }
+        let h = info.hProcess;
+        if h.is_invalid() {
+            return Err(anyhow!("couldn't follow the change after starting it"));
+        }
+        let waited = WaitForSingleObject(h, timeout.as_millis().min(u32::MAX as u128) as u32);
+        let mut code = 0u32;
+        let got = GetExitCodeProcess(h, &mut code);
+        let _ = CloseHandle(h);
+        if waited != WAIT_OBJECT_0 {
+            return Err(anyhow!("the change took too long and was abandoned"));
+        }
+        got.map_err(|e| anyhow!("couldn't read the result: {e}"))?;
+        Ok(code)
+    }
+}
+
 /// Opens Explorer with the file selected.
 pub fn reveal_in_explorer(path: &Path) -> Result<()> {
     use std::os::windows::process::CommandExt;

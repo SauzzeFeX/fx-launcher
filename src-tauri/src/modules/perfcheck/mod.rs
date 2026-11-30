@@ -4,6 +4,7 @@
 //! It only reads system-wide counters (see `sys`); nothing is injected into
 //! or changed in the game, and playtime tracking / boost reverts are untouched.
 
+pub mod frames;
 pub mod sys;
 
 use std::collections::{HashMap, HashSet};
@@ -61,6 +62,8 @@ pub struct Sample {
     /// Processor speed vs. its normal (base) speed, 100 = normal.
     pub disk: Option<f32>,
     pub battery: bool,
+    /// Frame times this second, in 1/100 ms (empty without frame timing).
+    pub frames: Vec<u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +202,13 @@ pub struct Point {
     pub thread: Option<u8>,
     pub cpu: Option<u8>,
     pub counted: bool,
+    #[serde(default)]
+    pub fps: Option<f32>,
+    /// Slowest frame in this stretch, ms.
+    #[serde(default)]
+    pub worst_ms: Option<f32>,
+    #[serde(default)]
+    pub stutters: u32,
 }
 
 fn avg(v: impl Iterator<Item = f32>) -> Option<f32> {
@@ -211,7 +221,7 @@ fn avg(v: impl Iterator<Item = f32>) -> Option<f32> {
 }
 
 /// Averages the whole session into at most `max` points for the chart.
-pub fn downsample(samples: &[Sample], counted: &HashSet<usize>, max: usize) -> Vec<Point> {
+pub fn downsample(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32], max: usize) -> Vec<Point> {
     if samples.is_empty() || max == 0 {
         return Vec::new();
     }
@@ -222,12 +232,16 @@ pub fn downsample(samples: &[Sample], counted: &HashSet<usize>, max: usize) -> V
         .map(|(ci, chunk)| {
             let r = |x: Option<f32>| x.map(|v| v.round().clamp(0.0, 100.0) as u8);
             let n_counted = (0..chunk.len()).filter(|i| counted.contains(&(ci * per + i))).count();
+            let all: Vec<u16> = chunk.iter().flat_map(|s| s.frames.iter().copied()).collect();
             Point {
                 t: chunk[0].t.max(0.0) as u32,
                 gpu: r(avg(chunk.iter().filter_map(|s| s.gpu))),
                 thread: r(avg(chunk.iter().filter_map(|s| s.thread))),
                 cpu: r(avg(chunk.iter().filter_map(|s| s.cpu))),
                 counted: n_counted * 2 >= chunk.len(),
+                fps: frames::fps_of(&all).map(|f| f.round()),
+                worst_ms: all.iter().max().map(|&w| (w as f32 / frames::UNIT * 10.0).round() / 10.0),
+                stutters: stutters.get(ci * per..(ci * per + chunk.len()).min(stutters.len())).map_or(0, |s| s.iter().sum()),
             }
         })
         .collect()
@@ -257,6 +271,8 @@ pub struct Stats {
     pub avg_thread: Option<f32>,
     pub peak_vram: Option<f32>,
     pub peak_ram: Option<f32>,
+    #[serde(default)]
+    pub frames: Option<frames::FrameStats>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -283,6 +299,9 @@ pub struct Report {
     pub findings: Vec<Finding>,
     pub notes: Vec<String>,
     pub timeline: Vec<Point>,
+    /// "ok" | "not_enabled" | "missing" | "failed" | "no_frames"; empty in old reports.
+    #[serde(default)]
+    pub frame_timing: String,
 }
 
 /// Everything about the session that isn't a per-second sample.
@@ -304,6 +323,7 @@ pub struct Ctx {
     pub bg_samples: u32,
     pub created_at: i64,
     pub session_s: u32,
+    pub frame_timing: String,
 }
 
 fn dur(secs: usize) -> String {
@@ -334,6 +354,14 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
     let sh = shares(&chosen);
     let (v, dominant) = verdict(&sh, measured);
     let gpu_adapter = ctx.game_luid.as_deref().and_then(|l| ctx.adapters.iter().find(|a| a.luid == l));
+    let counted: HashSet<usize> = {
+        let ptrs: HashSet<*const Sample> = chosen.iter().map(|s| *s as *const Sample).collect();
+        samples.iter().enumerate().filter(|(_, s)| ptrs.contains(&(*s as *const Sample))).map(|(i, _)| i).collect()
+    };
+    let runs: Vec<&[u16]> = samples.iter().map(|s| s.frames.as_slice()).collect();
+    let stutter = frames::stutter_counts(&runs);
+    let counted_frames: Vec<u16> = (0..samples.len()).filter(|i| counted.contains(i)).flat_map(|i| samples[i].frames.iter().copied()).collect();
+    let fstats = frames::frame_stats(&counted_frames, (0..samples.len()).filter(|i| counted.contains(i)).map(|i| stutter[i]).sum());
 
     let stats = Stats {
         cpu_name: ctx.cpu_name.clone(),
@@ -343,6 +371,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         avg_thread: avg(chosen.iter().filter_map(|s| s.thread)),
         peak_vram: chosen.iter().filter_map(|s| s.vram).reduce(f32::max),
         peak_ram: chosen.iter().filter_map(|s| s.ram).reduce(f32::max),
+        frames: fstats.clone(),
     };
 
     let mut findings = Vec::new();
@@ -488,6 +517,28 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         });
     }
 
+    // Stutters: name what was going on when they happened, if anything.
+    if let Some(f) = fstats.as_ref().filter(|f| f.stutters >= 10 && f.stutters_per_min >= 3.0) {
+        let hit: Vec<&Sample> = (0..samples.len()).filter(|i| counted.contains(i) && stutter[*i] > 0).map(|i| &samples[i]).collect();
+        let during = |f: &dyn Fn(&Sample) -> bool| if hit.is_empty() { 0.0 } else { hit.iter().filter(|s| f(s)).count() as f32 / hit.len() as f32 };
+        let causes = [
+            (during(&|s| s.disk.is_some_and(|d| d >= 90.0)), "the game's drive was flat out (usually loading new areas)", "Pause downloads and updates while you play. If the game is on a hard drive (HDD), moving it to an SSD helps most."),
+            (if real_vram { during(&|s| s.vram.is_some_and(|v| v >= 95.0)) } else { 0.0 }, "video memory was full", "Lower \"Texture quality\" one step."),
+            (during(&|s| s.ram.is_some_and(|r| r >= 92.0)), "the PC was low on memory (RAM)", "Close browsers and other big programs before you play."),
+        ];
+        let top = causes.iter().filter(|c| c.0 >= 0.3).max_by(|a, b| a.0.total_cmp(&b.0));
+        let mut steps = Vec::new();
+        let detail = match top {
+            Some((share, why, step)) => {
+                steps.push(step.to_string());
+                format!("{} hitches ({:.1} a minute), where a frame took much longer than the ones around it. {} of them happened while {why}.", f.stutters, f.stutters_per_min, pct(*share))
+            }
+            None => format!("{} hitches ({:.1} a minute), where a frame took much longer than the ones around it. Nothing else on the PC stood out when they happened, so the game itself (loading, shader compiling) is the likely cause.", f.stutters, f.stutters_per_min),
+        };
+        steps.push("Stutters in the first minutes after an update or driver change are often the game building its shader cache. They fade as you play.".into());
+        findings.push(Finding { id: "stutter".into(), important: f.stutters_per_min >= 10.0, title: "The game stuttered".into(), detail, steps, link: None });
+    }
+
     let mut confidence = if measured >= 600 && dominant >= 0.7 {
         "high"
     } else {
@@ -505,6 +556,12 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
     }
 
     let (mut headline, mut summary, mut tips) = texts(v, ctx, &stats, measured);
+    if let (Some(f), Some(hz)) = (&fstats, ctx.monitor_hz.filter(|h| *h > 0)) {
+        let r = f.avg_fps / hz as f32;
+        if v == "capped" && (0.93..=1.03).contains(&r) {
+            tips.insert(0, format!("Your FPS sat right at your monitor's refresh rate ({hz} Hz), so V-Sync or a frame limit was holding it there. That's the smoothest setup; more FPS than {hz} wouldn't show on this screen."));
+        }
+    }
     if wrong_gpu.is_some() {
         headline = "Your game used the wrong graphics chip".into();
         summary = "The game was drawn by the slower built-in graphics chip instead of your graphics card, so its performance was far below what your PC can do. Fix that first; the rest of this report isn't meaningful until then.".into();
@@ -528,14 +585,16 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
     if !ctx.has_gpu {
         notes.push("Windows didn't provide graphics card readings on this PC, so only the processor was measured. Updating your graphics driver usually fixes this.".into());
     }
+    match ctx.frame_timing.as_str() {
+        "not_enabled" => notes.push("FPS and stutters weren't measured because frame timing is off. Turn it on once under Health → \"Enable frame timing\".".into()),
+        "missing" => notes.push("FPS and stutters weren't measured: the frame timing tool is missing. Reinstalling FX Launcher fixes this.".into()),
+        "failed" => notes.push("FPS and stutters weren't measured: the frame timing tool couldn't start.".into()),
+        "ok" if fstats.is_none() && measured > 0 => notes.push("FPS and stutters weren't measured: Windows didn't report this game's frames.".into()),
+        _ => {}
+    }
     if !ctx.has_threads {
         notes.push("Detailed processor readings weren't available, so a processor limit could be missed.".into());
     }
-
-    let counted: HashSet<usize> = {
-        let ptrs: HashSet<*const Sample> = chosen.iter().map(|s| *s as *const Sample).collect();
-        samples.iter().enumerate().filter(|(_, s)| ptrs.contains(&(*s as *const Sample))).map(|(i, _)| i).collect()
-    };
 
     Report {
         id: 0,
@@ -554,7 +613,8 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         stats,
         findings,
         notes,
-        timeline: downsample(samples, &counted, TIMELINE_POINTS),
+        timeline: downsample(samples, &counted, &stutter, TIMELINE_POINTS),
+        frame_timing: ctx.frame_timing.clone(),
     }
 }
 
@@ -661,6 +721,7 @@ pub struct LiveStatus {
     pub thread: Option<f32>,
     pub in_front: bool,
     pub idle: bool,
+    pub fps: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -873,6 +934,8 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     let mut checkpoint_at = Instant::now();
     let mut report_id: Option<i64> = None;
     let mut ended_by_cap = false;
+    let mut tap: Option<frames::FrameTap> = None;
+    let mut recent: std::collections::VecDeque<Vec<u16>> = std::collections::VecDeque::new();
 
     loop {
         if act.stop.load(Ordering::SeqCst) {
@@ -920,6 +983,8 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         }
         last_alive = now;
         let fs = *first_seen.get_or_insert(now);
+        let tap = tap.get_or_insert_with(frames::FrameTap::start);
+        ctx.frame_timing = tap.state().as_str().into();
 
         // ---- processor ----
         let mut s = Sample { t: now.duration_since(fs).as_secs_f32(), ..Default::default() };
@@ -1031,6 +1096,12 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         }
         s.idle = sys::idle_ms() >= AFK_MS && now.duration_since(last_pad).as_millis() as u64 >= AFK_MS;
         s.battery = win::on_battery();
+        s.frames = tap.drain(&alive);
+        s.rendering |= !s.frames.is_empty();
+        recent.push_back(s.frames.clone());
+        if recent.len() > 2 {
+            recent.pop_front();
+        }
 
         // The first tick after the game appears has no earlier snapshot to
         // compare with; skip it rather than record a half sample.
@@ -1056,6 +1127,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
             l.thread = s.thread;
             l.in_front = s.in_front;
             l.idle = s.idle;
+            l.fps = frames::fps_of(&recent.iter().flatten().copied().collect::<Vec<u16>>()).map(|f| f.round());
         });
         maybe_emit_live(app, act, &mut live_at);
 
@@ -1205,11 +1277,11 @@ mod tests {
     fn downsamples_to_limit() {
         let v: Vec<Sample> = (0..1000).map(|i| smp(i as f32, Some(50.0), Some(20.0), 10.0)).collect();
         let counted: HashSet<usize> = (0..1000).collect();
-        let pts = downsample(&v, &counted, 240);
+        let pts = downsample(&v, &counted, &[], 240);
         assert!(pts.len() <= 240 && pts.len() >= 200);
         assert_eq!(pts[0].gpu, Some(50));
         assert!(pts.iter().all(|p| p.counted));
-        assert!(downsample(&[], &counted, 240).is_empty());
+        assert!(downsample(&[], &counted, &[], 240).is_empty());
     }
 
     fn ctx() -> Ctx {

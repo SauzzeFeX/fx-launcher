@@ -39,6 +39,9 @@
   },
   "bundle": {
     "active": true,
+    "externalBin": [
+      "binaries/presentmon"
+    ],
     "targets": [
       "nsis"
     ],

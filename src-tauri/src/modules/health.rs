@@ -6,6 +6,9 @@
 //!   * 1-click fixes only touch per-user (HKCU) settings, and the previous
 //!     value (including "not set") is saved to the database *before* writing,
 //!     so every fix can be undone exactly.
+//!   * One exception: "Enable frame timing" adds the user to Windows'
+//!     "Performance Log Users" group. Windows asks for permission first
+//!     (an admin prompt), and undo removes the membership again.
 //!   * Anything riskier (BIOS, drivers, refresh rate, system-wide settings)
 //!     only gets a "Show me" link to the right Windows page or plain steps.
 
@@ -28,6 +31,9 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const POWER_SAVER_GUID: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 const UNDO_KEY: &str = "module.health.undo";
 const PROBE: &str = include_str!("health_probe.ps1");
+/// "added" when FX Launcher put the user in Performance Log Users (undoable),
+/// "existing" when they were already in it but haven't signed in again since.
+const FRAMETIMING_KEY: &str = "module.health.frametiming";
 
 // ---------- report types ----------
 
@@ -455,6 +461,24 @@ pub fn scan(db: &Db) -> HealthReport {
         c.push(check.link("Show me", "ms-settings:display-advancedgraphics"));
     }
 
+    // --- frame timing (FPS and stutter measurement in the performance check)
+    if super::perfcheck::frames::presentmon_path().is_some() {
+        let rec = db.get_setting(FRAMETIMING_KEY).ok().flatten().unwrap_or_default();
+        let mut check = if super::perfcheck::frames::permission().in_token {
+            chk("frametiming", GFX, "Frame timing", "On", "good",
+                "The performance check measures your real FPS, 1% lows and stutters.")
+        } else if !rec.is_empty() {
+            chk("frametiming", GFX, "Frame timing", "Sign out to finish", "info",
+                "Frame timing is allowed, but Windows only applies it after you sign out and back in (or restart).")
+        } else {
+            chk("frametiming", GFX, "Frame timing", "Off", "info",
+                "Turn this on to let the performance check measure your real FPS, 1% lows and stutters, not just how busy your processor and graphics card are. It uses Windows' own graphics events and never touches the game. Windows will ask for permission once, to add you to its \"Performance Log Users\" group. Then sign out and back in.")
+                .fix("Enable frame timing", "frametiming")
+        };
+        check.undo = (rec == "added").then(|| "frametiming".into());
+        c.push(check);
+    }
+
     // --- memory
     if total_gb > 0.0 {
         let (status, why) = if total_gb < 7.5 {
@@ -861,7 +885,32 @@ fn refresh_mouse() {
     let _ = crate::win::apply_mouse_accel(get("MouseSpeed", 1), get("MouseThreshold1", 6), get("MouseThreshold2", 10));
 }
 
+/// Adds or removes the user in "Performance Log Users" through an elevated
+/// PowerShell. Exit 3 = already in it / already not in it.
+fn change_frametiming(add: bool) -> Result<u32> {
+    use super::perfcheck::frames::{user_sid, valid_sid, GROUP_SID};
+    let sid = user_sid().ok_or_else(|| anyhow!("couldn't read your Windows account"))?;
+    if !valid_sid(&sid) {
+        return Err(anyhow!("unexpected Windows account id"));
+    }
+    let (verb, already) = if add { ("Add", "MemberExistsException") } else { ("Remove", "MemberNotFoundException") };
+    let script = format!(
+        "try {{ {verb}-LocalGroupMember -SID '{GROUP_SID}' -Member '{sid}' -ErrorAction Stop; exit 0 }} catch [Microsoft.PowerShell.Commands.{already}] {{ exit 3 }} catch {{ exit 1 }}"
+    );
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let args = format!("-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}", base64(&utf16));
+    let ps = super::perfcheck::frames::system32(r"WindowsPowerShell\v1.0\powershell.exe");
+    crate::win::run_elevated(&ps.to_string_lossy(), &args, Duration::from_secs(120))
+}
+
 pub fn apply_fix(db: &Db, id: &str) -> Result<()> {
+    if id == "frametiming" {
+        return match change_frametiming(true)? {
+            0 => db.set_setting(FRAMETIMING_KEY, "added"),
+            3 => db.set_setting(FRAMETIMING_KEY, "existing"),
+            _ => Err(anyhow!("Windows couldn't turn on frame timing")),
+        };
+    }
     let writes = planned_writes(id, db)?;
     apply_with(&RegKey::predef(HKEY_CURRENT_USER), db, id, &writes)?;
     if id == "mouseaccel" {
@@ -871,6 +920,12 @@ pub fn apply_fix(db: &Db, id: &str) -> Result<()> {
 }
 
 pub fn undo_fix(db: &Db, id: &str) -> Result<()> {
+    if id == "frametiming" {
+        return match change_frametiming(false)? {
+            0 | 3 => db.delete_setting(FRAMETIMING_KEY),
+            _ => Err(anyhow!("Windows couldn't turn off frame timing")),
+        };
+    }
     undo_with(&RegKey::predef(HKEY_CURRENT_USER), db, id)?;
     if id == "mouseaccel" {
         refresh_mouse();

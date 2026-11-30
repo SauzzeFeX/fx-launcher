@@ -1,0 +1,33 @@
+# Current work: frame timing + proof-of-fix (started 2026-11-29)
+
+Approved by the user. Resume from the first unchecked item. Commit after each stage.
+
+## Decisions (made by the user)
+- Frame-time permission: **A**. One-time "Enable frame timing" button. It asks for admin once and adds the user to "Performance Log Users"; undoable. Without it, fall back to today's CPU/GPU-only check.
+- Live display: the FX window only, as one small live FPS line. The report is the focus: average FPS, 1%/0.1% lows, stutter count, and a frame-time graph with spikes.
+- Build both parts. Part 1 ships as 0.2.0 and Part 2 as 0.3.0, unless they finish together.
+
+## Rules
+- Never launch games. Never write to game folders.
+- Never run the admin/group change on this PC; only the user may do that, by clicking it.
+- No "anti-cheat safe" claims.
+- Get a Sonnet review per part.
+- Don't release (tag) without the user's OK. Commit and push to main only.
+
+## Part 1: frame-time capture
+- [ ] 1. Bundle PresentMon.exe (pinned version + SHA-256) as a Tauri sidecar; fetch script `scripts/fetch-presentmon.mjs`; CI runs it.
+- [ ] 2. `perfcheck/frames.rs`: spawn PresentMon on the game PID, parse CSV columns by header name, roll up per second.
+- [ ] 3. Stats: avg FPS, 1%/0.1% lows, stutter count (frame > 2.5× rolling median), skipping paused gaps. Unit tests.
+- [ ] 4. Feed into the verdict and report; permission check plus the "Enable frame timing" fix in health (undoable).
+- [ ] 5. UI: live FPS line, report frame-time chart with stutter markers, lows in the stats row, fallback label.
+- [ ] 6. Review, fixes, build and tests green, commit.
+
+## Part 2: proof-of-fix
+- [ ] 7. Store frame stats and a fingerprint (driver, resolution, power plan) with each report.
+- [ ] 8. `modules/proof.rs` and an `experiments` table: record a fix with its before session; the next qualifying session becomes after.
+- [ ] 9. Comparison: medians, a noise band from past sessions, verdicts helped / no clear change / worse / not enough data. Unit tests.
+- [ ] 10. Undo from a "worse" result through the existing health undo or an optimizer toggle; never automatic.
+- [ ] 11. UI: a "Did it help?" card per fix; a line in the game report.
+- [ ] 12. Review, fixes, build and tests green, commit.
+
+## Progress log
