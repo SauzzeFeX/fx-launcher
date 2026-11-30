@@ -35,3 +35,4 @@ Approved by the user. Resume from the first unchecked item. Commit after each st
 - Part 1 reviewed (Sonnet); fixed: swap-chain re-pick, System32 via API, u16 clamp, denied match. Part 2: proof.rs comparison + fingerprint done; next commands/hooks/UI (8, 10, 11).
 - Part 2 items 8-11 built (experiments kept in settings JSON, not a new table: no migration needed). Next: review (12).
 - Part 2 review fixes: stutter verdict needs >=1/min change, fix bookkeeping never fails a fix, proof_undo re-checks server-side, list lock, cap drops finished first, post-undo sessions excluded, latest game name. 69 tests green.
+- Review items not changed: 7 (Hide stops tracking an open change on purpose), 10 (fingerprint heuristics fine), 11 (re-applying a fix records it again, low impact), 12 (no action needed).
