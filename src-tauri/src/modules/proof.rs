@@ -257,6 +257,19 @@ pub struct Baseline {
     /// Older sessions were left out because the game's graphics settings
     /// changed since; learning restarted at the current settings.
     pub settings_changed: bool,
+    /// Typical input-to-screen latency (ms) over recent sessions, for games
+    /// that report it. Shown only; verdicts stay FPS-based.
+    pub latency_ms: Option<f32>,
+}
+
+/// Median of the recent sessions' typical latency, once enough have it.
+/// Frame generation changes latency, so those sessions are left out.
+fn normal_latency(recent: &[&Report]) -> Option<f32> {
+    let l: Vec<f32> = recent
+        .iter()
+        .filter_map(|r| r.stats.presentation.as_ref().filter(|p| p.frame_gen.is_none())?.latency_ms)
+        .collect();
+    (l.len() >= LEARN_SESSIONS).then(|| median(l))
 }
 
 /// The sessions that ran at the same game settings as the last one. Sessions
@@ -287,6 +300,7 @@ pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
                 avg_fps: metrics(&recent).map(|m| m.avg_fps),
                 floor: noise_floor(&mine),
                 settings_changed: mine.len() < all.len(),
+                latency_ms: normal_latency(&recent),
             }
         })
         .collect();
@@ -579,6 +593,18 @@ mod tests {
         let b = baselines(&rs);
         assert_eq!((b[0].sessions, b[0].floor.is_none()), (2, true));
         assert!(noise_floor(&refs[1..]).is_none());
+    }
+
+    #[test]
+    fn normal_latency_needs_enough_sessions_that_report_it() {
+        use crate::modules::perfcheck::frames::Presentation;
+        let mut rs: Vec<Report> = (0..4).map(|k| rep(k, 7, 10 + k, 100.0, 70.0, 1.0)).collect();
+        for (r, l) in rs.iter_mut().zip([None, Some(30.0), Some(20.0), Some(25.0)]) {
+            r.stats.presentation = Some(Presentation { latency_ms: l, ..Default::default() });
+        }
+        assert_eq!(baselines(&rs)[0].latency_ms, Some(25.0));
+        rs[3].stats.presentation.as_mut().unwrap().frame_gen = Some("AMD AFMF".into());
+        assert_eq!(baselines(&rs)[0].latency_ms, None);
     }
 
     #[test]

@@ -393,6 +393,12 @@ function ReportView({
       )}
 
       {s.frames && <FrameRow f={s.frames} />}
+      {p?.frameGen && p.frameGenShare != null && (
+        <p className="rounded-lg bg-amber-400/10 px-3 py-2 text-small text-amber-200 inner-line">
+          Frame generation was on ({p.frameGen}): it made {Math.round(p.frameGenShare * 100)}% of the frames. The FPS here
+          counts those frames too, so it reads higher than what the game itself drew.
+        </p>
+      )}
 
       {r.timeline.length > 1 && <Timeline points={r.timeline} />}
       {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} />}
@@ -424,6 +430,16 @@ function ReportView({
         )}
         {p?.droppedShare != null && <Stat label="Frames never shown">{(p.droppedShare * 100).toFixed(1)}%</Stat>}
         {p?.pacingMs != null && <Stat label="Frame pacing (typical jitter)">{p.pacingMs.toFixed(2)} ms</Stat>}
+        {p?.animErrorMs != null && (
+          <Stat label="Motion smoothness (timing error)">
+            {p.animErrorMs.toFixed(2)} ms typical{p.animErrorP95Ms != null ? `, ${p.animErrorP95Ms.toFixed(2)} ms worst 5%` : ""}
+          </Stat>
+        )}
+        {p?.latencyMs != null && (
+          <Stat label="Input to screen (reported by the game)">
+            {Math.round(p.latencyMs)} ms typical{p.latencyP95Ms != null ? `, ${Math.round(p.latencyP95Ms)} ms slowest 5%` : ""}
+          </Stat>
+        )}
         {p?.presentMode && (
           <Stat label="Presentation mode">
             {p.presentMode}
@@ -437,7 +453,7 @@ function ReportView({
         )}
         {measuredOnly && (
           <p className="col-span-2 pt-1 text-cap text-zinc-500">
-            Processor limit, driver, disk-paging and frame-delivery lines are measurements only. They don't change the
+            Processor limit, driver, disk-paging, frame-delivery, motion and latency lines are measurements only. They don't change the
             verdict above yet.
           </p>
         )}
@@ -916,6 +932,7 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
                 <span className="text-zinc-400">
                   usually about {Math.round(b.avgFps)} FPS, give or take {Math.round(b.floor.fps * 100)}% between sessions
                   {b.floor.wide ? " (varies a lot, so only big changes show up)" : ""}.
+                  {b.latencyMs != null ? ` Input to screen usually about ${Math.round(b.latencyMs)} ms.` : ""}
                 </span>
               ) : (
                 <span className="text-zinc-400">

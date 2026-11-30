@@ -90,6 +90,14 @@ pub struct Frame {
     pub displayed: Option<bool>,
     /// Index into PRESENT_MODES.
     pub mode: Option<u8>,
+    /// MsPCLatency: input-to-screen time from the game's own latency markers
+    /// (NVIDIA Reflex style). Most games don't send them.
+    pub latency: Option<f32>,
+    /// |MsAnimationError|: how far the motion shown was from the game's own
+    /// clock. Low means smooth motion.
+    pub anim_error: Option<f32>,
+    /// Index into FRAME_TYPES, when PresentMon knows who made the frame.
+    pub frame_type: Option<u8>,
 }
 
 /// How frames reach the screen, as PresentMon names them. The last slot is
@@ -103,6 +111,16 @@ pub const PRESENT_MODES: [&str; 7] = [
     "Composed: Copy with GPU GDI",
     "Other",
 ];
+
+/// Who made a frame, as PresentMon names it: the game, or frame generation
+/// (frames inserted between the game's own). Intel's and AMD's report this;
+/// NVIDIA's frame generation doesn't, so it isn't seen here.
+pub const FRAME_TYPES: [&str; 3] = ["Application", "Intel XeSS-FG", "AMD AFMF"];
+
+/// A closed list: an unknown name is left out, not guessed.
+fn frame_type_index(s: &str) -> Option<u8> {
+    FRAME_TYPES.iter().position(|t| *t == s.trim()).map(|i| i as u8)
+}
 
 /// None when PresentMon doesn't know the mode, so it doesn't inflate "Other".
 fn mode_index(s: &str) -> Option<u8> {
@@ -122,6 +140,9 @@ struct Cols {
     shown: Option<usize>,
     until_shown: Option<usize>,
     mode: Option<usize>,
+    latency: Option<usize>,
+    anim_error: Option<usize>,
+    frame_type: Option<usize>,
 }
 
 /// A frame counts as limited by the graphics card when the card was busy for
@@ -142,6 +163,16 @@ pub struct Presented {
     pub modes: [u32; PRESENT_MODES.len()],
     /// Time each displayed frame stayed on screen, in 1/100 ms.
     pub shown: Vec<u16>,
+    /// Frames by FRAME_TYPES.
+    pub types: [u32; FRAME_TYPES.len()],
+    /// Per-frame latency and animation error, in 1/100 ms.
+    pub latency: Vec<u16>,
+    pub anim_error: Vec<u16>,
+}
+
+/// Milliseconds to the stored 1/100 ms, or None past what's stored.
+fn store(ms: f32) -> Option<u16> {
+    (ms <= MAX_FRAME_MS).then(|| (ms * UNIT).round().clamp(0.0, u16::MAX as f32) as u16)
 }
 
 impl Presented {
@@ -164,6 +195,11 @@ impl Presented {
         if let Some(s) = f.shown_ms.filter(|s| *s <= MAX_FRAME_MS) {
             self.shown.push((s * UNIT).round().clamp(1.0, u16::MAX as f32) as u16);
         }
+        if let Some(t) = f.frame_type {
+            self.types[t as usize] += 1;
+        }
+        self.latency.extend(f.latency.and_then(store));
+        self.anim_error.extend(f.anim_error.and_then(store));
     }
 
     pub fn merge(&mut self, o: &Presented) {
@@ -175,6 +211,11 @@ impl Presented {
             *a += b;
         }
         self.shown.extend_from_slice(&o.shown);
+        for (a, b) in self.types.iter_mut().zip(o.types) {
+            *a += b;
+        }
+        self.latency.extend_from_slice(&o.latency);
+        self.anim_error.extend_from_slice(&o.anim_error);
     }
 }
 
@@ -196,6 +237,18 @@ pub struct Presentation {
     /// Median change in on-screen time between neighbouring frames (ms).
     /// Low means even pacing.
     pub pacing_ms: Option<f32>,
+    /// Input-to-screen latency (ms) from the game's own markers: typical
+    /// and the slowest 5%. Only for games that send them.
+    pub latency_ms: Option<f32>,
+    pub latency_p95_ms: Option<f32>,
+    /// How far the motion shown was from the game's clock (ms): typical and
+    /// the worst 5%. Low means smooth motion.
+    pub anim_error_ms: Option<f32>,
+    pub anim_error_p95_ms: Option<f32>,
+    /// Frame generation seen this session (its FRAME_TYPES name) and the
+    /// share of frames it made. FPS then counts frames the game didn't draw.
+    pub frame_gen: Option<String>,
+    pub frame_gen_share: Option<f32>,
 }
 
 pub fn presentation(p: &Presented) -> Option<Presentation> {
@@ -203,6 +256,19 @@ pub fn presentation(p: &Presented) -> Option<Presentation> {
     let total_modes: u32 = p.modes.iter().sum();
     let (mi, mc) = p.modes.iter().enumerate().max_by_key(|(_, c)| **c).map(|(i, c)| (i, *c)).unwrap_or((0, 0));
     let shown = (p.shown.len() >= MIN_FRAMES).then_some(&p.shown);
+    // Typical and slowest-5% value of a per-frame measure.
+    let spread = |v: &[u16]| {
+        (v.len() >= MIN_FRAMES).then(|| {
+            let mut s = v.to_vec();
+            s.sort_unstable();
+            (pctl(&s, 0.5), pctl(&s, 0.95))
+        })
+    };
+    let (latency, anim) = (spread(&p.latency), spread(&p.anim_error));
+    let typed: u32 = p.types.iter().sum();
+    let (gi, gc) = p.types.iter().enumerate().skip(1).max_by_key(|(_, c)| **c).map(|(i, c)| (i, *c)).unwrap_or((0, 0));
+    // Enough generated frames, and a real share of them (not a few strays).
+    let frame_gen = (gc >= MIN_FRAMES as u32 && gc as f32 >= typed as f32 * 0.02).then_some(gi);
     let out = Presentation {
         gpu_limited_share: share(p.gpu_limited, p.gpu_known),
         // Every frame "dropped" means display tracking didn't work, not a real result.
@@ -220,6 +286,12 @@ pub fn presentation(p: &Presented) -> Option<Presentation> {
             d.sort_unstable();
             d[d.len() / 2] as f32 / UNIT
         }),
+        latency_ms: latency.map(|l| l.0),
+        latency_p95_ms: latency.map(|l| l.1),
+        anim_error_ms: anim.map(|a| a.0),
+        anim_error_p95_ms: anim.map(|a| a.1),
+        frame_gen: frame_gen.map(|i| FRAME_TYPES[i].to_string()),
+        frame_gen_share: frame_gen.map(|_| gc as f32 / typed as f32),
     };
     (out != Presentation::default()).then_some(out)
 }
@@ -246,6 +318,9 @@ impl Parser {
                     shown: at("MsBetweenDisplayChange"),
                     until_shown: at("MsUntilDisplayed"),
                     mode: at("PresentMode"),
+                    latency: at("MsPCLatency"),
+                    anim_error: at("MsAnimationError"),
+                    frame_type: at("FrameType"),
                 }),
                 _ => None,
             };
@@ -269,6 +344,10 @@ impl Parser {
             shown_ms: num(c.shown).filter(|v| *v > 0.0 && displayed != Some(false)),
             displayed,
             mode: c.mode.and_then(|i| mode_index(f[i])),
+            latency: num(c.latency).filter(|v| *v > 0.0),
+            // Signed: early and late both count.
+            anim_error: c.anim_error.and_then(|i| f[i].trim().parse::<f32>().ok()).filter(|v| v.is_finite()).map(f32::abs),
+            frame_type: c.frame_type.and_then(|i| frame_type_index(f[i])),
         })
     }
 }
@@ -360,6 +439,8 @@ impl Fold {
                     (Some(a), Some(b)) => Some(a || b),
                     (a, b) => a.or(b),
                 };
+                // Latency and animation error are the real frame's (`f`).
+                f.frame_type = f.frame_type.or(c.frame_type);
             }
             self.prev_ms = raw_ms;
             out.push(f);
@@ -404,7 +485,11 @@ impl FrameTap {
             .args([
                 "--output_stdout",
                 "--no_console_stats",
+                // Keyboard and mouse stay untracked (privacy): latency comes
+                // only from games that send their own markers.
                 "--no_track_input",
+                "--track_frame_type",
+                "--track_pc_latency",
                 "--exclude",
                 "dwm.exe",
                 "--session_name",
@@ -758,6 +843,72 @@ mod tests {
             all.add(&Frame { ms: 10.0, displayed: Some(false), ..Default::default() });
         }
         assert_eq!(presentation(&all).and_then(|s| s.dropped_share), None);
+    }
+
+    #[test]
+    fn latency_motion_and_frame_generation() {
+        let mut p = Presented::default();
+        for i in 0..800 {
+            p.add(&Frame {
+                ms: 10.0,
+                latency: Some(if i % 10 == 0 { 40.0 } else { 20.0 }),
+                anim_error: Some(if i % 4 == 0 { 1.5 } else { 0.5 }),
+                // Every other frame generated by AMD's driver.
+                frame_type: Some(if i % 2 == 0 { 0 } else { 2 }),
+                ..Default::default()
+            });
+        }
+        let s = presentation(&p).unwrap();
+        assert_eq!(s.latency_ms, Some(20.0));
+        assert_eq!(s.latency_p95_ms, Some(40.0));
+        assert_eq!(s.anim_error_ms, Some(0.5));
+        assert_eq!(s.anim_error_p95_ms, Some(1.5));
+        assert_eq!(s.frame_gen.as_deref(), Some("AMD AFMF"));
+        assert_eq!(s.frame_gen_share, Some(0.5));
+        // Only the game's own frames: no frame generation, no latency.
+        let mut own = Presented::default();
+        for _ in 0..400 {
+            own.add(&Frame { ms: 10.0, mode: Some(0), frame_type: Some(0), ..Default::default() });
+        }
+        let s = presentation(&own).unwrap();
+        assert_eq!((s.frame_gen, s.frame_gen_share, s.latency_ms), (None, None, None));
+        // A few hundred stray generated frames in a long session aren't frame generation.
+        let mut long = Presented::default();
+        for i in 0..40_000 {
+            long.add(&Frame { ms: 10.0, mode: Some(0), frame_type: Some(if i % 100 == 0 { 2 } else { 0 }), ..Default::default() });
+        }
+        assert_eq!(presentation(&long).unwrap().frame_gen, None);
+        // Merging adds the counts and samples up.
+        let mut both = p.clone();
+        both.merge(&own);
+        assert_eq!(both.types, [800, 0, 400]);
+        assert_eq!(both.latency.len(), 800);
+    }
+
+    #[test]
+    fn reads_latency_motion_and_frame_type_columns() {
+        let mut p = Parser::default();
+        assert!(p.line("Application,ProcessID,SwapChainAddress,PresentMode,FrameType,MsBetweenPresents,MsUntilDisplayed,MsPCLatency,MsAnimationError").is_none());
+        let f = p.line("a.exe,7,0x1,Hardware: Independent Flip,Intel XeSS-FG,8.0,5.0,31.5,-2.25").unwrap();
+        assert_eq!((f.latency, f.anim_error, f.frame_type), (Some(31.5), Some(2.25), Some(1)));
+        // NA, zero latency and an unknown frame type are left out, not guessed.
+        let f = p.line("a.exe,7,0x1,Hardware: Independent Flip,Unknown,8.0,5.0,0,NA").unwrap();
+        assert_eq!((f.latency, f.anim_error, f.frame_type), (None, None, None));
+        let f = p.line("a.exe,7,0x1,Hardware: Independent Flip,SomethingNew,8.0,5.0,NA,0").unwrap();
+        assert_eq!((f.latency, f.anim_error, f.frame_type), (None, Some(0.0), None));
+    }
+
+    #[test]
+    fn folded_frame_keeps_its_own_latency() {
+        let mut fold = Fold::default();
+        let mut extra = fr(0.25, 0.1, 8.0);
+        extra.latency = Some(99.0);
+        extra.frame_type = Some(0);
+        let mut real = fr(16.0, 15.0, 8.0);
+        real.latency = Some(30.0);
+        let got = fold.frames(vec![fr(16.0, 15.0, 8.0), extra, real]);
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[1].latency, got[1].frame_type), (Some(30.0), Some(0)));
     }
 
     #[test]

@@ -214,6 +214,8 @@ export interface Baseline {
   floor: NoiseFloor | null;
   /** Learning restarted because the game's graphics settings changed. */
   settingsChanged: boolean;
+  /** Typical input-to-screen latency over recent sessions, ms; only for games that report it. */
+  latencyMs?: number | null;
 }
 
 export interface PerfFinding {
@@ -263,6 +265,15 @@ export interface Presentation {
   shownLow1Fps?: number | null;
   /** Typical change in on-screen time between neighbouring frames, ms. */
   pacingMs?: number | null;
+  /** Input-to-screen latency from the game's own markers, ms (typical, slowest 5%). */
+  latencyMs?: number | null;
+  latencyP95Ms?: number | null;
+  /** How far shown motion was from the game's clock, ms (typical, worst 5%). */
+  animErrorMs?: number | null;
+  animErrorP95Ms?: number | null;
+  /** Driver frame generation seen (Intel or AMD; NVIDIA's isn't reported) and the share of frames it made. */
+  frameGen?: string | null;
+  frameGenShare?: number | null;
 }
 
 export interface Readings {

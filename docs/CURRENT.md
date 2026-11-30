@@ -87,8 +87,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 |---|---|---|---|
 | H0 | Docs split into CURRENT / PAST / FUTURE | done | |
 | C1 | GUI foundations: shared Toggle/Section/Collapsible/Select, motion and type tokens, focus ring, dead code (grep each before deleting), stale copy, `FX_*` env copies | done | See PAST.md |
-| A1 | PresentMon latency, animation-error and frame-type columns; normal range for latency; label sessions with driver frame generation | active | Check real CSV output and flags first. Fields are `Option` with serde default; `FRAMES_VERSION` stays unless counted frames change |
-| A3 | Warm-up tag after a driver or game-build change; within-session drift | pending | |
+| A1 | PresentMon latency, animation-error and frame-type columns; normal range for latency; label sessions with driver frame generation | done | See PAST.md |
+| A3 | Warm-up tag after a driver or game-build change; within-session drift | active | |
 | W1 | Wi-Fi passive sensing (WlanQueryInterface link quality/RSSI/rate, ACM scan notifications) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | pending | No real-time ETW (untested for WLAN-AutoConfig); no SSID/BSSID; never asks for location |
 | C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | pending | |
 | A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | pending | |

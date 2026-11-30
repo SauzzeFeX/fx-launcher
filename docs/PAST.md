@@ -2,6 +2,14 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## A1 Latency, motion and frame generation (2026-11-30)
+- **Checked first:** PresentMon 2.6.0's real CSV. `--track_frame_type` adds `FrameType` after `PresentMode`; `--track_pc_latency` adds `MsPCLatency` after `MsUntilDisplayed`. Frame types in the binary: Application, Intel XeSS-FG, AMD AFMF, Unknown. NVIDIA's frame generation doesn't report through this, so it isn't detected. Click-to-photon needs input tracking; `--no_track_input` stays (privacy). Overhead with both flags: 0.41-0.42 s CPU per 15 s, same as before.
+- **`frames.rs`:** per frame `latency` (MsPCLatency > 0), `anim_error` (|MsAnimationError|, NA skipped) and `frame_type` (closed list; unknown names are None). A folded extra present keeps the real frame's latency and animation error. The session summary adds typical and slowest-5% latency, typical and worst-5% animation error, and the frame-generation type and share (needs 300 generated frames and 2% of all frames). Optional fields with serde default; `FRAMES_VERSION` unchanged (counted frames didn't change).
+- **`proof.rs`:** `Baseline.latency_ms`, the median of recent sessions' latency once 3 report it (frame-generation sessions left out). Display only; verdicts stay FPS-based.
+- **Report:** "Motion smoothness (timing error)" and "Input to screen (reported by the game)" lines, and an amber note when frame generation made part of the frames (the FPS counts them). The game's normal range line adds typical latency.
+- Tests: `latency_motion_and_frame_generation`, `reads_latency_motion_and_frame_type_columns`, `folded_frame_keeps_its_own_latency`, `normal_latency_needs_enough_sessions_that_report_it`.
+- Sonnet review: no bugs. Fixed: frame generation also needs 2% of frames (a few strays in a long session don't count) and its share is that type's alone; the normal latency leaves out frame-generation sessions. Kept: latency or animation error over 650 ms is dropped like other pauses.
+
 ## C1 GUI foundations (2026-11-30)
 - `src/components/ui.tsx`: shared Switch, Toggle, Section, Disclosure (collapsible heading) and Select (sizes sm/md/lg, keyboard focus ring). Screens no longer import Toggle from LaunchProfileModal or Section from SettingsView.
 - `src/lib/motion.ts`: springs `snap` (menus, highlights), `glide` (panels, cards), `pop` (badges) and fades `fast`/`base` replace nine hand-set configs. The card tilt spring and the slow ambient animations stay local.
