@@ -59,6 +59,52 @@ export interface AppSettings {
   theme: string;
   appearance: Appearance;
   checkForUpdates: boolean;
+  dock: DockSettings;
+}
+
+/** The optional Origami dock skin. Mirrors DockSettings in models.rs. */
+export interface DockSettings {
+  enabled: boolean;
+  edge: "top" | "left" | "right";
+  pos: number;
+  monitor: string;
+  pinned: boolean;
+  minimal: boolean;
+  size: number;
+  hotkey: string;
+  paper: "classic" | "theme" | "custom";
+  color1: string;
+  color2: string;
+  color3: string;
+  games: number;
+  source: "recent" | "favorites";
+  sounds: boolean;
+  hideInGame: boolean;
+  startHidden: boolean;
+}
+
+export interface WorkArea {
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  scale: number;
+}
+
+export interface MonitorInfo {
+  name: string;
+  primary: boolean;
+  width: number;
+  height: number;
+}
+
+export interface Telemetry {
+  cpu: number | null;
+  gpu: number | null;
+  ram: number | null;
+  fps: number | null;
+  game: string | null;
 }
 
 export interface Appearance {
@@ -260,6 +306,13 @@ export interface UpdateAlert {
 }
 
 export const api = {
+  dockMonitor: () => invoke<WorkArea | null>("dock_monitor"),
+  dockMonitors: () => invoke<MonitorInfo[]>("dock_monitors"),
+  dockPlace: (x: number, y: number, w: number, h: number) => invoke<void>("dock_place", { x, y, w, h }),
+  dockFocus: (on: boolean) => invoke<void>("dock_focus", { on }),
+  dockPatch: (patch: { edge?: string; pos?: number; pinned?: boolean }) => invoke<void>("dock_patch", patch),
+  dockHotkeyError: () => invoke<string | null>("dock_hotkey_error"),
+  telemetry: () => invoke<Telemetry>("telemetry_sample"),
   getItems: () => invoke<Item[]>("get_items"),
   updateItem: (id: number, patch: ItemPatch) => invoke<Item>("update_item", { id, patch }),
   removeItem: (id: number, ignore: boolean) => invoke<void>("remove_item", { id, ignore }),

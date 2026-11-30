@@ -1,0 +1,112 @@
+/* Origami dock. Loaded only in the dock window (see main.tsx). Colours come
+   from --o-* variables set by paper.ts, so every look is user-controlled. */
+html.dock-window,
+html.dock-window body,
+html.dock-window #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.ori {
+  --o-display: var(--font-display);
+  --o-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  font-family: var(--font-ui);
+  color: var(--o-ink1);
+  touch-action: none;
+}
+.ori canvas.o-trail { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 6; }
+.ori .o-psh { position: absolute; left: 0; top: 0; background: rgba(0, 0, 0, 0.55); filter: blur(22px); pointer-events: none; border-radius: 8px; }
+.ori .o-dock { position: absolute; perspective: 1500px; z-index: 3; }
+.ori .o-tilt { position: absolute; inset: 0; transform-style: preserve-3d; }
+.ori .s { position: absolute; transform-style: preserve-3d; }
+.ori .face { position: absolute; inset: 0; backface-visibility: hidden; transform-style: preserve-3d; }
+.ori.e-top .back { transform: rotateX(180deg); }
+.ori.e-left .back,
+.ori.e-right .back { transform: rotateY(180deg); }
+.ori .back { background: color-mix(in oklab, var(--o-p1) 86%, #000); }
+.ori .p1 { background: var(--o-p1); color: var(--o-ink1); }
+.ori .p2 { background: var(--o-p2); color: var(--o-ink2); }
+.ori .p3 { background: linear-gradient(160deg, color-mix(in oklab, var(--o-p3) 88%, #fff), color-mix(in oklab, var(--o-p3) 88%, #000)); color: var(--o-ink3); }
+.ori .paper::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.3; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.ori .p2.paper::before { mix-blend-mode: screen; opacity: 0.12; }
+.ori .shade, .ori .crease { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.ori.e-top .shade { background: linear-gradient(180deg, rgba(12, 8, 4, 0.75), rgba(12, 8, 4, 0.22)); }
+.ori.e-left .shade { background: linear-gradient(90deg, rgba(12, 8, 4, 0.75), rgba(12, 8, 4, 0.22)); }
+.ori.e-right .shade { background: linear-gradient(270deg, rgba(12, 8, 4, 0.75), rgba(12, 8, 4, 0.22)); }
+.ori.e-top .crease { bottom: auto; height: 10px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), transparent); }
+.ori.e-left .crease { right: auto; width: 10px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.7), transparent); }
+.ori.e-right .crease { left: auto; width: 10px; background: linear-gradient(270deg, rgba(255, 255, 255, 0.7), transparent); }
+.ori .in { position: absolute; inset: 0; display: flex; align-items: center; gap: 14px; padding: 0 22px; transform-style: preserve-3d; }
+.ori.e-left .in, .ori.e-right .in { flex-direction: column; padding: 22px 0; }
+
+/* telemetry strip */
+.ori .tele { justify-content: space-between; }
+.ori .mark { font: italic 700 26px var(--o-display); color: var(--o-accent); letter-spacing: -0.02em; }
+.ori .who small, .ori .num small { display: block; font: 500 9.5px var(--o-mono); letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.6; }
+.ori .who b { display: block; font: 600 15px var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.ori .who { min-width: 150px; }
+.ori .num { text-align: center; }
+.ori .num b { font: 700 21px var(--o-mono); font-variant-numeric: tabular-nums; }
+.ori .tele canvas { width: 150px; height: 34px; }
+.ori.e-left .tele canvas, .ori.e-right .tele canvas { width: 64px; height: 44px; }
+.ori.e-left .who, .ori.e-right .who, .ori.e-left .mark, .ori.e-right .mark { display: none; }
+.ori.e-left .num b, .ori.e-right .num b { font-size: 18px; }
+.ori.min .mark, .ori.min .who { display: none; }
+.ori.min .num b { font-size: 17px; }
+.ori.min .num small { font-size: 8.5px; }
+.ori.min .tele canvas { height: 26px; }
+.ori .pin { border: 0; background: transparent; color: inherit; opacity: 0.55; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1); flex: none; }
+.ori .pin:hover { background: rgba(29, 34, 48, 0.08); opacity: 1; }
+.ori .pin[aria-pressed="true"] { color: var(--o-accent); opacity: 1; transform: rotate(-30deg); }
+
+/* cards strip */
+.ori .cards .in { justify-content: center; gap: 18px; }
+.ori.e-left .cards .in, .ori.e-right .cards .in { gap: 16px; }
+.ori .ocard { flex: none; position: relative; transform-origin: 50% 100%; border-radius: 4px; background-size: cover; background-position: center; cursor: pointer; will-change: transform; }
+.ori .ocard::before { content: ""; position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.14) 0 49.6%, rgba(0, 0, 0, 0.24) 50%, rgba(0, 0, 0, 0.04)); }
+.ori .ocard .sheen { position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.32) 48%, transparent 62%); background-size: 260% 100%; mix-blend-mode: screen; pointer-events: none; }
+.ori .ocard .run { position: absolute; left: 6px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35), 0 0 10px #34d399; }
+.ori .empty { font: 500 13px var(--font-ui); opacity: 0.7; text-align: center; max-width: 340px; }
+
+/* action strip */
+.ori .acts { justify-content: flex-start; gap: 10px; }
+.ori.e-left .acts, .ori.e-right .acts { justify-content: center; gap: 14px; }
+.ori .act { display: flex; align-items: center; gap: 7px; border: 0; cursor: pointer; color: inherit; background: rgba(255, 255, 255, 0.16); font: 600 13px var(--font-ui); padding: 8px 12px; border-radius: 3px; transition: background 0.2s; }
+.ori .act:hover { background: rgba(255, 255, 255, 0.28); }
+.ori .act.right { margin-left: auto; opacity: 0.8; }
+.ori.e-left .act span, .ori.e-right .act span { display: none; }
+.ori.e-left .act, .ori.e-right .act { padding: 9px; }
+.ori.e-left .act.right, .ori.e-right .act.right { margin: auto 0 0; }
+
+/* corner tab */
+.ori .o-tab { position: absolute; left: 0; top: 0; width: 96px; height: 46px; transform-origin: 0 0; cursor: grab; z-index: 4; transition: opacity 0.35s; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.45)); }
+.ori .o-tab:active { cursor: grabbing; }
+.ori .o-tab::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in oklab, var(--o-accent) 85%, #fff) 0 50%, color-mix(in oklab, var(--o-accent) 85%, #000) 50%); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.ori .o-tab::after { content: ""; position: absolute; left: 30%; right: 30%; top: 0; height: 42%; background: linear-gradient(180deg, rgba(255, 255, 255, 0.35), transparent); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.ori .o-tab span { position: absolute; left: 0; right: 0; top: 5px; text-align: center; font: italic 700 13px var(--o-display); color: #fff; z-index: 1; }
+.ori.e-left .o-tab span { transform: rotate(90deg) translateX(2px); }
+.ori.e-right .o-tab span { transform: rotate(-90deg) translateX(-2px); }
+
+.ori .o-lab { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; background: var(--o-p1); color: var(--o-ink1); padding: 8px 12px; border-radius: 3px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4); opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
+.ori .o-lab b { display: block; font: 700 17px var(--o-display); }
+.ori .o-lab span { font: 500 12px var(--o-mono); opacity: 0.7; }
+.ori .plane { position: absolute; z-index: 7; pointer-events: none; background-size: cover; background-position: center; transform-origin: 50% 50%; }
+.ori .plane::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 49.4%, rgba(0, 0, 0, 0.45) 50%, rgba(0, 0, 0, 0.15)); }
+.ori .o-flash { position: absolute; left: 0; top: 0; display: grid; place-items: center; pointer-events: none; opacity: 0; z-index: 8; text-align: center; }
+.ori .o-flash small { display: block; font: 500 15px var(--o-mono); letter-spacing: 0.4em; color: var(--o-accent); margin-bottom: 10px; }
+.ori .o-flash b { font: italic 700 72px var(--o-display); color: #fff; text-shadow: 0 6px 40px rgba(0, 0, 0, 0.7); }
+.ori .o-flash.go { animation: o-fl 2s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes o-fl {
+  0% { opacity: 0; transform: translateY(20px) rotate(-2deg); }
+  18% { opacity: 1; transform: none; }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-12px); }
+}
+.ori button:focus-visible, .ori .ocard:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; }

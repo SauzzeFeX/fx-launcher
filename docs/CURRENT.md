@@ -36,3 +36,9 @@ Approved by the user. Resume from the first unchecked item. Commit after each st
 - Part 2 items 8-11 built (experiments kept in settings JSON, not a new table: no migration needed). Next: review (12).
 - Part 2 review fixes: stutter verdict needs >=1/min change, fix bookkeeping never fails a fix, proof_undo re-checks server-side, list lock, cap drops finished first, post-undo sessions excluded, latest game name. 69 tests green.
 - Review items not changed: 7 (Hide stops tracking an open change on purpose), 10 (fingerprint heuristics fine), 11 (re-applying a fix records it again, low impact), 12 (no action needed).
+
+## Origami dock skin (2026-11-29)
+Optional, off by default (Settings → Origami dock). A second window (label `dock`, `src-tauri/src/dock.rs`, `src/dock/*`) sits on a screen edge: corner tab, games strip, telemetry strip, shortcuts strip. Options: edge, monitor, size, game count/source, paper colours (classic / match theme / custom), hotkey, pinned telemetry (tab hidden), minimal pinned strip, hide in game, start hidden, sounds.
+- Window stays tab-sized and only grows to the work area while open/animating, so it never blocks clicks.
+- Launches go through the main window (`tray-launch`); the main window is now shown by setup, not by config.
+- Not yet verified by hand: focus behaviour when clicking the dock, multi-monitor DPI, live launch from the dock. FPS only appears during a bottleneck check; no GPU temperature.

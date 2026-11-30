@@ -5,12 +5,13 @@ import { useStore } from "./store";
 import { runBeforeLaunch } from "../modules";
 
 /** `anyway`: skip the "update waiting" question. */
-export async function launch(item: Item, anyway = false) {
+/** Resolves false only when the launch itself failed. */
+export async function launch(item: Item, anyway = false): Promise<boolean> {
   const s = useStore.getState();
   const current = s.launch[item.id];
   if (current === "launching" || current === "optimizing" || current === "running") {
     s.toast(`${item.name} is already running.`, "info");
-    return;
+    return true;
   }
   // Battle.net won't let you on a server with an old build; ask first.
   // Steam updates the game itself when it starts, so no question there.
@@ -18,10 +19,10 @@ export async function launch(item: Item, anyway = false) {
     // Re-read local state first, so a just-finished update doesn't ask again.
     await refreshInfo();
     const st = useStore.getState();
-    if (st.launch[item.id]) return;
+    if (st.launch[item.id]) return true;
     if (st.info[item.id]?.update?.store === "battlenet") {
       st.set({ updatePrompt: item, menu: null, versionMenu: null });
-      return;
+      return true;
     }
   }
   const st = useStore.getState();
@@ -38,7 +39,9 @@ export async function launch(item: Item, anyway = false) {
     const { [item.id]: _, ...rest } = st.launch;
     st.set({ launch: rest });
     st.toast(`Couldn't launch ${item.name}: ${errorText(e)}`, "error");
+    return false;
   }
+  return true;
 }
 
 export async function toggleFavorite(item: Item) {

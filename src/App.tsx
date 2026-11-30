@@ -18,8 +18,8 @@ import LaunchProfileModal from "./components/LaunchProfileModal";
 import Toasts from "./components/Toasts";
 import { UpdatePrompt, VersionMenu } from "./components/GameVersions";
 import SettingsView from "./views/SettingsView";
-import { api, errorText, type Item, type ItemInfo, type LaunchEvent, type PerfDone, type PerfLive, type UpdateAlert } from "./lib/api";
-import { useStore } from "./lib/store";
+import { api, errorText, type AppSettings, type Item, type ItemInfo, type LaunchEvent, type PerfDone, type PerfLive, type UpdateAlert } from "./lib/api";
+import { useStore, type View } from "./lib/store";
 import { addPaths, applyInfo, launch, openStore, refreshInfo, storeName } from "./lib/actions";
 import { applyTheme } from "./lib/theme";
 import { checkAppUpdate } from "./lib/appUpdate";
@@ -94,14 +94,31 @@ export default function App() {
       listen<number>("tray-launch", async ({ payload }) => {
         const item = useStore.getState().items.find((i) => i.id === payload);
         if (!item) return;
-        await launch(item);
-        // The update question needs the window to be seen.
-        if (useStore.getState().updatePrompt?.id === item.id) {
+        const ok = await launch(item);
+        // The update question (and, from the tray or dock, a failed launch's
+        // message) needs the window to be seen.
+        const st = useStore.getState();
+        if (st.updatePrompt?.id === item.id || !ok) {
           const w = getCurrentWindow();
           await w.unminimize();
           await w.show();
           await w.setFocus();
         }
+      }),
+      // From the Origami dock: open the library on a page.
+      listen<View>("dock-nav", async ({ payload }) => {
+        useStore.getState().set({ view: payload });
+        const w = getCurrentWindow();
+        await w.unminimize();
+        await w.show();
+        await w.setFocus();
+      }),
+      // The dock saves its own position/pin; keep our copy current so our
+      // next save doesn't put the old values back. Only the dock part is
+      // taken, so an edit in progress here is never overwritten.
+      listen<AppSettings>("settings-changed", ({ payload }) => {
+        const st = useStore.getState();
+        if (payload.dock && JSON.stringify(payload.dock) !== JSON.stringify(st.settings.dock)) st.set({ settings: { ...st.settings, dock: payload.dock } });
       }),
       listen<Item>("item-updated", ({ payload }) => useStore.getState().upsertItem(payload)),
       listen<ItemInfo[]>("game-info", ({ payload }) => applyInfo(payload)),

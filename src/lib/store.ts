@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { DEFAULT_APPEARANCE } from "./theme";
+import { DEFAULT_DOCK } from "../dock/paper";
 import { api, errorText, type AppSettings, type Candidate, type Item, type ItemInfo, type LaunchStateName, type PerfLive } from "./api";
 
 export type DiscoveryTab = "new" | "ignored";
@@ -76,6 +77,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: "aurora",
   appearance: DEFAULT_APPEARANCE,
   checkForUpdates: true,
+  dock: DEFAULT_DOCK,
 };
 
 let toastId = 1;

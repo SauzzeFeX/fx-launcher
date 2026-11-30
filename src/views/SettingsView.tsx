@@ -5,6 +5,7 @@ import Logo from "../components/Logo";
 import { checkAppUpdate } from "../lib/appUpdate";
 import { Toggle } from "../components/LaunchProfileModal";
 import AppearanceSettings from "./AppearanceSettings";
+import DockSettings from "./DockSettings";
 import { api, errorText } from "../lib/api";
 import { useStore } from "../lib/store";
 
@@ -68,6 +69,10 @@ export default function SettingsView() {
             detail="Turns off card tilt, ambient glow and background blur. Useful on older GPUs or while a game is running."
           />
           <AppearanceSettings />
+        </Section>
+
+        <Section title="Origami dock">
+          <DockSettings />
         </Section>
 
         <Section title="Artwork">

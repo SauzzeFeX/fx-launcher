@@ -114,7 +114,7 @@ export default function AppearanceSettings() {
   );
 }
 
-function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <label className="grid gap-1.5">
       <span className="text-[12px] text-zinc-400">{label}</span>
@@ -126,7 +126,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
   );
 }
 
-function Slider({
+export function Slider({
   label,
   value,
   min,

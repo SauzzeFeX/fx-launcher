@@ -361,8 +361,19 @@ pub fn get_settings(state: State<'_, AppState>) -> AppSettings {
 
 #[tauri::command]
 pub fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: AppSettings) -> CmdResult<AppSettings> {
-    let was = state.db.app_settings().check_for_updates;
+    let mut settings = settings;
+    settings.dock = settings.dock.sanitized();
+    let before = state.db.app_settings();
+    let was = before.check_for_updates;
     state.db.save_app_settings(&settings).map_err(err)?;
+    if before.dock.enabled != settings.dock.enabled || before.dock.hotkey != settings.dock.hotkey {
+        // Window creation from a sync command can deadlock on Windows; do it off-thread.
+        let a = app.clone();
+        std::thread::spawn(move || {
+            crate::dock::sync(&a);
+        });
+    }
+    let _ = app.emit("settings-changed", &settings);
     if was != settings.check_for_updates {
         // Off: drop server answers and badges now. On: check right away.
         let force = settings.check_for_updates;

@@ -1,6 +1,7 @@
 mod artwork;
 mod commands;
 mod db;
+mod dock;
 mod models;
 mod modules;
 mod process_manager;
@@ -60,6 +61,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(dock::global_shortcut_plugin())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -93,13 +95,26 @@ pub fn run() {
             });
             tray::init(app.handle())?;
             versions::spawn(app.handle().clone());
+
+            // The main window starts hidden (tauri.conf.json) so the Origami
+            // skin can keep it out of the way; every other path shows it.
+            let dock_cfg = app.state::<AppState>().db.app_settings().dock;
+            let dock_ok = dock::sync(app.handle());
+            if !(dock_cfg.enabled && dock_cfg.start_hidden && dock_ok) {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     let st = window.state::<AppState>();
-                    if st.db.app_settings().minimize_to_tray {
+                    let s = st.db.app_settings();
+                    // With the dock on, the dock is the app; closing the library just hides it.
+                    if s.minimize_to_tray || s.dock.enabled {
                         api.prevent_close();
                         let _ = window.hide();
                     }
@@ -153,6 +168,13 @@ pub fn run() {
             commands::check_updates_now,
             commands::set_variant,
             commands::open_store,
+            dock::dock_monitor,
+            dock::dock_monitors,
+            dock::dock_place,
+            dock::dock_focus,
+            dock::dock_patch,
+            dock::dock_hotkey_error,
+            dock::telemetry_sample,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");
