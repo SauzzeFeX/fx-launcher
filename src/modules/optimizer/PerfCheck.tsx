@@ -282,7 +282,7 @@ function ReportRow({ r, proofs, open, onToggle, onDelete }: { r: PerfReport; pro
 }
 
 function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResult[]; onDelete: () => void }) {
-  const since = proofs.flatMap((p) => p.games.filter((g) => g.afterIds.includes(r.id) && g.verdict !== "not_enough").map((g) => ({ label: p.experiment.label, g })));
+  const since = proofs.flatMap((p) => p.games.filter((g) => g.afterIds.includes(r.id) && g.verdict !== "not_enough").map((g) => ({ id: p.experiment.id, label: p.experiment.label, g })));
   const important = r.findings.filter((f) => f.important);
   const other = r.findings.filter((f) => !f.important);
   const s = r.stats;
@@ -305,9 +305,9 @@ function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResul
           {r.partial && <Chip tone="warn">Didn't finish</Chip>}
         </div>
         <p className="mt-1 text-[13px] leading-relaxed text-zinc-300">{r.summary}</p>
-        {since.map(({ label, g }) => (
-          <p key={label} className="mt-1 text-[12.5px] text-zinc-400">
-            <span className="text-zinc-200">{label}:</span> {g.text}
+        {since.map(({ id, label, g }) => (
+          <p key={id} className="mt-1 text-[12.5px] text-zinc-400">
+            <span className="text-zinc-200">Since “{label}”:</span> {g.text}
           </p>
         ))}
       </div>

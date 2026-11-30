@@ -89,6 +89,9 @@ pub fn label(fix: &str) -> &'static str {
 
 // ---------- storage ----------
 
+/// Serializes the read-modify-write of the stored list.
+static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn load(db: &Db) -> Vec<Experiment> {
     db.get_setting(KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
@@ -102,14 +105,17 @@ pub fn record(db: &Db, fix: &str, label: &str, item_id: Option<i64>, now: i64) -
     if !TRACKED.contains(&fix) {
         return Ok(());
     }
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut v = load(db);
     // Re-applying the same change starts a fresh comparison.
     v.retain(|e| !(e.fix == fix && e.item_id == item_id && e.undone_at.is_none()));
     let id = v.iter().map(|e| e.id).max().unwrap_or(0) + 1;
     v.push(Experiment { id, fix: fix.into(), label: label.into(), item_id, applied_at: now, undone_at: None });
     // Keep the list short; old experiments aren't interesting.
-    if v.len() > 20 {
-        v.drain(..v.len() - 20);
+    // Keep the list short: drop the oldest finished ones first.
+    while v.len() > 20 {
+        let i = v.iter().position(|e| e.undone_at.is_some()).unwrap_or(0);
+        v.remove(i);
     }
     store(db, &v)
 }
@@ -117,6 +123,7 @@ pub fn record(db: &Db, fix: &str, label: &str, item_id: Option<i64>, now: i64) -
 /// Marks the open experiment for this change as undone (also when undone
 /// from Health or the game's settings).
 pub fn mark_undone(db: &Db, fix: &str, item_id: Option<i64>, now: i64) -> anyhow::Result<()> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut v = load(db);
     let mut changed = false;
     for e in v.iter_mut().filter(|e| e.fix == fix && e.item_id == item_id && e.undone_at.is_none()) {
@@ -130,6 +137,7 @@ pub fn mark_undone(db: &Db, fix: &str, item_id: Option<i64>, now: i64) -> anyhow
 }
 
 pub fn dismiss(db: &Db, id: i64) -> anyhow::Result<()> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut v = load(db);
     v.retain(|e| e.id != id);
     store(db, &v)
@@ -187,9 +195,11 @@ pub fn judge(before: &Metrics, after: &Metrics, band: f32) -> &'static str {
     let fps = rel(after.avg_fps, before.avg_fps);
     let low = rel(after.low1_fps, before.low1_fps);
     // Stutters: relative to at least 1 a minute, so 0.1 -> 0.3 isn't "3x worse".
-    let st = (after.stutters_per_min - before.stutters_per_min) / before.stutters_per_min.max(1.0);
-    let better = fps >= band || low >= band * 1.5 || st <= -0.3;
-    let worse = fps <= -band || low <= -band * 1.5 || st >= 0.3;
+    // Stutters also need a real change of at least 1 a minute.
+    let d = after.stutters_per_min - before.stutters_per_min;
+    let st = d / before.stutters_per_min.max(1.0);
+    let better = fps >= band || low >= band * 1.5 || (st <= -0.3 && d <= -1.0);
+    let worse = fps <= -band || low <= -band * 1.5 || (st >= 0.3 && d >= 1.0);
     match (better, worse) {
         (true, false) => "helped",
         (false, true) => "worse",
@@ -239,7 +249,7 @@ pub fn compare_game(e: &Experiment, item_id: i64, reports: &[Report]) -> GameRes
         .filter(|r| r.created_at >= e.applied_at && e.undone_at.is_none_or(|u| r.created_at < u))
         .take(PER_SIDE)
         .collect();
-    let game = reports.iter().rev().find(|r| r.item_id == item_id).map(|r| r.game.clone()).unwrap_or_default();
+    let game = reports.iter().filter(|r| r.item_id == item_id).max_by_key(|r| r.created_at).map(|r| r.game.clone()).unwrap_or_default();
     let (bm, am) = (metrics(&before), metrics(&after));
     let (verdict, text) = match (&bm, &am) {
         (None, _) => ("not_enough", "No performance check with FPS from before this change.".to_string()),
@@ -281,7 +291,11 @@ pub fn compare_game(e: &Experiment, item_id: i64, reports: &[Report]) -> GameRes
 pub fn evaluate(e: &Experiment, reports: &[Report], in_effect: bool) -> ExperimentResult {
     let mut ids: Vec<i64> = match e.item_id {
         Some(id) => vec![id],
-        None => reports.iter().filter(|r| r.created_at >= e.applied_at && usable(r)).map(|r| r.item_id).collect(),
+        None => reports
+            .iter()
+            .filter(|r| r.created_at >= e.applied_at && e.undone_at.is_none_or(|u| r.created_at < u) && usable(r))
+            .map(|r| r.item_id)
+            .collect(),
     };
     ids.sort_unstable();
     ids.dedup();
@@ -376,7 +390,9 @@ mod tests {
         assert_eq!(judge(&b, &Metrics { avg_fps: 90.0, ..b.clone() }, 0.05), "worse");
         assert_eq!(judge(&b, &Metrics { stutters_per_min: 4.0, ..b.clone() }, 0.05), "worse");
         assert_eq!(judge(&b, &Metrics { avg_fps: 110.0, stutters_per_min: 4.0, ..b.clone() }, 0.05), "no_change");
-        assert_eq!(judge(&b, &Metrics { stutters_per_min: 0.2, ..b.clone() }, 0.05), "helped");
+        assert_eq!(judge(&Metrics { stutters_per_min: 3.0, ..b.clone() }, &Metrics { stutters_per_min: 0.5, ..b.clone() }, 0.05), "helped");
+        // One extra stutter in a short session isn't "worse".
+        assert_eq!(judge(&Metrics { stutters_per_min: 0.0, ..b.clone() }, &Metrics { stutters_per_min: 0.3, ..b.clone() }, 0.05), "no_change");
     }
 
     #[test]

@@ -419,7 +419,9 @@ pub async fn health_apply_fix(state: State<'_, AppState>, id: String) -> CmdResu
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
         health::apply_fix(&db, &id)?;
-        proof::record(&db, &id, proof::label(&id), None, now_unix())
+        // Bookkeeping only: never report a fix that worked as failed.
+        let _ = proof::record(&db, &id, proof::label(&id), None, now_unix());
+        Ok::<(), anyhow::Error>(())
     })
     .await
     .map_err(err)?
@@ -431,7 +433,8 @@ pub async fn health_undo_fix(state: State<'_, AppState>, id: String) -> CmdResul
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
         health::undo_fix(&db, &id)?;
-        proof::mark_undone(&db, &id, None, now_unix())
+        let _ = proof::mark_undone(&db, &id, None, now_unix());
+        Ok::<(), anyhow::Error>(())
     })
     .await
     .map_err(err)?
@@ -461,6 +464,16 @@ pub fn proof_results(state: State<'_, AppState>) -> CmdResult<Vec<ExperimentResu
 pub async fn proof_undo(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<()> {
     let db = state.db.clone();
     let e = proof::load(&db).into_iter().find(|e| e.id == id).ok_or("That change is no longer tracked.")?;
+    // Re-check now: the list on screen may be stale.
+    let in_effect = match e.item_id {
+        Some(item) => db.get_item(item).ok().flatten().is_some_and(|i| i.optimize_on_launch),
+        None => health::fix_in_effect(&db, &e.fix),
+    };
+    let reports = perfcheck::reports(&state).map_err(err)?;
+    let r = proof::evaluate(&e, &reports, in_effect);
+    if !(r.can_undo && r.verdict == "worse") {
+        return Err("This change was already undone or isn't marked as worse any more.".into());
+    }
     match e.item_id {
         Some(item) => {
             db.update_item(item, &ItemPatch { optimize_on_launch: Some(false), ..Default::default() }).map_err(err)?;
