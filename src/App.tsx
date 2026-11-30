@@ -128,9 +128,17 @@ export default function App() {
       listen<PerfLive>("perf-live", ({ payload }) => useStore.getState().set({ perfLive: payload })),
       listen<PerfDone>("perf-done", ({ payload }) => {
         const st = useStore.getState();
-        st.set({ perfLive: null, perfVersion: st.perfVersion + 1 });
-        // Background sessions during normal play update the list quietly.
-        if (payload.auto) return;
+        // A background skip can arrive while another check is running; leave
+        // that check's live state alone.
+        if (st.perfLive == null || st.perfLive.itemId === payload.itemId) st.set({ perfLive: null });
+        st.set({ perfVersion: st.perfVersion + 1 });
+        // Background sessions during normal play update the list quietly; a
+        // skipped one leaves a note under the "Measure my games" toggle.
+        if (payload.auto) {
+          if (payload.reportId != null) st.set({ perfSkip: null });
+          else if (payload.message) st.set({ perfSkip: { message: payload.message, at: Date.now() } });
+          return;
+        }
         if (payload.reportId != null) {
           const id = payload.reportId;
           const view = () => useStore.getState().set({ view: "module:optimizer", perfOpen: id });

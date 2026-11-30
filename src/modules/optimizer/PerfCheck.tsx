@@ -880,19 +880,39 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
   );
 }
 
+/** "3:05 PM" today, otherwise with the date. */
+function skipWhen(at: number) {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
+
 /** Opt-in background measuring, and what's known about each game's normal range. */
 function NormalRange({ baselines }: { baselines: Baseline[] }) {
   const on = useStore((s) => s.settings.measureGames);
   const save = useStore((s) => s.saveSettings);
+  const toast = useStore((s) => s.toast);
+  const skip = useStore((s) => s.perfSkip);
   const shown = baselines.filter((b) => b.sessions > 0);
+  // The setting is read when a game starts, so a game that's already running
+  // isn't picked up. Say so every time: a game started outside FX can't be seen.
+  const toggle = (v: boolean) => {
+    save({ measureGames: v });
+    if (v) toast("Measuring is on. It starts with the next game you launch from FX Launcher or the dock. A game that's already running isn't measured.", "info");
+  };
   return (
     <div className="grid gap-2">
       <Toggle
         checked={on}
-        onChange={(v) => save({ measureGames: v })}
+        onChange={toggle}
         label="Measure my games while I play"
         detail="When you start a game from FX Launcher or the dock, it's measured quietly in the background, the same way as Play & check, with nothing added to the game. After 3 sessions of 3 minutes or more, FX knows the game's normal ups and downs, so it can tell whether a change really helped. Measuring uses about 1 to 2% of the processor. It needs frame timing, which Check my PC sets up. Games started from another launcher aren't measured."
       />
+      {on && skip && (
+        <p className="pl-[26px] text-[12px] text-zinc-400">
+          Last time ({skipWhen(skip.at)}): {skip.message}
+        </p>
+      )}
       {shown.length > 0 && (
         <div className="grid gap-1 rounded-xl bg-white/[0.03] px-4 py-2.5 text-[12.5px] inner-line">
           {shown.map((b) => (
@@ -1081,7 +1101,6 @@ function AddonTimes({ a }: { a: AddonStats }) {
             <tr>
               <th className="py-1 pr-3 font-medium">Addon</th>
               <th className="py-1 pr-3 text-right font-medium">Average</th>
-              <th className="py-1 pr-3 text-right font-medium">Longest frame</th>
               {boss && <th className="py-1 text-right font-medium">Boss fights</th>}
             </tr>
           </thead>
@@ -1094,7 +1113,6 @@ function AddonTimes({ a }: { a: AddonStats }) {
                 <td className="py-1 pr-3 text-right">
                   {ms(x.avgMs)} ms{a.frameMs ? ` (${pct(x.avgMs)}%)` : ""}
                 </td>
-                <td className="py-1 pr-3 text-right">{ms(x.peakMs)} ms</td>
                 {boss && <td className="py-1 text-right">{x.bossMs > 0 ? `${ms(x.bossMs)} ms` : "-"}</td>}
               </tr>
             ))}

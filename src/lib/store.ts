@@ -47,6 +47,8 @@ interface State {
   perfLive: PerfLive | null;
   /** Bumped when a check finishes so the reports list reloads. */
   perfVersion: number;
+  /** Why the last background measurement was skipped; cleared by the next one kept. */
+  perfSkip: { message: string; at: number } | null;
   /** Report to open when the Health page shows. */
   perfOpen: number | null;
   /** Versions and pending updates per item id. */
@@ -107,6 +109,7 @@ export const useStore = create<State>((set, get) => ({
   toasts: [],
   perfLive: null,
   perfVersion: 0,
+  perfSkip: null,
   perfOpen: null,
   info: {},
   versionMenu: null,

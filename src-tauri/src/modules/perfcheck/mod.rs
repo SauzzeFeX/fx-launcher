@@ -989,11 +989,18 @@ pub fn auto_start(app: &AppHandle, item: &Item) {
     let (app, item) = (app.clone(), item.clone());
     // The frame timing check runs a Windows tool; keep it off the launch.
     std::thread::spawn(move || {
+        // Tells the app why this game wasn't measured, so it can say so.
+        let skipped = |why: String| {
+            let _ = app.emit("perf-done", DoneEvent { item_id: item.id, game: item.name.clone(), report_id: None, message: Some(why), auto: true });
+        };
         if frames::presentmon_path().is_none() || !frames::permission().in_token {
-            return;
+            return skipped(format!("{} wasn't measured because frame timing isn't set up. Check my PC sets it up.", item.name));
         }
         if !Watch::for_item(&item, None).is_trackable() {
-            return;
+            return skipped(format!(
+                "{} wasn't measured because FX Launcher can't tell which program it is once it starts. Set the game's install folder in its properties.",
+                item.name
+            ));
         }
         let act = new_active(&item, true);
         *act.spawned_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(spawned);
@@ -1370,7 +1377,12 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         }
         // A panic past here must not delete a report that was kept.
         *act.checkpoint.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        return done(None, None);
+        let why = if report.stats.frames.is_none() {
+            format!("{} wasn't measured because no frame timing was recorded.", item.name)
+        } else {
+            format!("{} was measured for under 3 minutes, so that session wasn't kept.", item.name)
+        };
+        return done(None, Some(why));
     }
     match save(&st, report_id, &report) {
         Ok(id) => {
