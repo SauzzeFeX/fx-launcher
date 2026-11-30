@@ -208,6 +208,26 @@ export interface PerfReport {
   frameTiming?: string;
 }
 
+export type ProofVerdict = "helped" | "no_change" | "worse" | "not_enough";
+
+export interface ProofGame {
+  itemId: number;
+  game: string;
+  verdict: ProofVerdict;
+  beforeN: number;
+  afterN: number;
+  text: string;
+  caveat: string | null;
+  afterIds: number[];
+}
+
+export interface ProofResult {
+  experiment: { id: number; fix: string; label: string; itemId: number | null; appliedAt: number; undoneAt: number | null };
+  verdict: ProofVerdict;
+  games: ProofGame[];
+  canUndo: boolean;
+}
+
 export interface CommandOutput {
   code: number | null;
   stdout: string;
@@ -280,6 +300,9 @@ export const api = {
   healthScan: () => invoke<HealthReport>("health_scan"),
   healthApplyFix: (id: string) => invoke<void>("health_apply_fix", { id }),
   healthUndoFix: (id: string) => invoke<void>("health_undo_fix", { id }),
+  proofResults: () => invoke<ProofResult[]>("proof_results"),
+  proofUndo: (id: number) => invoke<void>("proof_undo", { id }),
+  proofDismiss: (id: number) => invoke<void>("proof_dismiss", { id }),
   healthOpenLink: (target: string) => invoke<void>("health_open_link", { target }),
   /** Returns "attached" (game already running) or "launching". */
   perfStart: (id: number) => invoke<"attached" | "launching">("perf_start", { id }),

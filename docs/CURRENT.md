@@ -24,12 +24,13 @@ Approved by the user. Resume from the first unchecked item. Commit after each st
 
 ## Part 2: proof-of-fix
 - [x] 7. Store frame stats and a fingerprint (driver, resolution, power plan) with each report.
-- [ ] 8. `modules/proof.rs` and an `experiments` table: record a fix with its before session; the next qualifying session becomes after.
-- [ ] 9. Comparison: medians, a noise band from past sessions, verdicts helped / no clear change / worse / not enough data. Unit tests.
-- [ ] 10. Undo from a "worse" result through the existing health undo or an optimizer toggle; never automatic.
-- [ ] 11. UI: a "Did it help?" card per fix; a line in the game report.
+- [x] 8. `modules/proof.rs` and an `experiments` table: record a fix with its before session; the next qualifying session becomes after.
+- [x] 9. Comparison: medians, a noise band from past sessions, verdicts helped / no clear change / worse / not enough data. Unit tests.
+- [x] 10. Undo from a "worse" result through the existing health undo or an optimizer toggle; never automatic.
+- [x] 11. UI: a "Did it help?" card per fix; a line in the game report.
 - [ ] 12. Review, fixes, build and tests green, commit.
 
 ## Progress log
 - 2026-11-29: Part 1 items 1-5 built (commits 99e1b6b + UI). The live capture can't be tested here: the user isn't in Performance Log Users and games must not be launched. Parsing is tested on real PresentMon output. Next: Sonnet review (item 6).
 - Part 1 reviewed (Sonnet); fixed: swap-chain re-pick, System32 via API, u16 clamp, denied match. Part 2: proof.rs comparison + fingerprint done; next commands/hooks/UI (8, 10, 11).
+- Part 2 items 8-11 built (experiments kept in settings JSON, not a new table: no migration needed). Next: review (12).

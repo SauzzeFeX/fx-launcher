@@ -78,6 +78,15 @@ pub struct ExperimentResult {
     pub can_undo: bool,
 }
 
+pub fn label(fix: &str) -> &'static str {
+    match fix {
+        "gamemode" => "Turned on Game Mode",
+        "gamedvr" => "Turned off background recording",
+        "gpupref" => "Set games to use the fast graphics card",
+        _ => "Change",
+    }
+}
+
 // ---------- storage ----------
 
 pub fn load(db: &Db) -> Vec<Experiment> {

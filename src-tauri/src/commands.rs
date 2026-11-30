@@ -10,6 +10,8 @@ use crate::models::{AppSettings, ArtOption, Candidate, Item, ItemPatch};
 use crate::modules::health::{self, HealthReport};
 use crate::modules::perfcheck::{self, LiveStatus, Report};
 use crate::modules::optimizer::{self, CommandOutput, OptimizerConfig};
+use crate::modules::proof::{self, ExperimentResult};
+use crate::models::now_unix;
 use crate::scanners;
 use crate::{process_manager, versions, win, AppState};
 
@@ -32,7 +34,16 @@ pub fn get_items(state: State<'_, AppState>) -> CmdResult<Vec<Item>> {
 
 #[tauri::command]
 pub fn update_item(app: AppHandle, state: State<'_, AppState>, id: i64, patch: ItemPatch) -> CmdResult<Item> {
+    let before = state.db.get_item(id).ok().flatten();
     state.db.update_item(id, &patch).map_err(err)?;
+    // Game boost switched: start or end a "did it help?" comparison.
+    if let (Some(on), Some(b)) = (patch.optimize_on_launch, before) {
+        if on && !b.optimize_on_launch {
+            let _ = proof::record(&state.db, "boost", &format!("Game boost for {}", b.name), Some(id), now_unix());
+        } else if !on && b.optimize_on_launch {
+            let _ = proof::mark_undone(&state.db, "boost", Some(id), now_unix());
+        }
+    }
     crate::tray::refresh(&app);
     get(&state, id)
 }
@@ -406,13 +417,67 @@ pub async fn health_scan(state: State<'_, AppState>) -> CmdResult<HealthReport> 
 #[tauri::command]
 pub async fn health_apply_fix(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let db = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || health::apply_fix(&db, &id)).await.map_err(err)?.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || {
+        health::apply_fix(&db, &id)?;
+        proof::record(&db, &id, proof::label(&id), None, now_unix())
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
 }
 
 #[tauri::command]
 pub async fn health_undo_fix(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let db = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || health::undo_fix(&db, &id)).await.map_err(err)?.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || {
+        health::undo_fix(&db, &id)?;
+        proof::mark_undone(&db, &id, None, now_unix())
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
+}
+
+// ---------- proof of fix ----------
+
+#[tauri::command]
+pub fn proof_results(state: State<'_, AppState>) -> CmdResult<Vec<ExperimentResult>> {
+    let reports = perfcheck::reports(&state).map_err(err)?;
+    let items = state.db.list_items().map_err(err)?;
+    Ok(proof::load(&state.db)
+        .iter()
+        .rev()
+        .map(|e| {
+            let in_effect = match e.item_id {
+                Some(id) => e.fix == "boost" && items.iter().any(|i| i.id == id && i.optimize_on_launch),
+                None => health::fix_in_effect(&state.db, &e.fix),
+            };
+            proof::evaluate(e, &reports, in_effect)
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn proof_undo(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    let db = state.db.clone();
+    let e = proof::load(&db).into_iter().find(|e| e.id == id).ok_or("That change is no longer tracked.")?;
+    match e.item_id {
+        Some(item) => {
+            db.update_item(item, &ItemPatch { optimize_on_launch: Some(false), ..Default::default() }).map_err(err)?;
+            crate::tray::refresh(&app);
+        }
+        None => {
+            let fix = e.fix.clone();
+            let db2 = db.clone();
+            tauri::async_runtime::spawn_blocking(move || health::undo_fix(&db2, &fix)).await.map_err(err)?.map_err(err)?;
+        }
+    }
+    proof::mark_undone(&db, &e.fix, e.item_id, now_unix()).map_err(err)
+}
+
+#[tauri::command]
+pub fn proof_dismiss(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    proof::dismiss(&state.db, id).map_err(err)
 }
 
 #[tauri::command]

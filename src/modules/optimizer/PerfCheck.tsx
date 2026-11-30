@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Section } from "../../views/SettingsView";
-import { api, errorText, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict } from "../../lib/api";
+import { api, errorText, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
 
@@ -48,6 +48,8 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
   const [reports, setReports] = useState<PerfReport[]>([]);
   const [open, setOpen] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
+  const [proofs, setProofs] = useState<ProofResult[]>([]);
+  const loadProofs = () => api.proofResults().then(setProofs).catch(() => {});
 
   const games = useMemo(
     () =>
@@ -66,6 +68,7 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
       // so a failed check never pops open an older, unrelated report.
       .then(setReports)
       .catch((e) => toast(`Couldn't load past checks: ${errorText(e)}`, "error"));
+    loadProofs();
   }, [version, toast]);
 
   useEffect(() => {
@@ -141,10 +144,12 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
         </div>
       )}
 
+      {proofs.length > 0 && <ProofList proofs={proofs} reload={loadProofs} />}
+
       {shown.length > 0 && (
         <div className="grid gap-2">
           {shown.map((r) => (
-            <ReportRow key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onDelete={() => remove(r.id)} />
+            <ReportRow key={r.id} r={r} proofs={proofs} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onDelete={() => remove(r.id)} />
           ))}
         </div>
       )}
@@ -261,7 +266,7 @@ function VerdictIcon({ v }: { v: PerfVerdict }) {
   return <Gauge size={17} className="shrink-0 text-zinc-400" />;
 }
 
-function ReportRow({ r, open, onToggle, onDelete }: { r: PerfReport; open: boolean; onToggle: () => void; onDelete: () => void }) {
+function ReportRow({ r, proofs, open, onToggle, onDelete }: { r: PerfReport; proofs: ProofResult[]; open: boolean; onToggle: () => void; onDelete: () => void }) {
   return (
     <div className="rounded-xl bg-white/[0.03] inner-line">
       <button className="flex w-full items-center gap-3 px-4 py-2.5 text-left" onClick={onToggle} aria-expanded={open}>
@@ -271,12 +276,13 @@ function ReportRow({ r, open, onToggle, onDelete }: { r: PerfReport; open: boole
         <span className="w-24 text-right text-[11.5px] text-zinc-500">{formatRelative(r.createdAt)}</span>
         <ChevronDown size={14} className={`text-zinc-500 transition-transform ${open ? "" : "-rotate-90"}`} />
       </button>
-      {open && <ReportView r={r} onDelete={onDelete} />}
+      {open && <ReportView r={r} proofs={proofs} onDelete={onDelete} />}
     </div>
   );
 }
 
-function ReportView({ r, onDelete }: { r: PerfReport; onDelete: () => void }) {
+function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResult[]; onDelete: () => void }) {
+  const since = proofs.flatMap((p) => p.games.filter((g) => g.afterIds.includes(r.id) && g.verdict !== "not_enough").map((g) => ({ label: p.experiment.label, g })));
   const important = r.findings.filter((f) => f.important);
   const other = r.findings.filter((f) => !f.important);
   const s = r.stats;
@@ -299,6 +305,11 @@ function ReportView({ r, onDelete }: { r: PerfReport; onDelete: () => void }) {
           {r.partial && <Chip tone="warn">Didn't finish</Chip>}
         </div>
         <p className="mt-1 text-[13px] leading-relaxed text-zinc-300">{r.summary}</p>
+        {since.map(({ label, g }) => (
+          <p key={label} className="mt-1 text-[12.5px] text-zinc-400">
+            <span className="text-zinc-200">{label}:</span> {g.text}
+          </p>
+        ))}
       </div>
 
       {important.length > 0 && (
@@ -676,6 +687,61 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+const PROOF_LABEL = { helped: "It helped", no_change: "No clear change", worse: "Made it worse", not_enough: "Waiting for a check" } as const;
+
+/** "Did it help?": each tracked change compared on frame timing before and after. */
+function ProofList({ proofs, reload }: { proofs: ProofResult[]; reload: () => void }) {
+  const toast = useStore((s) => s.toast);
+  const [busy, setBusy] = useState<number | null>(null);
+  const act = async (id: number, f: (id: number) => Promise<void>, done?: string) => {
+    setBusy(id);
+    try {
+      await f(id);
+      if (done) toast(done, "info");
+      reload();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="grid gap-2">
+      <div className="px-1 text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">Did it help?</div>
+      {proofs.map((p) => (
+        <div key={p.experiment.id} className="grid gap-1.5 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-100">{p.experiment.label}</span>
+            <Chip tone={p.verdict === "worse" ? "warn" : undefined}>{PROOF_LABEL[p.verdict]}</Chip>
+            <span className="text-[11.5px] text-zinc-500">{formatRelative(p.experiment.appliedAt)}</span>
+          </div>
+          {p.games.length === 0 ? (
+            <p className="text-[12.5px] text-zinc-400">Play a game with a performance check (3 minutes or more) to see whether this made a difference.</p>
+          ) : (
+            p.games.map((g) => (
+              <div key={g.itemId} className="text-[12.5px] leading-relaxed text-zinc-400">
+                <span className="text-zinc-200">{g.game}:</span> {g.text}
+                {g.caveat && <span className="block text-zinc-500">{g.caveat}</span>}
+              </div>
+            ))
+          )}
+          {p.experiment.undoneAt != null && <p className="text-[11.5px] text-zinc-500">Undone {formatRelative(p.experiment.undoneAt)}.</p>}
+          <div className="flex flex-wrap gap-2">
+            {p.verdict === "worse" && p.canUndo && (
+              <button className="btn !py-1 text-[12px]" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofUndo, "Change undone.")}>
+                Undo this change
+              </button>
+            )}
+            <button className="btn !py-1 text-[12px]" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofDismiss)}>
+              Hide
+            </button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

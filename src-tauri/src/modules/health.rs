@@ -903,6 +903,11 @@ fn change_frametiming(add: bool) -> Result<u32> {
     crate::win::run_elevated(&ps.to_string_lossy(), &args, Duration::from_secs(120))
 }
 
+/// A fix from this app is currently in effect (it can be undone).
+pub fn fix_in_effect(db: &Db, id: &str) -> bool {
+    load_undo(db).contains_key(id)
+}
+
 pub fn apply_fix(db: &Db, id: &str) -> Result<()> {
     if id == "frametiming" {
         return match change_frametiming(true)? {
