@@ -5,7 +5,7 @@ One place for all your PC games: Steam, Battle.net, Epic and anything else. Incl
 ## Install
 
 1. Open the [latest release](https://github.com/SauzzeFeX/fx-launcher/releases/latest).
-2. Download **`FX Launcher_x.y.z_x64-setup.exe`** and run it. No admin rights needed.
+2. Download **`FX.Launcher_x.y.z_x64-setup.exe`** and run it. No admin rights needed.
 3. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed. Click **More info → Run anyway**.
 
 ## Updates
