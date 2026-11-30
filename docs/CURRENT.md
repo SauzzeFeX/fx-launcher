@@ -1,7 +1,7 @@
 # Roadmap: Autonomous Gaming Runtime (approved 2026-11-30)
 
 **Status (2026-11-30): blocked on one user action (admin).** P1 and the passive P2 stutter black box are done. On 2026-11-30 the user gave blanket permission for the gates: "Also ok to all. Just get it done before I wake up. Blanket perms". The Claude Code session's safety check still refused the admin step (adding the user to Performance Log Users), and every remaining gate needs admin or that group. See "Gate runs (2026-11-30)" below. Do not retry admin by any route (scheduled task, runas, elevated relaunch, or clicking FX's fix). A resume job should do nothing until the user has clicked "Enable frame timing" and signed out and back in.
-**Next user action:** the group change is done (2026-11-30). Sign out and back in, then play 3 sessions of 5-10 minutes of one game with Play & check (one with the Origami dock showing). That unblocks S0-1, the PresentMon gates and the noise floor. S0-3 needs the Wi-Fi radio turned on.
+**Next user action:** the group change is done (2026-11-30). Sign out and back in, then play 3 sessions of 5-10 minutes of one game with Play & check (one with the Origami dock showing). That unblocks S0-1, the PresentMon gates and the noise floor.
 **Do not start until those gates pass:** P3 (EcoQoS needs handles to other processes, which loosens the AC0 `OpenProcess` guard, plus auto-rollback, which needs frame data and the noise floor), the network ETW lane, regression alerts, P4 and later.
 The user approved the whole roadmap without approval between phases, provided each phase passes its gates. Stop and ask on: significant architecture changes, unresolved anti-cheat concerns, security or privacy risks, destructive changes, or failed gates that can't be resolved safely. Research features stay separate from production until shown feasible and safe.
 
@@ -36,7 +36,7 @@ Gates. The user approved all of them on 2026-11-30; what remains blocked needs a
 - G0 PresentMon overhead: blocked, needs frame timing (Performance Log Users).
 - S0-1 live ETW session as Performance Log Users: blocked, needs PLU.
 - S0-2 QoS throttle + DSCP: passed 2026-11-30 (see Gate runs). Upload shaping is no longer gated on it.
-- S0-3 media streaming mode vs latency spikes: approved; not testable on wired Ethernet, needs a Wi-Fi session.
+- S0-3 media streaming mode vs latency spikes: no benefit on this PC (more spikes with it on; one run, see Gate runs). Not an action.
 - S0-4 event overhead under a 300+ Mbps download: blocked on S0-1.
 - G0 GPU-limited threshold: a frame counts as GPU-limited when MsGPUBusy >= 0.9 x frame time. A first guess, not validated; needs real game sessions. Shown only, not used by the verdict.
 
@@ -46,7 +46,7 @@ These ran unattended, without admin, after the user's blanket permission.
 - **PresentMon without admin or the group:** "failed to start trace session: access denied", as expected. So the present-mode, PresentMon-overhead, GPU-limited-threshold and noise-floor gates can't run until the group change is live.
 - **Performance Log Users add:** the session's safety check refused it, so the user clicked "Enable frame timing"; done (no prompt, UAC is silent). It takes effect after signing out and back in. UAC on this PC is set to elevate administrators without a prompt (`ConsentPromptBehaviorAdmin` 0).
 - **S0-2 (QoS policy + DSCP check): yes.** The user ran the script in an admin shell. With an in-memory (ActiveStore) policy for curl.exe only, uploads to Cloudflare went 108.2 → 7.9 Mbit/s against an 8 Mbit/s limit, and back to 107.9 after removal. pktmon saw DSCP 46 (tos 0xb8) on all 1480 captured packets to the test server and on no other traffic, so marking works on this non-domain PC without the NLA registry tweak. Whether the router keeps or strips the tag is untested. Throttling applies to outbound traffic only.
-- **S0-3 (Wi-Fi media streaming mode):** not testable right now. The PC is on wired Ethernet; the Intel Wireless-AC 9260 is disconnected. It needs a Wi-Fi session.
+- **S0-3 (Wi-Fi media streaming mode): no benefit here.** The Wi-Fi radio was switched on for the test and back off afterwards; Ethernet stayed the main link. Pinging the gateway every ~0.2 s from the Wi-Fi address (Intel AC 9260, 802.11ac, channel 48, 99% signal), 10 min each. Off: median 8 ms, p95 35, p99 90, max 267, 84 of 2614 pings at 50 ms or more. With media streaming on and background scan off: median 5, p95 64, p99 152, max 571, 183 of 2593. No loss either way. It was one run in a fixed order (off then on), so time-of-day drift can't be ruled out, but there is no sign it reduces spikes. Don't build it as an action unless repeated, counterbalanced runs on other PCs show a benefit.
 - **Game launch check:** Marathon was started via Steam and closed with a normal window close. The BattlEye launcher, BEService and the game all exited on their own. FX did nothing during it.
 
 ## P1 (2026-11-30, commits dc51b85, 30ca3cc)
