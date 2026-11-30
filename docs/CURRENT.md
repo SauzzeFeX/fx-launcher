@@ -16,7 +16,7 @@ Every intervention records its reason, expected benefit, authorization level, me
 |---|---|---|
 | AC0 | Handle-free process list, compatibility policy, binary/source/crate audit | Done (see Compatibility policy) |
 | G0 + S0 | Gates (below) | Mostly blocked on the user |
-| P1 | Telemetry core on one clock; intervention log (reason, benefit, authorization, outcome, rollback, audit); PresentMon CPU/GPU-busy, present mode, display pacing; throttle/DPC/hard-fault/shared-VRAM/I-O counters; per-game retention; FX self-cost line; opt-in-ready schemas | Next: passive parts only |
+| P1 | Telemetry core on one clock; intervention log (reason, benefit, authorization, outcome, rollback, audit); PresentMon CPU/GPU-busy, present mode, display pacing; throttle/DPC/hard-fault/shared-VRAM/I-O counters; per-game retention; FX self-cost line; opt-in-ready schemas | Passive parts done (see P1 below) |
 | P2 | Stutter black box; network ETW lane in the same timeline; change-point regression alerts | ETW lane gated on S0-1 |
 | P3 | Action registry with locks + FX cost governor; EcoQoS on non-game processes; upload shaping | Upload shaping gated on S0-2 |
 | P4 | Sequential A/B experiments in sessions (randomized order, carryover, autocorrelation, workload changes, multiple testing, sequential stopping, minimum meaningful effect) | Gated on the noise floor |
@@ -34,6 +34,19 @@ Gates. "Blocked" means it needs a game launch, Performance Log Users, admin, or 
 - S0-2 QoS throttle + DSCP: blocked, needs the user's OK (system change).
 - S0-3 media streaming mode vs latency spikes: blocked, system change.
 - S0-4 event overhead under a 300+ Mbps download: blocked on S0-1.
+- G0 GPU-limited threshold: a frame counts as GPU-limited when MsGPUBusy >= 0.9 x frame time. A first guess, not validated; needs real game sessions. Shown only, not used by the verdict.
+
+## P1 (2026-11-30, commits dc51b85, 30ca3cc)
+- Intervention log: append-only `interventions` table, shown as "What FX changed" in the optimizer. Rows for health fix apply/undo (also undo from "Did it help?"), power-plan switch/restore and its failures, before/after commands, the external scan command, and a Skipped row when Strict blocks user commands.
+- Per-game perf-report retention.
+- FX self-cost: FX plus its own WebView and PresentMon children (parent pid + creation-time check), average CPU and peak memory per report.
+- PresentMon extras: GPU-limited share, frames never shown, shown FPS and 1% low, pacing (median change in on-screen time), present mode. Each needs 300+ frames. MsCPUBusy includes sleep, so no CPU-limited classification.
+- Optional PDH counters: processor held below rated speed (100 - `% Performance Limit`; the raw counter reads 100 when unlimited, checked on this PC), DPC time, page reads/sec, shared GPU memory for the game's adapter.
+- These new numbers are labelled as measurements only in the report.
+- `perfcheck/schema.rs`: opt-in-ready session summary, numbers and closed-list values only, with a key-allowlist and leak test. Nothing writes or sends it.
+- Not done (needs gates): one-clock ETW timeline (S0-1), overhead budget (G0 PresentMon overhead).
+- Independent review (Sonnet): no important findings. Fixed: misplaced doc comment, unreadable log rows now skipped instead of emptying the list, "Applied." outcome on fix rows, unknown present modes no longer counted as "Other", one percentile helper, clearer GPU-busy label.
+- Known limits, left as is: FX memory sums working sets (shared WebView pages counted twice, so it is an upper bound); the CPU delta per pid has no creation-time check inside one 1 s tick; the log keeps the newest 2000 rows; turning off optimize-on-launch from "Did it help?" is a setting change with no log row; the change log refreshes when opened, not after an undo elsewhere.
 
 # Previous work: frame timing + proof-of-fix (started 2026-11-29)
 

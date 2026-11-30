@@ -497,7 +497,7 @@ pub async fn health_apply_fix(state: State<'_, AppState>, id: String) -> CmdResu
         }
         // Bookkeeping only: never report a fix that worked as failed.
         let exp = proof::record(&db, &id, proof::label(&id), None, now_unix()).ok().flatten();
-        interventions::log(&db, entry().experiment(exp));
+        interventions::log(&db, entry().experiment(exp).outcome("Applied."));
         Ok::<(), anyhow::Error>(())
     })
     .await
@@ -652,7 +652,6 @@ pub fn perf_delete_report(state: State<'_, AppState>, id: i64) -> CmdResult<()> 
     state.db.delete_perf_report(id).map_err(err)
 }
 
-/// Compatibility policy of every game, keyed by item id. Read-only.
 /// "What FX changed": newest first.
 #[tauri::command]
 pub async fn interventions_list(state: State<'_, AppState>) -> CmdResult<Vec<Entry>> {
@@ -660,6 +659,7 @@ pub async fn interventions_list(state: State<'_, AppState>) -> CmdResult<Vec<Ent
     tauri::async_runtime::spawn_blocking(move || interventions::list(&db, 200)).await.map_err(err)
 }
 
+/// Compatibility policy of every game, keyed by item id. Read-only.
 #[tauri::command]
 pub async fn compat_all(state: State<'_, AppState>) -> CmdResult<std::collections::HashMap<i64, crate::compat::Compat>> {
     let items = state.db.list_items().map_err(err)?;

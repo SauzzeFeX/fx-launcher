@@ -481,7 +481,9 @@ impl Db {
                     experiment_id: r.get(11)?,
                 })
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            // A row this build can't read (e.g. written by a newer one) is skipped, not fatal.
+            .filter_map(|r| r.ok())
+            .collect();
         Ok(rows)
     }
 

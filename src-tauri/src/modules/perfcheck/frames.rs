@@ -104,9 +104,13 @@ pub const PRESENT_MODES: [&str; 7] = [
     "Other",
 ];
 
-fn mode_index(s: &str) -> u8 {
+/// None when PresentMon doesn't know the mode, so it doesn't inflate "Other".
+fn mode_index(s: &str) -> Option<u8> {
     let s = s.trim();
-    PRESENT_MODES[..PRESENT_MODES.len() - 1].iter().position(|m| *m == s).unwrap_or(PRESENT_MODES.len() - 1) as u8
+    if s.is_empty() || s.eq_ignore_ascii_case("NA") || s.eq_ignore_ascii_case("Unknown") {
+        return None;
+    }
+    Some(PRESENT_MODES[..PRESENT_MODES.len() - 1].iter().position(|m| *m == s).unwrap_or(PRESENT_MODES.len() - 1) as u8)
 }
 
 struct Cols {
@@ -206,7 +210,11 @@ pub fn presentation(p: &Presented) -> Option<Presentation> {
         present_mode: (total_modes >= MIN_FRAMES as u32).then(|| PRESENT_MODES[mi].to_string()),
         present_mode_share: share(mc, total_modes),
         shown_fps: shown.map(|s| 1000.0 * s.len() as f32 / (s.iter().map(|&x| x as f32).sum::<f32>() / UNIT)),
-        shown_low1_fps: shown.map(|s| 1000.0 / (percentile(s, 0.99) / UNIT)),
+        shown_low1_fps: shown.map(|s| {
+            let mut v = s.to_vec();
+            v.sort_unstable();
+            1000.0 / pctl(&v, 0.99)
+        }),
         pacing_ms: shown.map(|s| {
             let mut d: Vec<u16> = s.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
             d.sort_unstable();
@@ -214,12 +222,6 @@ pub fn presentation(p: &Presented) -> Option<Presentation> {
         }),
     };
     (out != Presentation::default()).then_some(out)
-}
-
-fn percentile(v: &[u16], q: f32) -> f32 {
-    let mut s = v.to_vec();
-    s.sort_unstable();
-    s[((s.len() - 1) as f32 * q).round() as usize] as f32
 }
 
 /// Reads PresentMon CSV lines. Columns are found by header name, so the
@@ -266,7 +268,7 @@ impl Parser {
             gpu_busy: num(c.gpu_busy),
             shown_ms: num(c.shown).filter(|v| *v > 0.0 && displayed != Some(false)),
             displayed,
-            mode: c.mode.map(|i| mode_index(f[i])),
+            mode: c.mode.and_then(|i| mode_index(f[i])),
         })
     }
 }

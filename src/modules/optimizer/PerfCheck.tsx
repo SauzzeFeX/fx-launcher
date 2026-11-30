@@ -369,7 +369,7 @@ function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResul
         {s.avgDpc != null && <Stat label="Processor time in drivers (DPC)">{s.avgDpc.toFixed(1)}%</Stat>}
         {s.avgHardFaults != null && <Stat label="Memory read back from disk">{Math.round(s.avgHardFaults)} pages/s</Stat>}
         {p?.gpuLimitedShare != null && (
-          <Stat label="Graphics card was the limit">{pct(p.gpuLimitedShare * 100)} of frames</Stat>
+          <Stat label="Graphics card busy most of the frame">{pct(p.gpuLimitedShare * 100)} of frames</Stat>
         )}
         {p?.shownFps != null && (
           <Stat label="Frames shown on screen">
