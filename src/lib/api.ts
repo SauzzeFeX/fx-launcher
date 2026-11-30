@@ -223,6 +223,19 @@ export interface FrameStats {
 
 export type PerfVerdict = "gpu" | "cpu" | "capped" | "mixed" | "unknown" | "too_short";
 
+export interface Presentation {
+  /** Share (0-1) of frames where the graphics card was busy for most of the frame. */
+  gpuLimitedShare?: number | null;
+  /** Share (0-1) of frames that never reached the screen. */
+  droppedShare?: number | null;
+  presentMode?: string | null;
+  presentModeShare?: number | null;
+  shownFps?: number | null;
+  shownLow1Fps?: number | null;
+  /** Typical change in on-screen time between neighbouring frames, ms. */
+  pacingMs?: number | null;
+}
+
 export interface PerfReport {
   id: number;
   itemId: number;
@@ -250,6 +263,16 @@ export interface PerfReport {
     fxCpu?: number | null;
     /** FX's own peak memory in MB (with its WebView and PresentMon). */
     fxMemMb?: number | null;
+    /** How frames reached the screen (PresentMon). Measured and shown only. */
+    presentation?: Presentation | null;
+    /** Average % the processor was held below its rated speed. */
+    avgPerfLimit?: number | null;
+    /** Average % of processor time in driver DPCs. */
+    avgDpc?: number | null;
+    /** Average pages read from disk per second (hard page faults). */
+    avgHardFaults?: number | null;
+    /** Most shared (system) memory the game's graphics card used, MB. */
+    peakSharedVramMb?: number | null;
   };
   findings: PerfFinding[];
   notes: string[];

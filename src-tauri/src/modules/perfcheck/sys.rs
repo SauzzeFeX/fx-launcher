@@ -94,16 +94,28 @@ pub struct CounterSample {
     pub engines: Option<Vec<Engine>>,
     /// Dedicated video memory in use per adapter luid.
     pub vram_used: Vec<(String, u64)>,
-    /// CPU speed relative to its base clock (100 = base, >100 = boosting).
     /// How busy the game's drive was, 0-100.
     pub disk_busy: Option<f32>,
+    /// Shared (system) memory the graphics card uses, per adapter luid.
+    pub shared_vram: Vec<(String, u64)>,
+    /// "% Performance Limit": how far the processor is held below its
+    /// rated speed (power plan, power or heat limits), 0-100.
+    pub perf_limit: Option<f32>,
+    /// Processor time spent in driver deferred procedure calls, 0-100.
+    pub dpc: Option<f32>,
+    /// Pages read from disk per second (hard page faults).
+    pub hard_faults: Option<f32>,
 }
 
 pub struct Counters {
     query: PDH_HQUERY,
     engine: Option<PDH_HCOUNTER>,
     vram: Option<PDH_HCOUNTER>,
+    shared_vram: Option<PDH_HCOUNTER>,
     disk_idle: Option<PDH_HCOUNTER>,
+    perf_limit: Option<PDH_HCOUNTER>,
+    dpc: Option<PDH_HCOUNTER>,
+    page_reads: Option<PDH_HCOUNTER>,
     buf: Vec<u8>,
 }
 
@@ -122,11 +134,16 @@ impl Counters {
             let mut c = PDH_HCOUNTER::default();
             (unsafe { PdhAddEnglishCounterW(query, PCWSTR(w.as_ptr()), 0, &mut c) } == 0).then_some(c)
         };
+        // Each counter is optional: one that this PC lacks leaves the others working.
         let me = Self {
             query,
             engine: add(r"\GPU Engine(*)\Utilization Percentage"),
             vram: add(r"\GPU Adapter Memory(*)\Dedicated Usage"),
+            shared_vram: add(r"\GPU Adapter Memory(*)\Shared Usage"),
             disk_idle: drive.and_then(|d| add(&format!(r"\LogicalDisk({}:)\% Idle Time", d.to_ascii_uppercase()))),
+            perf_limit: add(r"\Processor Information(_Total)\% Performance Limit"),
+            dpc: add(r"\Processor(_Total)\% DPC Time"),
+            page_reads: add(r"\Memory\Page Reads/sec"),
             buf: Vec::new(),
         };
         // Rate counters need a first collection before they have values.
@@ -163,6 +180,13 @@ impl Counters {
         )
     }
 
+    /// A per-adapter memory counter, keyed by adapter luid.
+    fn per_adapter(&mut self, c: Option<PDH_HCOUNTER>) -> Vec<(String, u64)> {
+        c.and_then(|c| self.array(c))
+            .map(|rows| rows.into_iter().filter_map(|(n, v)| Some((parse_adapter_instance(&n)?, v.max(0.0) as u64))).collect())
+            .unwrap_or_default()
+    }
+
     fn single(&self, c: PDH_HCOUNTER) -> Option<f64> {
         let mut v = PDH_FMT_COUNTERVALUE::default();
         let fmt = PDH_FMT(PDH_FMT_DOUBLE.0 | PDH_FMT_NOCAP100);
@@ -183,15 +207,19 @@ impl Counters {
                 })
                 .collect()
         });
-        let vram_used = self
-            .vram
-            .and_then(|c| self.array(c))
-            .map(|rows| rows.into_iter().filter_map(|(n, v)| Some((parse_adapter_instance(&n)?, v.max(0.0) as u64))).collect())
-            .unwrap_or_default();
+        let vram_used = self.per_adapter(self.vram);
+        let shared_vram = self.per_adapter(self.shared_vram);
+        let pct = |v: f64| v.clamp(0.0, 100.0) as f32;
         CounterSample {
             engines,
             vram_used,
-            disk_busy: self.disk_idle.and_then(|c| self.single(c)).map(|idle| (100.0 - idle).clamp(0.0, 100.0) as f32),
+            shared_vram,
+            disk_busy: self.disk_idle.and_then(|c| self.single(c)).map(|idle| pct(100.0 - idle)),
+            // The counter is the share of rated speed the processor can still give
+            // (100 = not limited); store how far below rated speed it was held.
+            perf_limit: self.perf_limit.and_then(|c| self.single(c)).map(|v| pct(100.0 - v)),
+            dpc: self.dpc.and_then(|c| self.single(c)).map(pct),
+            hard_faults: self.page_reads.and_then(|c| self.single(c)).map(|v| v.max(0.0) as f32),
         }
     }
 }
@@ -293,8 +321,9 @@ mod tests {
             }
             let mine = procs.iter().find(|p| p.pid == me).map(|p| p.threads.len()).unwrap_or(0);
             println!(
-                "tick {i}: gpu={:?} vram={:?} disk_busy={:?} procs={} my_threads={} pdh={:?} snap={:?} fg={:?} idle={}ms pads={:?}",
-                by_luid, s.vram_used.iter().map(|(l, b)| (l, b >> 20)).collect::<Vec<_>>(), s.disk_busy,
+                "tick {i}: gpu={:?} vram={:?} shared={:?} disk_busy={:?} perf_limit={:?} dpc={:?} hard_faults={:?} procs={} my_threads={} pdh={:?} snap={:?} fg={:?} idle={}ms pads={:?}",
+                by_luid, s.vram_used.iter().map(|(l, b)| (l, b >> 20)).collect::<Vec<_>>(),
+                s.shared_vram.iter().map(|(l, b)| (l, b >> 20)).collect::<Vec<_>>(), s.disk_busy, s.perf_limit, s.dpc, s.hard_faults,
                 procs.len(), mine, t_pdh, t_snap, foreground_pid(), idle_ms(), controller_packets()
             );
         }

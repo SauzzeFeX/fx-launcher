@@ -272,6 +272,7 @@ const ACTION_LABEL: Record<string, string> = {
   before_command: "Your before command",
   after_command: "Your after command",
   user_commands: "Your before/after commands",
+  scan_command: "Your external scan",
 };
 const EVENT_LABEL: Record<Intervention["event"], string> = { applied: "Done", reverted: "Undone", skipped: "Skipped", failed: "Failed" };
 const AUTH_LABEL: Record<Intervention["authorization"], string> = {

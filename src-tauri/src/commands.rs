@@ -568,7 +568,20 @@ pub async fn proof_undo(app: AppHandle, state: State<'_, AppState>, id: i64) -> 
         None => {
             let fix = e.fix.clone();
             let db2 = db.clone();
-            tauri::async_runtime::spawn_blocking(move || health::undo_fix(&db2, &fix)).await.map_err(err)?.map_err(err)?;
+            tauri::async_runtime::spawn_blocking(move || {
+                let res = health::undo_fix(&db2, &fix);
+                let (why, expected, undo) = interventions::fix_why(&fix);
+                let event = if res.is_ok() { Event::Reverted } else { Event::Failed };
+                let outcome = match &res {
+                    Ok(()) => "You undid it from \"Did it help?\" after it measured worse.".to_string(),
+                    Err(e) => format!("Undo failed: {e:#}"),
+                };
+                interventions::log(&db2, Entry::new(&format!("fix:{fix}"), event, Scope::Persistent, Authorization::Click).why(why, expected, undo).outcome(outcome));
+                res
+            })
+            .await
+            .map_err(err)?
+            .map_err(err)?;
         }
     }
     proof::mark_undone(&db, &e.fix, e.item_id, now_unix()).map_err(err)
@@ -595,10 +608,19 @@ pub async fn optimizer_run_scan_command(state: State<'_, AppState>) -> CmdResult
         return Err("set a scan command first".into());
     }
     let timeout = Duration::from_secs(cfg.command_timeout_secs.max(5));
-    tauri::async_runtime::spawn_blocking(move || optimizer::run_command_line(&cfg.scan_command, "scan", None, timeout))
-        .await
-        .map_err(err)?
-        .map_err(err)
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let res = optimizer::run_command_line(&cfg.scan_command, "scan", None, timeout);
+        let mut e = optimizer::command_entry("scan_command", None, &res);
+        e.authorization = Authorization::Click;
+        e.reason = "You clicked Run external scan.".into();
+        e.rollback = "Whatever your command does; FX can't undo it.".into();
+        interventions::log(&db, e);
+        res
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
 }
 
 // ---------- performance check ----------

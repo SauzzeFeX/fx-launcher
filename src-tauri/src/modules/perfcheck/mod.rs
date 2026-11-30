@@ -5,6 +5,7 @@
 //! or changed in the game, and playtime tracking / boost reverts are untouched.
 
 pub mod frames;
+pub mod schema;
 pub mod sys;
 
 use std::collections::{HashMap, HashSet};
@@ -58,11 +59,21 @@ pub struct Sample {
     pub cpu: Option<f32>,
     pub vram: Option<f32>,
     pub ram: Option<f32>,
-    /// Processor speed vs. its normal (base) speed, 100 = normal.
+    /// How busy the game's drive was, 0-100.
     pub disk: Option<f32>,
+    /// How far the processor was held below its rated speed, 0-100.
+    pub perf_limit: Option<f32>,
+    /// Processor time in driver deferred procedure calls, 0-100.
+    pub dpc: Option<f32>,
+    /// Pages read from disk per second (hard page faults).
+    pub hard_faults: Option<f32>,
+    /// Shared (system) memory used by the game's graphics card, MB.
+    pub shared_vram: Option<f32>,
     pub battery: bool,
     /// Frame times this second, in 1/100 ms (empty without frame timing).
     pub frames: Vec<u16>,
+    /// Extra PresentMon columns for those frames.
+    pub pres: frames::Presented,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,12 +283,27 @@ pub struct Stats {
     pub peak_ram: Option<f32>,
     #[serde(default)]
     pub frames: Option<frames::FrameStats>,
+    /// How frames reached the screen (PresentMon). Shown, not yet used by the verdict.
+    #[serde(default)]
+    pub presentation: Option<frames::Presentation>,
     /// FX's own processor use while measuring, % of the whole PC.
     #[serde(default)]
     pub fx_cpu: Option<f32>,
     /// FX's own peak memory (working set, MB), including its WebView and PresentMon.
     #[serde(default)]
     pub fx_mem_mb: Option<f32>,
+    /// Average "% Performance Limit": processor held below rated speed. Shown only.
+    #[serde(default)]
+    pub avg_perf_limit: Option<f32>,
+    /// Average processor time in driver DPCs. Shown only.
+    #[serde(default)]
+    pub avg_dpc: Option<f32>,
+    /// Average pages read from disk per second. Shown only.
+    #[serde(default)]
+    pub avg_hard_faults: Option<f32>,
+    /// Peak shared (system) memory the game's graphics card used, MB. Shown only.
+    #[serde(default)]
+    pub peak_shared_vram_mb: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -387,8 +413,19 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         peak_vram: chosen.iter().filter_map(|s| s.vram).reduce(f32::max),
         peak_ram: chosen.iter().filter_map(|s| s.ram).reduce(f32::max),
         frames: fstats.clone(),
+        presentation: {
+            let mut p = frames::Presented::default();
+            for i in (0..samples.len()).filter(|i| counted.contains(i)) {
+                p.merge(&samples[i].pres);
+            }
+            frames::presentation(&p)
+        },
         fx_cpu: (ctx.fx_samples > 0).then(|| (ctx.fx_cpu_sum / ctx.fx_samples as f64) as f32),
         fx_mem_mb: (ctx.fx_mem_peak > 0).then(|| (ctx.fx_mem_peak as f64 / (1024.0 * 1024.0)) as f32),
+        avg_perf_limit: avg(chosen.iter().filter_map(|s| s.perf_limit)),
+        avg_dpc: avg(chosen.iter().filter_map(|s| s.dpc)),
+        avg_hard_faults: avg(chosen.iter().filter_map(|s| s.hard_faults)),
+        peak_shared_vram_mb: chosen.iter().filter_map(|s| s.shared_vram).reduce(f32::max),
     };
 
     let mut findings = Vec::new();
@@ -1083,6 +1120,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
                             s.vram = Some((*used as f64 / a.dedicated_bytes as f64 * 100.0).min(100.0) as f32);
                         }
                     }
+                    s.shared_vram = cs.shared_vram.iter().find(|(l, _)| l == gl).map(|(_, used)| (*used as f64 / (1024.0 * 1024.0)) as f32);
                     if count_bg {
                         let mut per_pid: HashMap<u32, f32> = HashMap::new();
                         for e in engs.iter().filter(|e| e.luid == gl && !alive.contains(&e.pid) && e.pid != me) {
@@ -1101,6 +1139,9 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
             }
         }
         s.disk = cs.disk_busy;
+        s.perf_limit = cs.perf_limit;
+        s.dpc = cs.dpc;
+        s.hard_faults = cs.hard_faults;
 
         // ---- memory, input, power ----
         if let Some((total, avail)) = crate::procs::memory() {
@@ -1114,6 +1155,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         s.idle = sys::idle_ms() >= AFK_MS && now.duration_since(last_pad).as_millis() as u64 >= AFK_MS;
         s.battery = win::on_battery();
         s.frames = tap.drain(&alive);
+        s.pres = std::mem::take(&mut tap.presented);
         s.rendering |= !s.frames.is_empty();
         recent.push_back(s.frames.clone());
         if recent.len() > 2 {

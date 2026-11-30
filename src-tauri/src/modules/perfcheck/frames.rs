@@ -77,11 +77,36 @@ impl LineDecoder {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Frame {
     pub pid: u32,
     pub swap: String,
     pub ms: f32,
+    /// MsGPUBusy: how long the graphics card worked on this frame.
+    pub gpu_busy: Option<f32>,
+    /// MsBetweenDisplayChange, only for frames that reached the screen.
+    pub shown_ms: Option<f32>,
+    /// False when PresentMon reports the frame was never displayed.
+    pub displayed: Option<bool>,
+    /// Index into PRESENT_MODES.
+    pub mode: Option<u8>,
+}
+
+/// How frames reach the screen, as PresentMon names them. The last slot is
+/// "anything else".
+pub const PRESENT_MODES: [&str; 7] = [
+    "Hardware: Independent Flip",
+    "Hardware Composed: Independent Flip",
+    "Hardware: Legacy Flip",
+    "Hardware: Legacy Copy to front buffer",
+    "Composed: Flip",
+    "Composed: Copy with GPU GDI",
+    "Other",
+];
+
+fn mode_index(s: &str) -> u8 {
+    let s = s.trim();
+    PRESENT_MODES[..PRESENT_MODES.len() - 1].iter().position(|m| *m == s).unwrap_or(PRESENT_MODES.len() - 1) as u8
 }
 
 struct Cols {
@@ -89,6 +114,112 @@ struct Cols {
     swap: usize,
     ms: usize,
     n: usize,
+    gpu_busy: Option<usize>,
+    shown: Option<usize>,
+    until_shown: Option<usize>,
+    mode: Option<usize>,
+}
+
+/// A frame counts as limited by the graphics card when the card was busy for
+/// at least this share of the frame. A first guess: not yet checked against
+/// real games (see docs/CURRENT.md, G0).
+pub const GPU_LIMIT_SHARE: f32 = 0.9;
+
+/// Per-second summary of the extra PresentMon columns for the main swap chain.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Presented {
+    /// Frames with a graphics-card busy time.
+    pub gpu_known: u32,
+    /// ... of which the card was busy for most of the frame.
+    pub gpu_limited: u32,
+    /// Frames known to be displayed or not.
+    pub shown_known: u32,
+    pub dropped: u32,
+    pub modes: [u32; PRESENT_MODES.len()],
+    /// Time each displayed frame stayed on screen, in 1/100 ms.
+    pub shown: Vec<u16>,
+}
+
+impl Presented {
+    fn add(&mut self, f: &Frame) {
+        if let Some(b) = f.gpu_busy {
+            self.gpu_known += 1;
+            if b >= f.ms * GPU_LIMIT_SHARE {
+                self.gpu_limited += 1;
+            }
+        }
+        if let Some(d) = f.displayed {
+            self.shown_known += 1;
+            if !d {
+                self.dropped += 1;
+            }
+        }
+        if let Some(m) = f.mode {
+            self.modes[m as usize] += 1;
+        }
+        if let Some(s) = f.shown_ms.filter(|s| *s <= MAX_FRAME_MS) {
+            self.shown.push((s * UNIT).round().clamp(1.0, u16::MAX as f32) as u16);
+        }
+    }
+
+    pub fn merge(&mut self, o: &Presented) {
+        self.gpu_known += o.gpu_known;
+        self.gpu_limited += o.gpu_limited;
+        self.shown_known += o.shown_known;
+        self.dropped += o.dropped;
+        for (a, b) in self.modes.iter_mut().zip(o.modes) {
+            *a += b;
+        }
+        self.shown.extend_from_slice(&o.shown);
+    }
+}
+
+/// Session summary of how frames were presented. Measured, not judged: the
+/// verdict doesn't use it yet.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Presentation {
+    /// Share of frames (0-1) where the graphics card was busy for most of the frame.
+    pub gpu_limited_share: Option<f32>,
+    /// Share of frames (0-1) that never reached the screen.
+    pub dropped_share: Option<f32>,
+    /// Most common present mode and its share of frames.
+    pub present_mode: Option<String>,
+    pub present_mode_share: Option<f32>,
+    /// Frames that reached the screen, per second, and the slowest 1%.
+    pub shown_fps: Option<f32>,
+    pub shown_low1_fps: Option<f32>,
+    /// Median change in on-screen time between neighbouring frames (ms).
+    /// Low means even pacing.
+    pub pacing_ms: Option<f32>,
+}
+
+pub fn presentation(p: &Presented) -> Option<Presentation> {
+    let share = |a: u32, n: u32| (n >= MIN_FRAMES as u32).then(|| a as f32 / n as f32);
+    let total_modes: u32 = p.modes.iter().sum();
+    let (mi, mc) = p.modes.iter().enumerate().max_by_key(|(_, c)| **c).map(|(i, c)| (i, *c)).unwrap_or((0, 0));
+    let shown = (p.shown.len() >= MIN_FRAMES).then_some(&p.shown);
+    let out = Presentation {
+        gpu_limited_share: share(p.gpu_limited, p.gpu_known),
+        // Every frame "dropped" means display tracking didn't work, not a real result.
+        dropped_share: share(p.dropped, p.shown_known).filter(|_| p.dropped < p.shown_known),
+        present_mode: (total_modes >= MIN_FRAMES as u32).then(|| PRESENT_MODES[mi].to_string()),
+        present_mode_share: share(mc, total_modes),
+        shown_fps: shown.map(|s| 1000.0 * s.len() as f32 / (s.iter().map(|&x| x as f32).sum::<f32>() / UNIT)),
+        shown_low1_fps: shown.map(|s| 1000.0 / (percentile(s, 0.99) / UNIT)),
+        pacing_ms: shown.map(|s| {
+            let mut d: Vec<u16> = s.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
+            d.sort_unstable();
+            d[d.len() / 2] as f32 / UNIT
+        }),
+    };
+    (out != Presentation::default()).then_some(out)
+}
+
+fn percentile(v: &[u16], q: f32) -> f32 {
+    let mut s = v.to_vec();
+    s.sort_unstable();
+    s[((s.len() - 1) as f32 * q).round() as usize] as f32
 }
 
 /// Reads PresentMon CSV lines. Columns are found by header name, so the
@@ -104,7 +235,16 @@ impl Parser {
         if f.first().is_some_and(|h| h.trim() == "Application") {
             let at = |name: &str| f.iter().position(|h| h.trim() == name);
             self.cols = match (at("ProcessID"), at("SwapChainAddress"), at("MsBetweenPresents").or_else(|| at("MsBetweenAppStart"))) {
-                (Some(pid), Some(swap), Some(ms)) => Some(Cols { pid, swap, ms, n: f.len() }),
+                (Some(pid), Some(swap), Some(ms)) => Some(Cols {
+                    pid,
+                    swap,
+                    ms,
+                    n: f.len(),
+                    gpu_busy: at("MsGPUBusy"),
+                    shown: at("MsBetweenDisplayChange"),
+                    until_shown: at("MsUntilDisplayed"),
+                    mode: at("PresentMode"),
+                }),
                 _ => None,
             };
             return None;
@@ -114,7 +254,20 @@ impl Parser {
             return None;
         }
         let ms: f32 = f[c.ms].trim().parse().ok().filter(|m: &f32| m.is_finite() && *m > 0.0)?;
-        Some(Frame { pid: f[c.pid].trim().parse().ok()?, swap: f[c.swap].trim().to_string(), ms })
+        // Optional columns: a missing or "NA" value never drops the frame.
+        let num = |i: Option<usize>| i.and_then(|i| f[i].trim().parse::<f32>().ok()).filter(|v| v.is_finite() && *v >= 0.0);
+        let until = c.until_shown.map(|i| f[i].trim());
+        // PresentMon writes "NA" for the display columns of a frame that was never shown.
+        let displayed = until.map(|u| u.parse::<f32>().is_ok());
+        Some(Frame {
+            pid: f[c.pid].trim().parse().ok()?,
+            swap: f[c.swap].trim().to_string(),
+            ms,
+            gpu_busy: num(c.gpu_busy),
+            shown_ms: num(c.shown).filter(|v| *v > 0.0 && displayed != Some(false)),
+            displayed,
+            mode: c.mode.map(|i| mode_index(f[i])),
+        })
     }
 }
 
@@ -155,6 +308,8 @@ pub struct FrameTap {
     /// Frames seen per (pid, swap chain), to pick the game's main window.
     chains: HashMap<(u32, String), f32>,
     pub got_frames: bool,
+    /// Extra PresentMon columns for the frames the last `drain` returned.
+    pub presented: Presented,
 }
 
 pub fn presentmon_path() -> Option<PathBuf> {
@@ -180,6 +335,7 @@ impl FrameTap {
             state: TapState::Missing,
             chains: HashMap::new(),
             got_frames: false,
+            presented: Presented::default(),
         };
         let Some(exe) = presentmon_path().filter(|p| sha256_ok(p)) else { return tap };
         tap.exe = exe;
@@ -263,6 +419,7 @@ impl FrameTap {
     /// Frame times (in 1/100 ms) the game drew since the last call. Only the
     /// game's busiest swap chain (its main window) counts.
     pub fn drain(&mut self, pids: &HashSet<u32>) -> Vec<u16> {
+        self.presented = Presented::default();
         let frames = std::mem::take(&mut self.shared.lock().unwrap_or_else(|e| e.into_inner()).frames);
         let mine: Vec<Frame> = frames.into_iter().filter(|f| pids.contains(&f.pid)).collect();
         // Recent counts only (they fade each second), so a swap chain the
@@ -275,11 +432,13 @@ impl FrameTap {
             *self.chains.entry((f.pid, f.swap.clone())).or_default() += 1.0;
         }
         let Some(main) = self.chains.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(k, _)| k.clone()) else { return Vec::new() };
-        let out: Vec<u16> = mine
-            .iter()
-            .filter(|f| f.pid == main.0 && f.swap == main.1 && f.ms <= MAX_FRAME_MS)
+        let main_frames = mine.iter().filter(|f| f.pid == main.0 && f.swap == main.1 && f.ms <= MAX_FRAME_MS);
+        let mut pres = Presented::default();
+        let out: Vec<u16> = main_frames
+            .inspect(|f| pres.add(f))
             .map(|f| (f.ms * UNIT).round().clamp(1.0, u16::MAX as f32) as u16)
             .collect();
+        self.presented = pres;
         self.got_frames |= !out.is_empty();
         out
     }
@@ -465,6 +624,61 @@ mod tests {
         }
     }
 
+    /// Optional columns from real output: GPU busy, display change, dropped
+    /// frames ("NA") and present mode. A dropped frame is still a frame.
+    #[test]
+    fn reads_extra_columns_from_real_output() {
+        let frames = parse_all(SAMPLE.as_bytes(), 4096);
+        let first = &frames[0];
+        assert_eq!(first.pid, 1268);
+        assert_eq!(first.gpu_busy, Some(1.0752));
+        assert_eq!(first.shown_ms, Some(16.6373));
+        assert_eq!(first.displayed, Some(true));
+        assert_eq!(first.mode, Some(2)); // Hardware: Legacy Flip
+        let dropped: Vec<&Frame> = frames.iter().filter(|f| f.displayed == Some(false)).collect();
+        assert_eq!(dropped.len(), 5);
+        assert!(dropped.iter().all(|f| f.shown_ms.is_none() && f.ms > 0.0));
+        assert_eq!(frames.iter().filter(|f| f.mode == Some(0)).count(), 17); // Independent Flip
+        assert_eq!(frames.iter().filter(|f| f.mode == Some(5)).count(), 18); // Copy with GPU GDI
+        // Without the optional columns, frames still parse.
+        let mut p = Parser::default();
+        p.line("Application,ProcessID,SwapChainAddress,MsBetweenPresents");
+        let f = p.line("a.exe,1,0x1,10").unwrap();
+        assert_eq!((f.gpu_busy, f.displayed, f.mode), (None, None, None));
+    }
+
+    #[test]
+    fn presentation_summary() {
+        let mut p = Presented::default();
+        for i in 0..400 {
+            // 10 ms frames; the card is busy 9.5 ms on 3 of 4; every 100th is dropped.
+            let f = Frame {
+                ms: 10.0,
+                gpu_busy: Some(if i % 4 == 0 { 5.0 } else { 9.5 }),
+                displayed: Some(i % 100 != 0),
+                shown_ms: (i % 100 != 0).then_some(if i % 2 == 0 { 9.0 } else { 11.0 }),
+                mode: Some(0),
+                ..Default::default()
+            };
+            p.add(&f);
+        }
+        let s = presentation(&p).unwrap();
+        assert_eq!(s.gpu_limited_share, Some(0.75));
+        assert_eq!(s.dropped_share, Some(0.01));
+        assert_eq!(s.present_mode.as_deref(), Some("Hardware: Independent Flip"));
+        assert_eq!(s.present_mode_share, Some(1.0));
+        assert!((s.shown_fps.unwrap() - 100.0).abs() < 0.5);
+        assert_eq!(s.pacing_ms, Some(2.0));
+        // Too few frames: nothing to say.
+        assert!(presentation(&Presented::default()).is_none());
+        // Everything "dropped" means display tracking failed: no dropped share.
+        let mut all = Presented::default();
+        for _ in 0..400 {
+            all.add(&Frame { ms: 10.0, displayed: Some(false), ..Default::default() });
+        }
+        assert_eq!(presentation(&all).and_then(|s| s.dropped_share), None);
+    }
+
     #[test]
     fn parses_utf8_too() {
         assert_eq!(parse_all(SAMPLE.as_bytes(), 5).len(), 80);
@@ -474,7 +688,7 @@ mod tests {
     fn columns_found_by_name_and_na_skipped() {
         let mut p = Parser::default();
         assert!(p.line("Application,SwapChainAddress,Junk,MsBetweenPresents,ProcessID").is_none());
-        assert_eq!(p.line("a.exe,0x1,x,16.5,42"), Some(Frame { pid: 42, swap: "0x1".into(), ms: 16.5 }));
+        assert_eq!(p.line("a.exe,0x1,x,16.5,42"), Some(Frame { pid: 42, swap: "0x1".into(), ms: 16.5, ..Default::default() }));
         assert!(p.line("a.exe,0x1,x,NA,42").is_none());
         assert!(p.line("a.exe,0x1").is_none());
     }
@@ -486,19 +700,23 @@ mod tests {
 
     #[test]
     fn drain_keeps_the_main_swap_chain() {
-        let mut tap = FrameTap { child: None, shared: Arc::default(), exe: PathBuf::new(), state: TapState::Running, chains: HashMap::new(), got_frames: false };
+        let mut tap = FrameTap { child: None, shared: Arc::default(), exe: PathBuf::new(), state: TapState::Running, chains: HashMap::new(), got_frames: false, presented: Presented::default() };
         {
             let mut s = tap.shared.lock().unwrap();
             for _ in 0..10 {
-                s.frames.push(Frame { pid: 5, swap: "main".into(), ms: 10.0 });
+                s.frames.push(Frame { pid: 5, swap: "main".into(), ms: 10.0, ..Default::default() });
             }
-            s.frames.push(Frame { pid: 5, swap: "overlay".into(), ms: 50.0 });
-            s.frames.push(Frame { pid: 9, swap: "other".into(), ms: 10.0 });
-            s.frames.push(Frame { pid: 5, swap: "main".into(), ms: 5000.0 });
+            s.frames.push(Frame { pid: 5, swap: "overlay".into(), ms: 50.0, ..Default::default() });
+            s.frames.push(Frame { pid: 9, swap: "other".into(), ms: 10.0, ..Default::default() });
+            s.frames.push(Frame { pid: 5, swap: "main".into(), ms: 5000.0, ..Default::default() });
         }
         let got = tap.drain(&HashSet::from([5]));
         assert_eq!(got, vec![1000; 10]);
         assert!(tap.got_frames);
+        // Only the main chain's frames feed the extra summary.
+        assert_eq!(tap.presented.modes.iter().sum::<u32>(), 0);
+        assert!(tap.drain(&HashSet::from([5])).is_empty());
+        assert_eq!(tap.presented, Presented::default());
     }
 
     #[test]

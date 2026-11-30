@@ -286,6 +286,9 @@ function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResul
   const important = r.findings.filter((f) => f.important);
   const other = r.findings.filter((f) => !f.important);
   const s = r.stats;
+  const p = s.presentation;
+  const measuredOnly =
+    p != null || s.avgPerfLimit != null || s.avgDpc != null || s.avgHardFaults != null || s.peakSharedVramMb != null;
   const shareRows: [string, number][] = (
     [
       ["Graphics card was the limit", r.shares.gpu],
@@ -359,10 +362,38 @@ function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResul
         <Stat label="Average whole processor">{pct(s.avgCpu)}</Stat>
         {s.peakVram != null && <Stat label="Most video memory used">{pct(s.peakVram)}</Stat>}
         {s.peakRam != null && <Stat label="Most RAM used">{pct(s.peakRam)}</Stat>}
+        {s.peakSharedVramMb != null && s.peakSharedVramMb >= 1 && (
+          <Stat label="Graphics card borrowed from RAM">up to {Math.round(s.peakSharedVramMb)} MB</Stat>
+        )}
+        {s.avgPerfLimit != null && <Stat label="Processor speed was limited by">{pct(s.avgPerfLimit)} on average</Stat>}
+        {s.avgDpc != null && <Stat label="Processor time in drivers (DPC)">{s.avgDpc.toFixed(1)}%</Stat>}
+        {s.avgHardFaults != null && <Stat label="Memory read back from disk">{Math.round(s.avgHardFaults)} pages/s</Stat>}
+        {p?.gpuLimitedShare != null && (
+          <Stat label="Graphics card was the limit">{pct(p.gpuLimitedShare * 100)} of frames</Stat>
+        )}
+        {p?.shownFps != null && (
+          <Stat label="Frames shown on screen">
+            {Math.round(p.shownFps)} FPS{p.shownLow1Fps != null ? `, 1% low ${Math.round(p.shownLow1Fps)}` : ""}
+          </Stat>
+        )}
+        {p?.droppedShare != null && <Stat label="Frames never shown">{(p.droppedShare * 100).toFixed(1)}%</Stat>}
+        {p?.pacingMs != null && <Stat label="Frame pacing (typical jitter)">{p.pacingMs.toFixed(2)} ms</Stat>}
+        {p?.presentMode && (
+          <Stat label="Presentation mode">
+            {p.presentMode}
+            {p.presentModeShare != null ? ` (${Math.round(p.presentModeShare * 100)}% of frames)` : ""}
+          </Stat>
+        )}
         {s.fxCpu != null && (
           <Stat label="FX Launcher itself used">
             {s.fxCpu < 0.1 ? "under 0.1" : s.fxCpu.toFixed(1)}% processor{s.fxMemMb != null ? `, ${Math.round(s.fxMemMb)} MB` : ""}
           </Stat>
+        )}
+        {measuredOnly && (
+          <p className="col-span-2 pt-1 text-[11px] text-zinc-500">
+            Processor limit, driver, disk-paging and frame-delivery lines are measurements only. They don't change the
+            verdict above yet.
+          </p>
         )}
       </div>
 

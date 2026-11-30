@@ -31,7 +31,7 @@ fn power_entry(event: Event, item_id: Option<i64>, outcome: &str) -> Entry {
     x
 }
 
-fn command_entry(action: &str, item_id: Option<i64>, res: &Result<CommandOutput>) -> Entry {
+pub(crate) fn command_entry(action: &str, item_id: Option<i64>, res: &Result<CommandOutput>) -> Entry {
     let (r, e, u) = COMMAND_WHY;
     let (event, outcome) = match res {
         Ok(o) if o.timed_out => (Event::Failed, "Stopped: took longer than the time limit.".to_string()),
@@ -216,11 +216,18 @@ impl LaunchHook for Optimizer {
                 // Another session already boosted: share its original plan.
                 boost.0 += 1;
                 state["prevScheme"] = json!(boost.1);
-            } else if let Some((prev, _)) = powercfg(&["/getactivescheme"]).ok().as_deref().and_then(parse_active_scheme) {
-                if prev != HIGH_PERF_GUID && powercfg(&["/setactive", HIGH_PERF_GUID]).is_ok() {
-                    *boost = (1, prev.clone());
-                    state["prevScheme"] = json!(prev);
-                    interventions::log(db, power_entry(Event::Applied, Some(item.id), "Switched to High Performance."));
+            } else {
+                match powercfg(&["/getactivescheme"]).ok().as_deref().and_then(parse_active_scheme) {
+                    Some((prev, _)) if prev == HIGH_PERF_GUID => {}
+                    Some((prev, _)) => match powercfg(&["/setactive", HIGH_PERF_GUID]) {
+                        Ok(_) => {
+                            *boost = (1, prev.clone());
+                            state["prevScheme"] = json!(prev);
+                            interventions::log(db, power_entry(Event::Applied, Some(item.id), "Switched to High Performance."));
+                        }
+                        Err(e) => interventions::log(db, power_entry(Event::Failed, Some(item.id), &format!("Couldn't switch: {e:#}"))),
+                    },
+                    None => interventions::log(db, power_entry(Event::Failed, Some(item.id), "Couldn't read the current power plan, so nothing was changed.")),
                 }
             }
         }
