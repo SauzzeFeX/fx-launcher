@@ -57,6 +57,14 @@ These ran unattended, without admin, after the user's blanket permission.
 - **Noise floor from 2 sessions (weak):** average FPS differs ~9%; 1% low and stutter rate differ ~2x. A change would need to beat ~10% average FPS to show; lows and stutters can't be judged yet. The dock present-mode check wasn't done ("Hide in game" still on).
 - **Game launch check:** Marathon was started via Steam and closed with a normal window close. The BattlEye launcher, BEService and the game all exited on their own. FX did nothing during it.
 
+## Pinned dock hover blank (2026-11-30)
+- User video: the pinned strip turned blank gray while hovered. The cause was the pinned hover "peek", which lifted the second panel to 146°. At that angle its shaded back face lies in front of the telemetry strip. On the right edge the window also grew leftward, which hid the content for a frame on each enter and leave. 969ddda only addressed the resize.
+- Fix (`src/dock/engine.ts`): no peek while pinned. The pinned window keeps its size and origin on hover and grows only while a fold animates. Click to open is unchanged; it keys off the strip, not peek.
+- Checked in a headless harness page (scratch, not in the repo):
+  - Old engine: hover made the second panel visible at 146°.
+  - New engine: it stays hidden and the window stays at the strip size.
+- **Not verified on screen**; needs the user's hover test in the app.
+
 ## WoW companion addon (2026-11-30)
 - `src-tauri/addon/FXLauncher/` (embedded), `src-tauri/src/wow_addon.rs`, commands `wow_addon_status`, `wow_addon_set`. UI: an alert with "Install FX addon" / "Update FX addon" on the PC Health Check page for each WoW edition in the library, the same alert in WoW reports without addon data, and "Remove FX addon" once installed.
 - The addon records at PLAYER_LOGOUT (logout, exit, /reload) one string per UI load: start, stop, frames, seconds, profiler on, and per loaded addon `SessionAverageTime`, `PeakTime`, `EncounterAverageTime` (ms). Keeps 30.

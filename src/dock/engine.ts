@@ -354,7 +354,7 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   function applyState(closing = false) {
     if (st.mode !== "idle") setAll([0, 0, 0], [0, 120, 240]);
     else {
-      const t = cfg.pinned ? [0, st.peek ? 146 : 180, 180] : [st.peek ? 54 : 90, 180, 180];
+      const t = cfg.pinned ? [0, 180, 180] : [st.peek ? 54 : 90, 180, 180];
       setAll(t, closing ? [260, 130, 0] : [0, 0, 0], closing);
     }
     kick();
@@ -479,11 +479,11 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
     const { x0, mid } = anchor();
     const moving = !sp.every((x) => x.settled);
     const busy = st.mode !== "idle" || press || plane || performance.now() < flashUntil;
-    // Pinned strip: hovering only unfolds it a little, so grow the window in
-    // depth only. Same origin means no content jump and no blink.
+    // Pinned strip: hovering doesn't change it (no peek), so the window keeps
+    // its size and origin; it only grows in depth while a fold animates.
     const small = !!win && win.w < W * s - 2 && win.h < H * s - 2;
     if (cfg.pinned && f0 < 1 && !busy && (small || !moving)) {
-      const depth = (st.peek || moving ? d.a + d.b + 60 : d.a) * s;
+      const depth = (moving ? d.a + d.b + 60 : d.a) * s;
       if (!side()) return { x: x0 * s, y: 0, w: d.len * s, h: depth };
       return { x: cfg.edge === "left" ? 0 : SW * s - depth, y: x0 * s, w: depth, h: d.len * s };
     }
@@ -750,11 +750,12 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
       cb.teleVisible(tv);
     }
 
-    // Peek: the cursor is near the tab (or the pinned strip).
+    // Peek: the cursor is near the tab. Never when pinned: lifting the next
+    // panel there folds its blank back over the telemetry.
     if (st.mode === "idle" && !press && ptr.x > -900) {
       const along = sd ? ptr.y : ptr.x;
       const depth = cfg.edge === "top" ? ptr.y : cfg.edge === "left" ? ptr.x : SW - ptr.x;
-      const near = cfg.pinned ? Math.abs(along - mid) < d.len / 2 + 20 && depth < vd + 60 : Math.abs(along - mid) < 95 && depth < 100;
+      const near = !cfg.pinned && Math.abs(along - mid) < 95 && depth < 100;
       if (near !== st.peek) {
         st.peek = near;
         applyState(false);
