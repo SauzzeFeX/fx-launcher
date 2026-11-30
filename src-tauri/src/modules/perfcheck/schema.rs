@@ -132,6 +132,8 @@ mod tests {
             }),
             // Game settings stay local too.
             game_settings: Some([("graphicsviewdistance".to_string(), "1".to_string())].into()),
+            warm_up: Some(secret.into()),
+            drift: None,
         }
     }
 

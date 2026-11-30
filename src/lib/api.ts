@@ -216,6 +216,8 @@ export interface Baseline {
   settingsChanged: boolean;
   /** Typical input-to-screen latency over recent sessions, ms; only for games that report it. */
   latencyMs?: number | null;
+  /** The latest full session was a warm-up after an update and didn't count. */
+  lastWarmUp?: boolean;
 }
 
 export interface PerfFinding {
@@ -351,6 +353,19 @@ export interface PerfReport {
   auto?: boolean;
   /** WoW only: time per frame by addon, from the FX companion addon. */
   addons?: AddonStats | null;
+  /** First session after a graphics driver or game update: "driver" | "game" | "driver_game". Not counted. */
+  warmUp?: string | null;
+  /** FPS change from the first to the last third of a long session. Shown only. */
+  drift?: Drift | null;
+}
+
+export interface Drift {
+  /** Fraction: -0.12 is 12% lower at the end. */
+  fpsChange: number;
+  /** Percentage-point rises that came with falling FPS. */
+  perfLimitUp?: number | null;
+  ramUp?: number | null;
+  vramUp?: number | null;
 }
 
 /** One addon's time per frame over a WoW session, from WoW's own profiler. */

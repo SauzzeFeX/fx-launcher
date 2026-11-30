@@ -558,6 +558,11 @@ impl FrameTap {
         self.state
     }
 
+    /// The process drawing the game's main window, once frames arrive.
+    pub fn main_pid(&self) -> Option<u32> {
+        self.fold.chain.as_ref().map(|c| c.0)
+    }
+
     /// Frame times (in 1/100 ms) the game drew since the last call. Only the
     /// game's busiest swap chain (its main window) counts.
     pub fn drain(&mut self, pids: &HashSet<u32>) -> Vec<u16> {

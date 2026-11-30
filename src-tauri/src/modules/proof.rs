@@ -30,6 +30,11 @@ pub struct Fingerprint {
     pub gpu_driver: String,
     pub display: String,
     pub power_plan: String,
+    /// The game's programs as `name=size-modified` pairs (file name only,
+    /// never the folder), so a game update can be noticed. Empty in older
+    /// reports and when unknown.
+    #[serde(default)]
+    pub game_build: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -173,10 +178,56 @@ fn metrics(rs: &[&Report]) -> Option<Metrics> {
     })
 }
 
-/// A session that counts for comparisons and for learning a game's normal
-/// range. Reports counted before double presents were folded don't.
-pub fn usable(r: &Report) -> bool {
+/// A full session with frame timing, counted the current way. Reports
+/// counted before double presents were folded don't qualify.
+pub fn played(r: &Report) -> bool {
     !r.partial && r.measured_s >= MIN_MEASURED_S && r.stats.frames.is_some() && r.frames_v >= super::perfcheck::FRAMES_VERSION
+}
+
+/// A session that counts for comparisons and for learning a game's normal
+/// range: played, and not a warm-up right after an update.
+pub fn usable(r: &Report) -> bool {
+    played(r) && r.warm_up.is_none()
+}
+
+/// A token for one of the game's programs: its file name and its size and
+/// modified time. Only file metadata is read (like the install-folder scan);
+/// the file isn't opened.
+pub fn exe_token(path: &str) -> Option<(String, String)> {
+    let p = std::path::Path::new(path);
+    let name = p.file_name()?.to_string_lossy().to_lowercase();
+    let m = std::fs::metadata(p).ok()?;
+    let at = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some((name, format!("{}-{at}", m.len())))
+}
+
+/// True when a program present in both lists changed. Programs seen in only
+/// one session (helpers, crash reporters) don't count.
+fn build_changed(a: &str, b: &str) -> bool {
+    let pairs = |s: &str| -> std::collections::HashMap<String, String> {
+        s.split(';').filter_map(|p| p.split_once('=')).map(|(n, t)| (n.to_string(), t.to_string())).collect()
+    };
+    let (a, b) = (pairs(a), pairs(b));
+    a.iter().any(|(n, t)| b.get(n).is_some_and(|u| u != t))
+}
+
+/// Why a session is a warm-up: the first full session after a graphics
+/// driver or game update, while shader caches rebuild and it stutters more.
+/// "driver", "game" or "driver_game"; None when nothing changed or unknown.
+pub fn warm_up(prev: &Report, r: &Report) -> Option<String> {
+    let (Some(a), Some(b)) = (&prev.fingerprint, &r.fingerprint) else { return None };
+    // Replaced, not only added or removed: a virtual display adapter
+    // (streaming, VR, remote desktop) coming or going isn't an update.
+    let set = |s: &str| s.split(',').filter(|v| !v.is_empty()).map(str::to_string).collect::<std::collections::HashSet<_>>();
+    let (da, db) = (set(&a.gpu_driver), set(&b.gpu_driver));
+    let driver = da.difference(&db).next().is_some() && db.difference(&da).next().is_some();
+    let game = build_changed(&a.game_build, &b.game_build);
+    match (driver, game) {
+        (true, true) => Some("driver_game".into()),
+        (true, false) => Some("driver".into()),
+        (false, true) => Some("game".into()),
+        _ => None,
+    }
 }
 
 /// The normal session-to-session wobble of one game, per measure. A change
@@ -260,6 +311,8 @@ pub struct Baseline {
     /// Typical input-to-screen latency (ms) over recent sessions, for games
     /// that report it. Shown only; verdicts stay FPS-based.
     pub latency_ms: Option<f32>,
+    /// The latest full session was a warm-up after an update, so it didn't count.
+    pub last_warm_up: bool,
 }
 
 /// Median of the recent sessions' typical latency, once enough have it.
@@ -301,6 +354,7 @@ pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
                 floor: noise_floor(&mine),
                 settings_changed: mine.len() < all.len(),
                 latency_ms: normal_latency(&recent),
+                last_warm_up: reports.iter().filter(|r| r.item_id == id && played(r)).max_by_key(|r| r.created_at).is_some_and(|r| r.warm_up.is_some()),
             }
         })
         .collect();
@@ -487,7 +541,7 @@ pub fn fingerprint() -> Fingerprint {
         .and_then(|o| super::optimizer::parse_active_scheme(&o))
         .map(|(g, _)| g)
         .unwrap_or_default();
-    Fingerprint { gpu_driver: drivers.join(","), display, power_plan }
+    Fingerprint { gpu_driver: drivers.join(","), display, power_plan, game_build: String::new() }
 }
 
 #[cfg(test)]
@@ -516,6 +570,75 @@ mod tests {
 
     fn exp(at: i64) -> Experiment {
         Experiment { id: 1, fix: "gamedvr".into(), label: "x".into(), item_id: None, applied_at: at, undone_at: None }
+    }
+
+    fn fp(driver: &str, build: &str) -> Option<Fingerprint> {
+        Some(Fingerprint { gpu_driver: driver.into(), game_build: build.into(), ..Default::default() })
+    }
+
+    #[test]
+    fn fingerprint_without_game_build_still_loads() {
+        let f: Fingerprint = serde_json::from_value(serde_json::json!({"gpuDriver": "1", "display": "d", "powerPlan": "p"})).unwrap();
+        assert_eq!(f.game_build, "");
+    }
+
+    #[test]
+    fn warm_up_after_driver_or_game_update_only() {
+        let (mut a, mut b) = (rep(1, 7, 10, 100.0, 70.0, 1.0), rep(2, 7, 20, 100.0, 70.0, 1.0));
+        a.fingerprint = fp("1", "wow.exe=10-1;crash.exe=5-1");
+        // A helper seen in one session only, or unknown values, aren't an update.
+        b.fingerprint = fp("1", "wow.exe=10-1;launcher.exe=3-3");
+        assert_eq!(warm_up(&a, &b), None);
+        b.fingerprint = fp("", "");
+        assert_eq!(warm_up(&a, &b), None);
+        // A virtual display adapter's driver appearing or going isn't one either.
+        b.fingerprint = fp("1,9", "wow.exe=10-1");
+        assert_eq!(warm_up(&a, &b), None);
+        a.fingerprint = fp("1,9", "wow.exe=10-1");
+        b.fingerprint = fp("1", "wow.exe=10-1");
+        assert_eq!(warm_up(&a, &b), None);
+        b.fingerprint = fp("2,9", "wow.exe=10-1");
+        assert_eq!(warm_up(&a, &b).as_deref(), Some("driver"));
+        a.fingerprint = fp("1", "wow.exe=10-1;crash.exe=5-1");
+        b.fingerprint = None;
+        assert_eq!(warm_up(&a, &b), None);
+        b.fingerprint = fp("2", "wow.exe=10-1");
+        assert_eq!(warm_up(&a, &b).as_deref(), Some("driver"));
+        b.fingerprint = fp("1", "wow.exe=11-2");
+        assert_eq!(warm_up(&a, &b).as_deref(), Some("game"));
+        b.fingerprint = fp("2", "wow.exe=11-2");
+        assert_eq!(warm_up(&a, &b).as_deref(), Some("driver_game"));
+    }
+
+    #[test]
+    fn warm_ups_dont_count_anywhere() {
+        let mut rs: Vec<Report> = (0..3).map(|k| rep(k, 7, 10 + k, 100.0, 70.0, 1.0)).collect();
+        rs[2].warm_up = Some("driver".into());
+        assert!(played(&rs[2]) && !usable(&rs[2]));
+        let b = &baselines(&rs)[0];
+        assert_eq!((b.sessions, b.floor.is_none(), b.last_warm_up), (2, true, true));
+        // "Did it help?": a warm-up after the change isn't an "after" session.
+        let mut after = rep(3, 7, 30, 100.0, 70.0, 1.0);
+        after.warm_up = Some("game".into());
+        rs.push(after);
+        rs.push(rep(4, 7, 31, 100.0, 70.0, 1.0));
+        let g = compare_game(&exp(25), 7, &rs);
+        assert_eq!((g.verdict.as_str(), g.after_n), ("not_enough", 1));
+        rs.push(rep(5, 7, 32, 100.0, 70.0, 1.0));
+        assert!(!baselines(&rs)[0].last_warm_up);
+    }
+
+    #[test]
+    fn exe_token_reads_size_and_date_only() {
+        let dir = std::env::temp_dir().join(format!("fx-token-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("Game.EXE");
+        std::fs::write(&f, b"12345").unwrap();
+        let (name, token) = exe_token(&f.to_string_lossy()).unwrap();
+        assert_eq!(name, "game.exe");
+        assert!(token.starts_with("5-"), "{token}");
+        assert!(exe_token(&dir.join("missing.exe").to_string_lossy()).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -678,8 +801,8 @@ mod tests {
     fn caveat_names_the_driver() {
         let mut a = rep(1, 7, 10, 100.0, 70.0, 1.0);
         let mut b = rep(2, 7, 50, 100.0, 70.0, 1.0);
-        a.fingerprint = Some(Fingerprint { gpu_driver: "1".into(), display: "d".into(), power_plan: "p".into() });
-        b.fingerprint = Some(Fingerprint { gpu_driver: "2".into(), display: "d".into(), power_plan: "q".into() });
+        a.fingerprint = Some(Fingerprint { gpu_driver: "1".into(), display: "d".into(), power_plan: "p".into(), ..Default::default() });
+        b.fingerprint = Some(Fingerprint { gpu_driver: "2".into(), display: "d".into(), power_plan: "q".into(), ..Default::default() });
         let c = caveat("boost", &[&a], &[&b]).unwrap();
         assert!(c.starts_with("Your graphics driver also changed"), "{c}");
     }

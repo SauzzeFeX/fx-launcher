@@ -88,8 +88,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | H0 | Docs split into CURRENT / PAST / FUTURE | done | |
 | C1 | GUI foundations: shared Toggle/Section/Collapsible/Select, motion and type tokens, focus ring, dead code (grep each before deleting), stale copy, `FX_*` env copies | done | See PAST.md |
 | A1 | PresentMon latency, animation-error and frame-type columns; normal range for latency; label sessions with driver frame generation | done | See PAST.md |
-| A3 | Warm-up tag after a driver or game-build change; within-session drift | active | |
-| W1 | Wi-Fi passive sensing (WlanQueryInterface link quality/RSSI/rate, ACM scan notifications) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | pending | No real-time ETW (untested for WLAN-AutoConfig); no SSID/BSSID; never asks for location |
+| A3 | Warm-up tag after a driver or game-build change; within-session drift | done | See PAST.md |
+| W1 | Wi-Fi passive sensing (WlanQueryInterface link quality/RSSI/rate, ACM scan notifications) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | active | No real-time ETW (untested for WLAN-AutoConfig); no SSID/BSSID; never asks for location |
 | C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | pending | |
 | A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | pending | |
 | A7 | Overlay and interferer inventory per session (process list, overlay settings) | pending | Swap-chain heuristic only after a real capture shows it works |
@@ -163,6 +163,7 @@ Passing these checks shows observed compatibility only; it is not proof that an 
 - Process snapshots from `NtQuerySystemInformation` (`procs.rs`; no process handles are opened).
 - System counters.
 - PresentMon ETW, which opens games only with `PROCESS_QUERY_LIMITED_INFORMATION` (accepted by the user).
+- File size and modified time of the game's running programs (path from the process snapshot), to notice game updates. The file isn't opened, and only the file name is kept. Same kind of read as the install-folder scan.
 
 **Authorized interventions**
 - Session-scoped, reversible system settings the user turned on (power plan via `optimize_on_launch`).

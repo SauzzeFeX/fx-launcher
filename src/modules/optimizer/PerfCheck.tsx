@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Disclosure, Section, Select, Toggle } from "../../components/ui";
-import { api, errorText, type AddonStats, type Baseline, type BlackBox, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
+import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
 
@@ -304,6 +304,7 @@ function ReportRow({
       <button className="flex w-full items-center gap-3 px-4 py-2.5 text-left" onClick={onToggle} aria-expanded={open}>
         <VerdictIcon v={r.verdict} />
         <span className="min-w-0 flex-1 truncate text-body text-zinc-200">{r.game}</span>
+        {r.warmUp && <span className="text-cap text-zinc-500">Warm-up</span>}
         {r.auto && <span className="text-cap text-zinc-500">While playing</span>}
         <span className="text-small text-zinc-300">{VERDICT_LABEL[r.verdict]}</span>
         <span className="w-24 text-right text-small text-zinc-500">{formatRelative(r.createdAt)}</span>
@@ -393,6 +394,7 @@ function ReportView({
       )}
 
       {s.frames && <FrameRow f={s.frames} />}
+      {r.drift && <DriftLine d={r.drift} />}
       {p?.frameGen && p.frameGenShare != null && (
         <p className="rounded-lg bg-amber-400/10 px-3 py-2 text-small text-amber-200 inner-line">
           Frame generation was on ({p.frameGen}): it made {Math.round(p.frameGenShare * 100)}% of the frames. The FPS here
@@ -937,7 +939,7 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
               ) : (
                 <span className="text-zinc-400">
                   learning its normal range{b.settingsChanged ? " at your current graphics settings" : ""}, {Math.min(b.sessions, b.needed)} of {b.needed}{" "}
-                  sessions.
+                  sessions{b.lastWarmUp ? " (the last one was right after an update, so it didn't count)" : ""}.
                 </span>
               )}
             </div>
@@ -945,6 +947,26 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** How a long session's FPS moved from start to end, and what moved with it. */
+function DriftLine({ d }: { d: Drift }) {
+  const change = Math.round(Math.abs(d.fpsChange) * 100);
+  const causes = [
+    d.perfLimitUp != null && "the processor was held below its rated speed more (often heat)",
+    d.ramUp != null && `memory use was ${Math.round(d.ramUp)} points higher`,
+    d.vramUp != null && `video memory use was ${Math.round(d.vramUp)} points higher`,
+  ].filter(Boolean);
+  return (
+    <p className="rounded-lg bg-black/20 px-3 py-2 text-small text-zinc-300">
+      FPS was {change}% {d.fpsChange < 0 ? "lower" : "higher"} in the last part of the session than in the first.
+      {causes.length > 0
+        ? ` By then ${causes.join(", and ")}.`
+        : d.fpsChange < 0
+          ? " Nothing FX measures moved with it, so it may just be a busier part of the game."
+          : ""}
+    </p>
   );
 }
 

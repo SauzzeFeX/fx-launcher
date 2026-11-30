@@ -358,6 +358,58 @@ pub struct Report {
     /// Config.wtf). Sessions at different settings aren't one normal range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_settings: Option<std::collections::BTreeMap<String, String>>,
+    /// First full session after a graphics driver or game update
+    /// (`proof::warm_up`); it doesn't count toward the normal range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_up: Option<String>,
+    /// FPS changed between the start and the end of the session. Shown only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<Drift>,
+}
+
+/// How the last third of a long session compared with the first third.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Drift {
+    /// Fraction: -0.12 is 12% lower FPS at the end.
+    pub fps_change: f32,
+    /// Only when FPS fell and these rose with it (percentage points):
+    /// processor held below its rated speed (often heat), RAM and video memory use.
+    #[serde(default)]
+    pub perf_limit_up: Option<f32>,
+    #[serde(default)]
+    pub ram_up: Option<f32>,
+    #[serde(default)]
+    pub vram_up: Option<f32>,
+}
+
+/// Counted seconds needed before drift is judged (heat soak takes a while).
+const DRIFT_MIN_S: usize = 15 * 60;
+/// Smallest FPS change worth showing, and smallest rise that names a cause.
+const DRIFT_FPS: f32 = 0.10;
+const DRIFT_POINTS: f32 = 10.0;
+
+/// Compares the first and last third of the counted seconds that have
+/// frames. A change of scene looks the same as heat, so causes are named
+/// only when a measured signal moved with the FPS.
+fn drift(samples: &[Sample], counted: &HashSet<usize>) -> Option<Drift> {
+    let idx: Vec<usize> = (0..samples.len()).filter(|i| counted.contains(i) && !samples[*i].frames.is_empty()).collect();
+    if idx.len() < DRIFT_MIN_S {
+        return None;
+    }
+    let third = idx.len() / 3;
+    let (first, last) = (&idx[..third], &idx[idx.len() - third..]);
+    let fps = |part: &[usize]| frames::fps_of(&part.iter().flat_map(|&i| samples[i].frames.iter().copied()).collect::<Vec<u16>>());
+    let (a, b) = (fps(first)?, fps(last)?);
+    let change = (b - a) / a;
+    if change.abs() < DRIFT_FPS {
+        return None;
+    }
+    let rise = |f: fn(&Sample) -> Option<f32>| {
+        let (x, y) = (avg(first.iter().filter_map(|&i| f(&samples[i])))?, avg(last.iter().filter_map(|&i| f(&samples[i])))?);
+        (change < 0.0 && y - x >= DRIFT_POINTS).then_some(y - x)
+    };
+    Some(Drift { fps_change: change, perf_limit_up: rise(|s| s.perf_limit), ram_up: rise(|s| s.ram), vram_up: rise(|s| s.vram) })
 }
 
 /// Bumped when a change makes frame numbers incomparable with older reports.
@@ -713,6 +765,8 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         auto: ctx.auto,
         addons: None,
         game_settings: None,
+        warm_up: None,
+        drift: drift(samples, &counted),
     }
 }
 
@@ -1120,6 +1174,8 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     let mut ended_by_cap = false;
     let mut tap: Option<frames::FrameTap> = None;
     let mut recent: std::collections::VecDeque<Vec<u16>> = std::collections::VecDeque::new();
+    // The program drawing the game's window: its pid and "name=size-mtime".
+    let mut build: Option<(u32, String)> = None;
 
     loop {
         if act.stop.load(Ordering::SeqCst) {
@@ -1133,6 +1189,19 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         if pids_at.is_none_or(|t| tick_start.duration_since(t) >= PID_REFRESH) {
             if let Some(procs) = reader.snapshot(&no_threads) {
                 game_pids = watch.pids_in(&mut reader, &procs).into_iter().collect();
+                // Only the program that draws the frames: launchers and
+                // anti-cheat in the same folder update on their own.
+                let main = tap.as_ref().and_then(|t| t.main_pid());
+                if let Some(m) = main.filter(|m| build.as_ref().is_none_or(|b| b.0 != *m)) {
+                    let token = procs.iter().find(|p| p.pid == m).and_then(|p| reader.image_path(p)).and_then(|x| super::proof::exe_token(&x));
+                    if let Some((name, token)) = token {
+                        let s = format!("{name}={token}");
+                        if let Some(f) = ctx.fingerprint.as_mut() {
+                            f.game_build = s.clone();
+                        }
+                        build = Some((m, s));
+                    }
+                }
             }
             pids_at = Some(tick_start);
         }
@@ -1377,11 +1446,13 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     report.addons = crate::wow_addon::session_stats(item, until - fs.elapsed().as_secs() as i64 - 60, until + 60);
     // WoW writes Config.wtf on exit, so this is what the session ran at.
     report.game_settings = crate::wow_config::read(item);
+    let past = reports(&st).unwrap_or_default();
     if let Some(now) = &report.game_settings {
-        let prev = reports(&st)
-            .ok()
-            .and_then(|rs| rs.into_iter().filter(|r| r.item_id == item.id && !r.partial && r.game_settings.is_some()).max_by_key(|r| r.created_at))
-            .and_then(|r| r.game_settings);
+        let prev = past
+            .iter()
+            .filter(|r| r.item_id == item.id && !r.partial && r.game_settings.is_some())
+            .max_by_key(|r| r.created_at)
+            .and_then(|r| r.game_settings.clone());
         let what = prev.as_ref().map(|p| crate::wow_config::changed(p, now)).unwrap_or_default();
         if !what.is_empty() {
             report.notes.push(format!(
@@ -1392,7 +1463,25 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     }
     // A background session that can't teach anything (too short, no frame
     // timing) isn't kept, so quick launches don't fill the list.
-    if ctx.auto && !super::proof::usable(&report) {
+    // Compared with the last full session (warm-ups included, so only the
+    // first session after an update is one). A session too short to count
+    // isn't tagged; the next full one is.
+    if super::proof::played(&report) {
+        let prev = past.iter().filter(|r| r.item_id == item.id && Some(r.id) != report_id && super::proof::played(r)).max_by_key(|r| r.created_at);
+        report.warm_up = prev.and_then(|p| super::proof::warm_up(p, &report));
+    }
+    if let Some(w) = &report.warm_up {
+        let what = match w.as_str() {
+            "driver" => "your graphics driver was updated",
+            "game" => "the game was updated",
+            _ => "your graphics driver and the game were updated",
+        };
+        report.notes.push(format!(
+            "First session since {what}. Games rebuild their shader caches then, so it often stutters more than usual. It doesn't count toward this game's normal range or \"Did it help?\"."
+        ));
+    }
+    // Warm-ups are kept (the next session must compare with them).
+    if ctx.auto && !super::proof::played(&report) {
         if let Some(id) = report_id {
             let _ = st.db.delete_perf_report(id);
         }
@@ -1552,6 +1641,31 @@ mod tests {
         assert_eq!(pts[0].gpu, Some(50));
         assert!(pts.iter().all(|p| p.counted));
         assert!(downsample(&[], &counted, &[], 240).is_empty());
+    }
+
+    #[test]
+    fn drift_needs_a_long_session_and_a_real_change() {
+        let s = |ms: u16, limit: f32| Sample { t: 0.0, frames: vec![ms; 50], perf_limit: Some(limit), ram: Some(50.0), ..Default::default() };
+        // 100 FPS for the first third, 80 for the last; the processor held back by 20 points more.
+        let mut v: Vec<Sample> = (0..1000).map(|_| s(1000, 0.0)).collect();
+        v.extend((0..500).map(|_| s(1250, 20.0)));
+        let all: HashSet<usize> = (0..v.len()).collect();
+        let d = drift(&v, &all).unwrap();
+        assert!((d.fps_change + 0.2).abs() < 1e-4, "{}", d.fps_change);
+        assert_eq!((d.perf_limit_up, d.ram_up, d.vram_up), (Some(20.0), None, None));
+        // FPS rising names no cause.
+        let mut up: Vec<Sample> = (0..1000).map(|_| s(1250, 0.0)).collect();
+        up.extend((0..500).map(|_| s(1000, 20.0)));
+        let d = drift(&up, &all).unwrap();
+        assert!(d.fps_change > 0.2 && d.perf_limit_up.is_none());
+        // Too short, or a small change: nothing.
+        let short: HashSet<usize> = (0..800).collect();
+        assert!(drift(&v[..800], &short).is_none());
+        let flat: Vec<Sample> = (0..1500).map(|i| s(if i < 500 { 1000 } else { 1050 }, 0.0)).collect();
+        assert!(drift(&flat, &all).is_none());
+        // Uncounted seconds (menus, alt-tab) are left out.
+        let first_only: HashSet<usize> = (0..1000).collect();
+        assert!(drift(&v, &first_only).is_none());
     }
 
     fn ctx() -> Ctx {
