@@ -236,6 +236,32 @@ export interface Presentation {
   pacingMs?: number | null;
 }
 
+export interface Readings {
+  gpu?: number | null;
+  cpu?: number | null;
+  thread?: number | null;
+  disk?: number | null;
+  hardFaults?: number | null;
+  dpc?: number | null;
+  perfLimit?: number | null;
+  ram?: number | null;
+}
+
+export interface StutterMoment {
+  t: number;
+  stutters: number;
+  worstMs: number;
+  at: Readings;
+  topProgram?: string | null;
+  topProgramCpu?: number | null;
+}
+
+export interface BlackBox {
+  /** Medians over the counted gameplay seconds. */
+  usual: Readings;
+  moments: StutterMoment[];
+}
+
 export interface PerfReport {
   id: number;
   itemId: number;
@@ -277,6 +303,8 @@ export interface PerfReport {
   findings: PerfFinding[];
   notes: string[];
   timeline: PerfPoint[];
+  /** What the PC was doing in the worst stutter seconds. Shown only. */
+  blackBox?: BlackBox | null;
   /** "ok" | "not_enabled" | "missing" | "failed"; empty or missing in older reports. */
   frameTiming?: string;
 }

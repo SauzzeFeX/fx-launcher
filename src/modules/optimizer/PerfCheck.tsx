@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
+import { Activity, ChevronDown, ChevronRight, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Section } from "../../views/SettingsView";
-import { api, errorText, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult } from "../../lib/api";
+import { api, errorText, type BlackBox, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
 
@@ -351,6 +351,7 @@ function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResul
 
       {r.timeline.length > 1 && <Timeline points={r.timeline} />}
       {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} />}
+      {r.blackBox && r.blackBox.moments.length > 0 && <StutterMoments bb={r.blackBox} />}
 
       <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-lg bg-black/20 px-3 py-2.5 text-[12.5px]">
         <Stat label="Played">{mmss(r.sessionS)}</Stat>
@@ -426,6 +427,88 @@ function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResul
 function Chip({ children, tone }: { children: React.ReactNode; tone?: "warn" }) {
   return (
     <span className={`rounded-full px-2 py-0.5 text-[11px] ${tone === "warn" ? "bg-amber-400/10 text-amber-300" : "bg-white/[0.06] text-zinc-300"}`}>{children}</span>
+  );
+}
+
+const READING_ROWS: [keyof Readings, string, (v: number) => string][] = [
+  ["gpu", "Graphics card load", (v) => `${Math.round(v)}%`],
+  ["thread", "Busiest game thread", (v) => `${Math.round(v)}%`],
+  ["cpu", "Whole processor", (v) => `${Math.round(v)}%`],
+  ["disk", "Game drive busy", (v) => `${Math.round(v)}%`],
+  ["hardFaults", "Memory read from disk", (v) => `${Math.round(v)}/s`],
+  ["dpc", "Driver time (DPC)", (v) => `${v.toFixed(1)}%`],
+  ["perfLimit", "Processor speed limited", (v) => `${Math.round(v)}%`],
+  ["ram", "RAM used", (v) => `${Math.round(v)}%`],
+];
+
+/** The worst stutter seconds, next to what was usual. Describes, doesn't diagnose. */
+function StutterMoments({ bb }: { bb: BlackBox }) {
+  const [open, setOpen] = useState(false);
+  const rows = READING_ROWS.filter(([k]) => bb.usual[k] != null || bb.moments.some((m) => m.at[k] != null));
+  const cell = (v: number | null | undefined, f: (v: number) => string) => (v == null ? "–" : f(v));
+  return (
+    <div className="grid gap-1.5">
+      <button
+        className="flex items-center gap-1 text-left text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase"
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Around the worst stutters
+      </button>
+      {open && (
+        <div className="grid gap-1.5">
+          <p className="text-[11.5px] text-zinc-500">
+            What the PC was doing in those seconds, next to what was usual this session. Something that stands out may
+            be related, or may be a coincidence.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="text-[12px] tabular-nums">
+              <thead>
+                <tr className="text-zinc-500">
+                  <th className="pr-4 text-left font-normal" />
+                  <th className="pr-4 text-right font-normal">Usual</th>
+                  {bb.moments.map((m) => (
+                    <th key={m.t} className="pr-4 text-right font-normal">
+                      {mmss(m.t)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="text-zinc-200">
+                <tr>
+                  <td className="pr-4 text-zinc-500">Slowest frame</td>
+                  <td className="pr-4 text-right">–</td>
+                  {bb.moments.map((m) => (
+                    <td key={m.t} className="pr-4 text-right">
+                      {m.worstMs.toFixed(0)} ms
+                    </td>
+                  ))}
+                </tr>
+                {rows.map(([k, label, f]) => (
+                  <tr key={k}>
+                    <td className="pr-4 text-zinc-500">{label}</td>
+                    <td className="pr-4 text-right">{cell(bb.usual[k], f)}</td>
+                    {bb.moments.map((m) => (
+                      <td key={m.t} className="pr-4 text-right">
+                        {cell(m.at[k], f)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                <tr>
+                  <td className="pr-4 text-zinc-500">Busiest other program</td>
+                  <td className="pr-4 text-right">–</td>
+                  {bb.moments.map((m) => (
+                    <td key={m.t} className="max-w-[9rem] truncate pr-4 text-right" title={m.topProgram ?? undefined}>
+                      {m.topProgram ? `${m.topProgram} (${(m.topProgramCpu ?? 0).toFixed(1)}%)` : "–"}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

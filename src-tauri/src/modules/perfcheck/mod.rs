@@ -4,6 +4,7 @@
 //! It only reads system-wide counters (see `sys`); nothing is injected into
 //! or changed in the game, and playtime tracking / boost reverts are untouched.
 
+pub mod blackbox;
 pub mod frames;
 pub mod schema;
 pub mod sys;
@@ -74,6 +75,8 @@ pub struct Sample {
     pub frames: Vec<u16>,
     /// Extra PresentMon columns for those frames.
     pub pres: frames::Presented,
+    /// Busiest background program this second and its % of the whole PC.
+    pub top_bg: Option<(String, f32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,6 +340,9 @@ pub struct Report {
     /// tell when something else changed too. None in older reports.
     #[serde(default)]
     pub fingerprint: Option<super::proof::Fingerprint>,
+    /// What the PC was doing in the worst stutter seconds. Shown only.
+    #[serde(default)]
+    pub black_box: Option<blackbox::BlackBox>,
 }
 
 /// Everything about the session that isn't a per-second sample.
@@ -670,6 +676,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         timeline: downsample(samples, &counted, &stutter, TIMELINE_POINTS),
         frame_timing: ctx.frame_timing.clone(),
         fingerprint: ctx.fingerprint.clone(),
+        black_box: blackbox::black_box(samples, &counted, &stutter),
     }
 }
 
@@ -1165,6 +1172,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         // The first tick after the game appears has no earlier snapshot to
         // compare with; skip it rather than record a half sample.
         if s.cpu.is_some() || snap.is_none() {
+            s.top_bg = bg_cpu_now.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, v)| (n.clone(), *v as f32));
             if count_bg && s.rendering {
                 ctx.bg_samples += 1;
                 for (n, v) in bg_cpu_now {

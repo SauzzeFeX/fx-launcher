@@ -120,6 +120,7 @@ mod tests {
             timeline: vec![],
             frame_timing: "ok".into(),
             fingerprint: None,
+            black_box: None,
         }
     }
 
