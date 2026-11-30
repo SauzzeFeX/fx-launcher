@@ -9,6 +9,7 @@ import { MODULES } from "../modules";
 import type { Item } from "../lib/api";
 import { formatPlaytime } from "../lib/format";
 import { snap, glide, fast } from "../lib/motion";
+import { trapTab, useFocusReturn } from "../lib/focus";
 
 type Entry =
   | { type: "item"; id: string; label: string; item: Item }
@@ -23,12 +24,14 @@ export default function CommandPalette() {
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // Focus starts in the search box (the first control) and returns on close.
+  useFocusReturn(open, box);
 
   useEffect(() => {
     if (open) {
       setQ("");
       setSel(0);
-      setTimeout(() => inputRef.current?.focus(), 0);
     }
   }, [open]);
 
@@ -84,6 +87,8 @@ export default function CommandPalette() {
       e.preventDefault();
       activate(entries[sel]);
     } else if (e.key === "Escape") {
+      // Closes only the palette, not a dialog open behind it.
+      e.stopPropagation();
       close();
     }
   };
@@ -98,6 +103,11 @@ export default function CommandPalette() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: -6 }}
             transition={glide}
+            ref={box}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette"
+            onKeyDown={(e) => trapTab(e, box.current)}
             className="glass relative flex h-fit max-h-[60vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl shadow-2xl shadow-black/60"
           >
             <div className="flex items-center gap-3 border-b border-white/[0.06] px-4">

@@ -2,6 +2,17 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## C3 Accessibility and states (2026-11-30)
+- **Focus:** dialogs, the command palette, the card menu and the version menu take focus when they open, keep Tab inside, and hand focus back on close (`src/lib/focus.ts`: `useFocusReturn`, `trapTab`). Dialogs are labelled by their title; the palette is now a labelled dialog and its Esc no longer also closes a dialog behind it. If focus falls out (a focused button got disabled), Tab brings it back.
+- **Keyboard:** Enter or Space on a focused card plays it (not when held or with a modifier; the star and Play keep their own keys). Play and the cover gradient show on keyboard focus. The menu key opens the card menu at the card.
+- **Toasts** are a polite live region that reads only new toasts; error toasts and ones with an action stay 9 s.
+- **Disabled reasons** are shown inline, not as tooltips: "Check my PC" during a play check, Wi-Fi checks during one, "Play & check" during a PC check. "Open File Location" says when none is saved.
+- **Contrast:** `zinc-500` raised to #85858e (about 4.8:1 on panels); `zinc-600` text moved to 500.
+- **Confirmations** are in place, not pop-ups: Remove from Library ("Click again to remove", says Hide keeps it instead), delete a report.
+- **Load errors** show as an alert line (`LoadError`) instead of an empty state: Wi-Fi, "Did it help?", the change log.
+- Sonnet review: no blocking bugs. Fixed: toasts re-read on each new one; Tab escaped popups when focus fell to the page; the remove note pushed the menu off-screen; the palette wasn't a dialog; `tabindex=-1` buttons broke the Tab wrap; held Enter relaunched; a title said "(0)" on error; the health row didn't wrap.
+- Not done: focus has nowhere to go after the focused card is removed (falls to the page); a few secondary loads (normal range, "since this check" notes, addon status) still fail quietly. Not checked by eye in the running app.
+
 ## A7 Apps running beside the game (2026-11-30)
 - **Each session lists known overlay, capture, peripheral and animated-wallpaper apps** that ran beside the game for 60 counted seconds or more (`perfcheck/apps.rs`, about 30 programs under fixed labels: Steam overlay, Discord, NVIDIA overlay, AMD Software, RivaTuner, MSI Afterburner, Overwolf, Medal, OBS, Streamlabs, Xbox Game Bar, EA app overlay, Razer Cortex, iCUE, G HUB, Synapse, SignalRGB, OpenRGB, NZXT CAM, SteelSeries GG, Nahimic, Wallpaper Engine, Lively). Read from the process names FX already takes each second: no handles, nothing opened. Only fixed labels are stored, so no free text from the PC; kept off the upload summary (schema test).
 - `Report.apps`: None in older reports, and when the process list was read for under 60 seconds (so "none ran" is never claimed unseen).

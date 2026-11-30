@@ -138,9 +138,10 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
               </option>
             ))}
           </Select>
-          <button className="btn btn-primary" onClick={start} disabled={starting || healthBusy || chosen == null} title={healthBusy ? "Wait for the PC check to finish" : undefined}>
+          <button className="btn btn-primary" onClick={start} disabled={starting || healthBusy || chosen == null}>
             {starting ? <Loader2 size={15} className="animate-spin" /> : <MonitorPlay size={15} />} Play & check
           </button>
+          {healthBusy && <p className="basis-full text-small text-zinc-400">Wait for the PC check to finish first, so it doesn't disturb the readings.</p>}
           <p className="basis-full text-small text-zinc-500">Already playing? Pick the game anyway: it's measured without starting it again.</p>
         </div>
       )}
@@ -328,6 +329,7 @@ function ReportView({
   onDelete: () => void;
 }) {
   const [details, setDetails] = useState(false);
+  const [sure, setSure] = useState(false);
   const since = proofs.flatMap((p) => p.games.filter((g) => g.afterIds.includes(r.id) && g.verdict !== "not_enough").map((g) => ({ id: p.experiment.id, label: p.experiment.label, g })));
   const important = r.findings.filter((f) => f.important);
   const other = r.findings.filter((f) => !f.important);
@@ -507,8 +509,9 @@ function ReportView({
       )}
 
       <div>
-        <button className="btn !py-1 text-small" onClick={onDelete}>
-          <Trash2 size={13} /> Delete this result
+        {/* Deleting can't be undone, so it takes a second click. */}
+        <button className="btn !py-1 text-small" onClick={sure ? onDelete : () => setSure(true)} onBlur={() => setSure(false)}>
+          <Trash2 size={13} /> {sure ? "Click again to delete" : "Delete this result"}
         </button>
       </div>
     </div>

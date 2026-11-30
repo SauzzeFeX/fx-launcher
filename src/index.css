@@ -2,6 +2,8 @@
 
 @theme static {
   --color-base: #09090b;
+  /* Tailwind's zinc-500 is lighter here: 4.8:1 on the panels, for readable secondary text (WCAG AA). */
+  --color-zinc-500: #85858e;
   --color-surface: rgb(24 24 27 / 0.55);
   --color-line: rgb(255 255 255 / 0.07);
   --color-line-strong: rgb(255 255 255 / 0.12);

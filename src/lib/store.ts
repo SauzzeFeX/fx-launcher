@@ -133,7 +133,8 @@ export const useStore = create<State>((set, get) => ({
   toast: (text, tone = "info", action) => {
     const id = toastId++;
     set((s) => ({ toasts: [...s.toasts, { id, text, tone, action }].slice(-4) }));
-    setTimeout(() => get().dismissToast(id), action ? 9000 : 4500);
+    // Errors and toasts with a button stay long enough to read and reach.
+    setTimeout(() => get().dismissToast(id), action || tone === "error" ? 9000 : 4500);
   },
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),

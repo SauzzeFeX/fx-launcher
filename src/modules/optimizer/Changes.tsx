@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Section } from "../../components/ui";
+import { Chip, LoadError, Section } from "../../components/ui";
 import { api, errorText, type Intervention, type ProofResult } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
@@ -26,7 +26,12 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
   const version = useStore((s) => s.perfVersion);
   const [proofs, setProofs] = useState<ProofResult[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
-  const reload = () => api.proofResults().then(setProofs).catch(() => {});
+  const [err, setErr] = useState<string | null>(null);
+  const reload = () =>
+    api
+      .proofResults()
+      .then((p) => (setProofs(p), setErr(null)))
+      .catch((e) => setErr(errorText(e)));
   useEffect(() => {
     reload();
   }, [version]);
@@ -45,7 +50,8 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
   };
   return (
     <Section title="Did it help?">
-      {proofs.length === 0 && (
+      {err && <LoadError what="the comparisons" error={err} />}
+      {proofs.length === 0 && !err && (
         <p className="px-1 text-body text-zinc-500">
           When you apply a PC health fix or boost a game, FX compares your next measured sessions with the ones before and shows here whether it
           helped. Changes FX notices on its own show here too: a graphics driver, Windows or game update, new graphics settings, or addons added
@@ -117,15 +123,21 @@ function ChangeLog({ version }: { version: number }) {
   const items = useStore((s) => s.items);
   const [rows, setRows] = useState<Intervention[]>([]);
   const [all, setAll] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    api.interventions().then(setRows).catch(() => {});
+    api
+      .interventions()
+      .then((r) => (setRows(r), setErr(null)))
+      .catch((e) => setErr(errorText(e)));
   }, [version]);
   const name = (id: number | null) => (id == null ? null : (items.find((i) => i.id === id)?.name ?? null));
   const label = (a: string) => ACTION_LABEL[a] ?? (a.startsWith("fix:") ? (FIX_LABEL[a.slice(4)] ?? "PC health fix") : a);
   const shown = all ? rows : rows.slice(0, 15);
   return (
-    <Section title={`What FX changed (${rows.length})`}>
-      {rows.length === 0 ? (
+    <Section title={err ? "What FX changed" : `What FX changed (${rows.length})`}>
+      {err ? (
+        <LoadError what="the change log" error={err} />
+      ) : rows.length === 0 ? (
         <p className="px-1 text-body text-zinc-500">Nothing yet. Every change FX makes to your PC, and every one it skips, shows up here.</p>
       ) : (
         <div className="divide-y divide-white/[0.04] rounded-xl bg-white/[0.03] inner-line">

@@ -5,12 +5,17 @@ import { useStore } from "../lib/store";
 import { hideItem, launch, openLocation, openStore, removeItem, storeName, toggleFavorite } from "../lib/actions";
 import { hasPicker, pendingUpdate } from "./GameVersions";
 import { snap, fast } from "../lib/motion";
+import { trapTab, useFocusReturn } from "../lib/focus";
 
 export default function ContextMenu() {
   const menu = useStore((s) => s.menu);
   const set = useStore((s) => s.set);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
+  // Removing can't be undone from here, so it takes a second click.
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  useEffect(() => setConfirmRemove(false), [menu]);
+  useFocusReturn(!!menu, ref);
 
   useLayoutEffect(() => {
     if (!menu) return;
@@ -20,7 +25,8 @@ export default function ContextMenu() {
       x: Math.min(menu.x, window.innerWidth - w - 8),
       y: Math.min(menu.y, window.innerHeight - h - 8),
     });
-  }, [menu]);
+    // The remove note makes the menu taller, so it's placed again then.
+  }, [menu, confirmRemove]);
 
   useEffect(() => {
     if (!menu) return;
@@ -58,7 +64,11 @@ export default function ContextMenu() {
           exit={{ opacity: 0, scale: 0.95, transition: { duration: fast } }}
           transition={snap}
           style={{ left: pos.x, top: pos.y, transformOrigin: "top left" }}
-          className="glass fixed z-[60] w-56 rounded-xl p-1.5 shadow-2xl shadow-black/60"
+          className="glass fixed z-[60] w-56 rounded-xl p-1.5 shadow-2xl shadow-black/60 outline-none"
+          tabIndex={-1}
+          role="group"
+          aria-label={`Actions for ${item.name}`}
+          onKeyDown={(e) => trapTab(e, ref.current)}
           onContextMenu={(e) => e.preventDefault()}
         >
           <p className="truncate px-3 pt-1.5 pb-2 text-cap font-semibold tracking-wide text-zinc-500 uppercase">{item.name}</p>
@@ -76,10 +86,21 @@ export default function ContextMenu() {
           )}
           <Entry icon={<SlidersHorizontal size={15} />} label="Configure Launch Profile" onClick={run(() => set({ profileFor: item }))} />
           <Entry icon={<Image size={15} />} label="Change Artwork" onClick={run(() => set({ artworkFor: item }))} />
-          <Entry icon={<FolderOpen size={15} />} label="Open File Location" onClick={run(() => openLocation(item))} disabled={!item.path && !item.installDir} />
+          <Entry
+            icon={<FolderOpen size={15} />}
+            label={item.path || item.installDir ? "Open File Location" : "No file location saved"}
+            onClick={run(() => openLocation(item))}
+            disabled={!item.path && !item.installDir}
+          />
           <div className="my-1 h-px bg-white/[0.06]" />
           <Entry icon={<EyeOff size={15} />} label="Hide" onClick={run(() => hideItem(item))} />
-          <Entry icon={<Trash2 size={15} />} label="Remove from Library" danger onClick={run(() => removeItem(item))} />
+          <Entry
+            icon={<Trash2 size={15} />}
+            label={confirmRemove ? "Click again to remove" : "Remove from Library"}
+            danger
+            onClick={confirmRemove ? run(() => removeItem(item)) : () => setConfirmRemove(true)}
+          />
+          {confirmRemove && <p className="px-3 pt-0.5 pb-1.5 text-small text-zinc-400">FX won't suggest it in scans again. Hide keeps it instead.</p>}
         </motion.div>
       )}
     </AnimatePresence>

@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
 import { glide, fast } from "../lib/motion";
+import { trapTab, useFocusReturn } from "../lib/focus";
 
 interface Props {
   open: boolean;
@@ -15,6 +16,10 @@ interface Props {
 
 
 export default function Modal({ open, onClose, title, subtitle, width = "max-w-2xl", children, footer }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  // Focus goes to the dialog itself, so a screen reader reads its title first.
+  useFocusReturn(open, box, false);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -34,9 +39,13 @@ export default function Modal({ open, onClose, title, subtitle, width = "max-w-2
         >
           <div className="absolute inset-0 bg-black/60" onClick={onClose} />
           <motion.div
+            ref={box}
             role="dialog"
             aria-modal
-            className={`glass relative flex max-h-full w-full ${width} flex-col overflow-hidden rounded-2xl shadow-2xl shadow-black/60`}
+            aria-labelledby={titleId}
+            tabIndex={-1}
+            onKeyDown={(e) => trapTab(e, box.current)}
+            className={`glass relative outline-none flex max-h-full w-full ${width} flex-col overflow-hidden rounded-2xl shadow-2xl shadow-black/60`}
             initial={{ opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 6 }}
@@ -44,7 +53,7 @@ export default function Modal({ open, onClose, title, subtitle, width = "max-w-2
           >
             <header className="flex items-start justify-between gap-4 border-b border-white/[0.06] px-6 py-4">
               <div className="min-w-0">
-                <h2 className="font-display text-[17px] font-semibold text-zinc-50">{title}</h2>
+                <h2 id={titleId} className="font-display text-[17px] font-semibold text-zinc-50">{title}</h2>
                 {subtitle && <p className="mt-0.5 text-body text-zinc-400">{subtitle}</p>}
               </div>
               <button className="rounded-md p-1 text-zinc-400 hover:bg-white/8 hover:text-zinc-100" onClick={onClose} aria-label="Close">

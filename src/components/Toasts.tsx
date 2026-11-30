@@ -7,7 +7,7 @@ export default function Toasts() {
   const toasts = useStore((s) => s.toasts);
   const dismiss = useStore((s) => s.dismissToast);
   return (
-    <div className="pointer-events-none fixed right-5 bottom-5 z-[70] flex w-80 flex-col gap-2">
+    <div role="status" aria-live="polite" aria-atomic="false" aria-relevant="additions" className="pointer-events-none fixed right-5 bottom-5 z-[70] flex w-80 flex-col gap-2">
       <AnimatePresence initial={false}>
         {toasts.map((t) => (
           <motion.div

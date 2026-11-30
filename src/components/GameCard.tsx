@@ -70,10 +70,20 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
         onPointerEnter={onEnter}
         onPointerLeave={onLeave}
         onDoubleClick={() => launch(item)}
-        onKeyDown={(e) => e.key === "Enter" && launch(item)}
+        onKeyDown={(e) => {
+          // Only the card's own keys: Enter on its star or Play button is theirs.
+          // A held key or a shortcut with a modifier doesn't launch.
+          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+          if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+          e.preventDefault();
+          launch(item);
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
-          set({ menu: { item, x: e.clientX, y: e.clientY } });
+          // From the keyboard (menu key, Shift+F10) the point can be anywhere: open at the card.
+          const r = e.currentTarget.getBoundingClientRect();
+          const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+          set({ menu: { item, x: inside ? e.clientX : r.left + 12, y: inside ? e.clientY : r.top + 12 } });
         }}
         style={perf ? undefined : { rotateX, rotateY, transformStyle: "preserve-3d" }}
         whileHover={perf ? undefined : { y: -4 }}
@@ -96,7 +106,7 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
         )}
 
         {/* Quick-launch overlay */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100" />
         <div className="absolute inset-0 grid place-items-center">
           <motion.button
             aria-label={`Play ${item.name}`}
@@ -105,7 +115,7 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
               launch(item);
             }}
             initial={false}
-            className="grid size-14 scale-75 place-items-center rounded-full bg-white/90 text-zinc-950 opacity-0 shadow-xl shadow-black/50 transition-[opacity,transform] duration-200 ease-[cubic-bezier(.34,1.56,.64,1)] group-hover:scale-100 group-hover:opacity-100 hover:bg-white"
+            className="grid size-14 scale-75 place-items-center rounded-full bg-white/90 text-zinc-950 opacity-0 shadow-xl shadow-black/50 transition-[opacity,transform] duration-200 ease-[cubic-bezier(.34,1.56,.64,1)] group-hover:scale-100 group-hover:opacity-100 group-has-[:focus-visible]:scale-100 group-has-[:focus-visible]:opacity-100 hover:bg-white focus-visible:ring-2 focus-visible:ring-accent-400 focus-visible:outline-none"
           >
             {busy ? <Loader2 size={22} className="animate-spin" /> : <Play size={22} fill="currentColor" className="translate-x-[1px]" />}
           </motion.button>
@@ -204,7 +214,7 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
         <p className="truncate text-cap text-zinc-500">
           {item.totalPlaytimeSeconds > 0 ? formatPlaytime(item.totalPlaytimeSeconds) + " played" : item.kind === "app" ? "App" : "Not played yet"}
         </p>
-        {version && !hasPicker(info) && <p className="truncate text-cap text-zinc-600" title={`Installed version ${version}`}>Version {version}</p>}
+        {version && !hasPicker(info) && <p className="truncate text-cap text-zinc-500" title={`Installed version ${version}`}>Version {version}</p>}
       </div>
       )}
     </motion.div>

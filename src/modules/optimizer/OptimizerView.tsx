@@ -15,7 +15,7 @@ import {
   Wand2,
   Zap,
 } from "lucide-react";
-import { Disclosure, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
+import { Disclosure, LoadError, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
 import { api, errorText, type Compat, type CommandOutput, type HealthCheck, type HealthReport, type OptimizerConfig, type PerfReport } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
@@ -51,6 +51,12 @@ export default function OptimizerView() {
   const updateItem = useStore((s) => s.updateItem);
   const perfRunning = useStore((s) => s.perfLive !== null);
   const perfAuto = useStore((s) => s.perfLive?.auto === true);
+  // Why "Check my PC" is off, said next to it rather than in a tooltip.
+  const checkBlocked = perfAuto
+    ? "A game is being measured in the background. Quit it or stop the measurement first, so the check doesn't disturb its readings."
+    : perfRunning
+      ? "Finish the bottleneck check first, so this check doesn't disturb its readings."
+      : null;
   const perfOpen = useStore((s) => s.perfOpen);
   // Open on the sessions while one is measured or a finished one is waiting to open.
   const [tab, setTab] = useState<Tab>(() => (perfRunning || perfOpen != null ? "sessions" : "health"));
@@ -185,24 +191,18 @@ export default function OptimizerView() {
             scanning={scanning}
             onCheck={runCheck}
             checkDisabled={scanning || perfRunning}
+            checkBlocked={checkBlocked}
             handlers={{ busy: busyFix, onFix: applyFix, onUndo: undoFix, onLink: openLink }}
           />
         )}
         {tab === "health" && (
           <>
             <div className="grid gap-4">
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <button
                   className="btn btn-primary"
                   onClick={runCheck}
                   disabled={scanning || perfRunning}
-                  title={
-                    perfAuto
-                      ? "A game is being measured in the background. Quit it or stop the measurement first, so this doesn't disturb its readings"
-                      : perfRunning
-                        ? "Finish the bottleneck check first, so this doesn't disturb its readings"
-                        : undefined
-                  }
                 >
                   {scanning ? <Loader2 size={15} className="animate-spin" /> : <Stethoscope size={15} />}
                   {report ? "Check again" : "Check my PC"}
@@ -220,6 +220,7 @@ export default function OptimizerView() {
                     </motion.span>
                   </AnimatePresence>
                 )}
+                {!scanning && checkBlocked && <span className="text-body text-zinc-400">{checkBlocked}</span>}
                 {!scanning && report && (
                   <span className="text-body text-zinc-400">
                     {needCount === 0 ? "Nothing needs your attention." : `${needCount} ${needCount === 1 ? "thing needs" : "things need"} your attention.`}
@@ -303,18 +304,24 @@ function NetworkPanel({
   scanning,
   onCheck,
   checkDisabled,
+  checkBlocked,
   handlers,
 }: {
   check: HealthCheck | null;
   scanning: boolean;
   onCheck: () => void;
   checkDisabled: boolean;
+  checkBlocked: string | null;
   handlers: CardHandlers;
 }) {
   const version = useStore((s) => s.perfVersion);
   const [reports, setReports] = useState<PerfReport[]>([]);
+  const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    api.perfReports().then(setReports).catch(() => {});
+    api
+      .perfReports()
+      .then((r) => (setReports(r), setErr(null)))
+      .catch((e) => setErr(errorText(e)));
   }, [version]);
   const onWifi = reports.filter((r) => r.stats.wifiSearches != null).slice(0, 10);
   return (
@@ -328,11 +335,14 @@ function NetworkPanel({
             <button className="btn !py-1 text-small" onClick={onCheck} disabled={checkDisabled}>
               {scanning ? <Loader2 size={13} className="animate-spin" /> : <Stethoscope size={13} />} {scanning ? "Checking…" : "Check my PC"}
             </button>
+            {!scanning && checkBlocked && <p className="basis-full text-small text-zinc-400">{checkBlocked}</p>}
           </div>
         )}
       </Section>
       <Section title="Wi-Fi while you played">
-        {onWifi.length === 0 ? (
+        {err ? (
+          <LoadError what="your sessions" error={err} />
+        ) : onWifi.length === 0 ? (
           <p className="px-1 text-body text-zinc-500">
             Game sessions played over Wi-Fi show their signal here, how much data had to be resent, and how often Wi-Fi searched for networks.
             Sessions on a cable, and ones measured before FX read Wi-Fi, don't show here.

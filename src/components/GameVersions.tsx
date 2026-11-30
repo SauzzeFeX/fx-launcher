@@ -8,6 +8,7 @@ import type { Item, ItemInfo } from "../lib/api";
 import { useStore } from "../lib/store";
 import { checkUpdates, launch, openStore, selectVariant, storeName } from "../lib/actions";
 import { snap, fast } from "../lib/motion";
+import { trapTab, useFocusReturn } from "../lib/focus";
 
 /** Show the picker for games that have editions, even with just one installed
  *  (WoW: so people learn Classic etc. can be added from Battle.net). */
@@ -37,6 +38,7 @@ export function VersionMenu() {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [checking, setChecking] = useState(false);
+  useFocusReturn(!!menu, ref);
 
   useLayoutEffect(() => {
     if (!menu) return;
@@ -77,9 +79,11 @@ export function VersionMenu() {
           exit={{ opacity: 0, scale: 0.96, transition: { duration: fast } }}
           transition={snap}
           style={{ left: pos.x, top: pos.y, transformOrigin: "top left" }}
-          className="glass fixed z-[60] w-72 rounded-xl p-1.5 shadow-2xl shadow-black/60"
+          className="glass fixed z-[60] w-72 rounded-xl p-1.5 shadow-2xl shadow-black/60 outline-none"
+          tabIndex={-1}
           role="dialog"
           aria-label={`Game version for ${item.name}`}
+          onKeyDown={(e) => trapTab(e, ref.current)}
           onContextMenu={(e) => e.preventDefault()}
         >
           <p className="truncate px-3 pt-1.5 pb-1 text-cap font-semibold tracking-wide text-zinc-500 uppercase">{item.name} · version</p>

@@ -93,8 +93,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | done | See PAST.md. Not checked by eye (no screenshots here) |
 | A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | done | See PAST.md |
 | A7 | Overlay and interferer inventory per session (process list, overlay settings) | done | See PAST.md. Overlay settings not read (needs the user's OK). Swap-chain heuristic only after a real capture shows it works |
-| C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | active | |
-| C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | pending | |
+| C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | done | See PAST.md. Not checked by eye in the running app |
+| C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | active | |
 | A4 | Stutter labels in the black box | pending | Display only, synthetic tests; no kernel trace until real sessions exist |
 | A5 | Workload regimes | pending | Shadow only; doesn't replace the `proof.rs` floor |
 | A6 | Smoothness budget | pending | Display only |
@@ -103,7 +103,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W3 | Per-network shadow analysis (scans vs stalls) | pending | Needs W1 + W2 data |
 | W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | pending | Needs W0 passed, W3 evidence, and the Strict decision |
 | W5 | Network judge | pending | After W4 |
-| D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | pending | The user asked for this last. Lead: the dev log printed motion's "Reduced Motion enabled" warning, though Windows animation effects read as on; check FX's own reduced-motion setting and the dock's `reduced` path |
+| D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | pending | The user asked for this last. Cause found: FX's own Performance Mode (`reducedMotion`) is on in this PC's settings; Windows animation effects are on. Performance Mode makes the dock's fly-away 10 ms and hover/tilt instant by design. Decide with the user whether Performance Mode should keep the dock's cheap animations, then check 60 fps with it off |
 | Z | Present innovation ideas found along the way | pending | At the end |
 
 ## Ideas found along the way

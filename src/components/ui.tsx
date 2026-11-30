@@ -73,8 +73,17 @@ export function Disclosure({ open, onToggle, title, count }: { open: boolean; on
     <button aria-expanded={open} className={`flex items-center gap-2 text-left ${HEADING}`} onClick={onToggle}>
       <ChevronDown size={14} className={`transition-transform ${open ? "" : "-rotate-90"}`} />
       {title}
-      {count != null && <span className="font-normal text-zinc-600">({count})</span>}
+      {count != null && <span className="font-normal text-zinc-500">({count})</span>}
     </button>
+  );
+}
+
+/** Shown in place of a list that failed to load, so it doesn't read as empty. */
+export function LoadError({ what, error }: { what: string; error: string }) {
+  return (
+    <p role="alert" className="px-1 text-body text-rose-300">
+      Couldn't load {what}: {error}
+    </p>
   );
 }
 
