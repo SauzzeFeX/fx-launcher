@@ -95,6 +95,7 @@ pub fn run() {
             });
             tray::init(app.handle())?;
             versions::spawn(app.handle().clone());
+            commands::refresh_auto_artwork(app.handle());
 
             // The main window starts hidden (tauri.conf.json) so the Origami
             // skin can keep it out of the way; every other path shows it.

@@ -66,6 +66,7 @@ export default function OptimizerView() {
       setConfig(await api.optimizerSaveConfig(next));
     } catch (e) {
       toast(`Couldn't save settings: ${errorText(e)}`, "error");
+      api.optimizerGetConfig().then(setConfig).catch(() => {});
     }
   };
 

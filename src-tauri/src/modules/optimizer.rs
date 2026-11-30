@@ -69,6 +69,13 @@ pub struct CommandOutput {
     pub timed_out: bool,
 }
 
+/// Item details reach the user's command line through `%NEXUS_*%`, which cmd
+/// expands *before* parsing, so a game named `A & calc` would run `calc`.
+/// Strip the characters cmd treats as syntax.
+fn cmd_safe(v: &str) -> String {
+    v.chars().filter(|c| !matches!(c, '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"' | '\r' | '\n')).collect()
+}
+
 /// Runs a user-configured command line through `cmd /C` with a timeout.
 /// Item details are exposed as NEXUS_* environment variables.
 pub fn run_command_line(line: &str, phase: &str, item: Option<&Item>, timeout: Duration) -> Result<CommandOutput> {
@@ -81,9 +88,9 @@ pub fn run_command_line(line: &str, phase: &str, item: Option<&Item>, timeout: D
         .creation_flags(CREATE_NO_WINDOW);
     if let Some(i) = item {
         cmd.env("NEXUS_ITEM_ID", i.id.to_string())
-            .env("NEXUS_ITEM_NAME", &i.name)
-            .env("NEXUS_ITEM_PATH", i.path.as_deref().unwrap_or(""))
-            .env("NEXUS_ITEM_URI", i.launch_uri.as_deref().unwrap_or(""));
+            .env("NEXUS_ITEM_NAME", cmd_safe(&i.name))
+            .env("NEXUS_ITEM_PATH", cmd_safe(i.path.as_deref().unwrap_or("")))
+            .env("NEXUS_ITEM_URI", cmd_safe(i.launch_uri.as_deref().unwrap_or("")));
     }
     let mut child = cmd.spawn().map_err(|e| anyhow!("could not start command: {e}"))?;
     let mut out = child.stdout.take();
@@ -231,6 +238,11 @@ impl LaunchHook for Optimizer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn item_values_cannot_inject_cmd_syntax() {
+        assert_eq!(super::cmd_safe("Game & calc|x>y^%PATH%!\"\r\n"), "Game  calcxyPATH");
+    }
+
     use super::*;
 
     #[test]

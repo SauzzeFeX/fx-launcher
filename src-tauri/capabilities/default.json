@@ -3,8 +3,7 @@
   "identifier": "default",
   "description": "Permissions for the main launcher window",
   "windows": [
-    "main",
-    "dock"
+    "main"
   ],
   "permissions": [
     "core:default",

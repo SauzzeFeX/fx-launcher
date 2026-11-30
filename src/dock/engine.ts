@@ -475,16 +475,20 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   function wantRect(f0: number): Rect | null {
     const s = cfg.size;
     const full = { x: 0, y: 0, w: W, h: H };
-    if (st.mode !== "idle" || press || st.peek || plane || performance.now() < flashUntil) return full;
-    const moving = !sp.every((x) => x.settled);
-    if (moving) return full;
-    if (cfg.inGame && !cfg.pinned) return null;
     const d = dims();
     const { x0, mid } = anchor();
-    if (cfg.pinned && f0 < 1) {
-      if (!side()) return { x: x0 * s, y: 0, w: d.len * s, h: d.a * s };
-      return { x: cfg.edge === "left" ? 0 : (SW - d.a) * s, y: x0 * s, w: d.a * s, h: d.len * s };
+    const moving = !sp.every((x) => x.settled);
+    const busy = st.mode !== "idle" || press || plane || performance.now() < flashUntil;
+    // Pinned strip: hovering only unfolds it a little, so grow the window in
+    // depth only. Same origin means no content jump and no blink.
+    const small = !!win && win.w < W * s - 2 && win.h < H * s - 2;
+    if (cfg.pinned && f0 < 1 && !busy && (small || !moving)) {
+      const depth = (st.peek || moving ? d.a + d.b + 60 : d.a) * s;
+      if (!side()) return { x: x0 * s, y: 0, w: d.len * s, h: depth };
+      return { x: cfg.edge === "left" ? 0 : SW * s - depth, y: x0 * s, w: depth, h: d.len * s };
     }
+    if (busy || st.peek || moving) return full;
+    if (cfg.inGame && !cfg.pinned) return null;
     // Just the corner tab.
     const tw = 120;
     const td = 56;
@@ -494,6 +498,7 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   const same = (a: Rect | null, b: Rect | null) =>
     a === b || (!!a && !!b && Math.round(a.x) === Math.round(b.x) && Math.round(a.y) === Math.round(b.y) && Math.round(a.w) === Math.round(b.w) && Math.round(a.h) === Math.round(b.h));
 
+  let placedAt = 0;
   async function syncRect(r: Rect | null) {
     if (same(r, win)) return;
     if (placing) {
@@ -501,13 +506,17 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
       return;
     }
     placing = true;
-    // Hide for the frame where window and content disagree.
-    root.style.visibility = "hidden";
+    // Hide for the frame where window and content disagree (only when the
+    // content has to move; a right-edge strip grows leftwards so it moves too).
+    const shifts = !win || !r || Math.round(r.x) !== win.x || Math.round(r.y) !== win.y;
+    if (shifts) root.style.visibility = "hidden";
+    placedAt = performance.now();
     try {
       await cb.place(r);
     } catch (e) {
       console.warn("dock place failed", e);
     }
+    placedAt = performance.now();
     win = r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) } : null;
     positionRoot();
     requestAnimationFrame(() => {
@@ -612,7 +621,8 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
     kick();
   };
   const onLeave = (e: MouseEvent) => {
-    if (e.relatedTarget || press) return;
+    // Resizing the window under the cursor fires a spurious leave.
+    if (e.relatedTarget || press || performance.now() - placedAt < 250) return;
     ptr = { x: -999, y: -999 };
     if (st.mode === "open") st.hover = -1;
     kick();

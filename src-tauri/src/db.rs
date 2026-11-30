@@ -96,6 +96,11 @@ impl Db {
         if !has_data {
             conn.execute_batch("ALTER TABLE ignored_paths ADD COLUMN data TEXT")?;
         }
+        // v3: remember which covers FX picked itself, so only those get refreshed.
+        let has_auto: bool = conn.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'art_auto'")?.exists([])?;
+        if !has_auto {
+            conn.execute_batch("ALTER TABLE items ADD COLUMN art_auto INTEGER NOT NULL DEFAULT 0")?;
+        }
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -278,9 +283,19 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_artwork(&self, id: i64, path: Option<&str>) -> Result<()> {
-        self.lock().execute("UPDATE items SET artwork_path = ?1 WHERE id = ?2", params![path, id])?;
+    /// `auto`: FX picked this cover itself (it may be refreshed later); a
+    /// cover the user chose is never replaced automatically.
+    pub fn set_artwork(&self, id: i64, path: Option<&str>, auto: bool) -> Result<()> {
+        self.lock()
+            .execute("UPDATE items SET artwork_path = ?1, art_auto = ?2 WHERE id = ?3", params![path, auto, id])?;
         Ok(())
+    }
+
+    pub fn auto_art_ids(&self) -> Result<Vec<i64>> {
+        let c = self.lock();
+        let mut st = c.prepare("SELECT id FROM items WHERE art_auto = 1 AND artwork_path IS NOT NULL")?;
+        let ids = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+        Ok(ids)
     }
 
     pub fn set_icon(&self, id: i64, path: Option<&str>) -> Result<()> {

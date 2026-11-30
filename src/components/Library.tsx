@@ -56,7 +56,10 @@ export default function Library() {
         <EmptyState hasItems={items.length > 0} query={query} scanning={scanning} onScan={() => runScan()} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
-          <motion.div layout className="grid grid-cols-[repeat(auto-fill,minmax(var(--card-min),1fr))] gap-x-5 gap-y-6">
+          {/* Cards leaving a filter are popped out of the layout while they fade;
+              clipping them here keeps them from holding the scroll height, so the
+              scrollbar updates in the same motion instead of afterwards. */}
+          <motion.div layout className="grid grid-cols-[repeat(auto-fill,minmax(var(--card-min),1fr))] relative gap-x-5 gap-y-6 [overflow:clip] [overflow-clip-margin:28px]">
             <AnimatePresence mode="popLayout">
               {shown.map((item) => (
                 <GameCard key={item.id} item={item} />

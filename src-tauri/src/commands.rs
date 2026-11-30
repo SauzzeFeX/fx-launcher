@@ -275,10 +275,16 @@ pub fn spawn_media_jobs(app: &AppHandle, ids: Vec<i64>, force_art: bool) {
                 let key = st.db.app_settings().steamgriddb_key;
                 if force_art || item.artwork_path.is_none() {
                     if let Some(p) = st.art.fetch_best(&item, &key).await {
+                        // The user picked a cover while this was downloading: keep theirs.
+                        let now = st.db.get_item(id).ok().flatten().and_then(|i| i.artwork_path);
+                        if now != item.artwork_path {
+                            st.art.discard(Some(&p.to_string_lossy()));
+                            return;
+                        }
                         if force_art {
                             st.art.discard(item.artwork_path.as_deref());
                         }
-                        let _ = st.db.set_artwork(id, Some(&p.to_string_lossy()));
+                        let _ = st.db.set_artwork(id, Some(&p.to_string_lossy()), true);
                     }
                 }
                 if item.icon_path.is_none() {
@@ -310,7 +316,7 @@ pub async fn set_artwork_url(state: State<'_, AppState>, id: i64, url: String) -
     let item = get(&state, id)?;
     let p = state.art.download_allowed(id, &url).await.map_err(err)?;
     state.art.discard(item.artwork_path.as_deref());
-    state.db.set_artwork(id, Some(&p.to_string_lossy())).map_err(err)?;
+    state.db.set_artwork(id, Some(&p.to_string_lossy()), false).map_err(err)?;
     get(&state, id)
 }
 
@@ -319,7 +325,7 @@ pub fn set_artwork_file(state: State<'_, AppState>, id: i64, path: String) -> Cm
     let item = get(&state, id)?;
     let p = state.art.import_local(id, Path::new(&path)).map_err(err)?;
     state.art.discard(item.artwork_path.as_deref());
-    state.db.set_artwork(id, Some(&p.to_string_lossy())).map_err(err)?;
+    state.db.set_artwork(id, Some(&p.to_string_lossy()), false).map_err(err)?;
     get(&state, id)
 }
 
@@ -327,13 +333,30 @@ pub fn set_artwork_file(state: State<'_, AppState>, id: i64, path: String) -> Cm
 pub fn clear_artwork(state: State<'_, AppState>, id: i64) -> CmdResult<Item> {
     let item = get(&state, id)?;
     state.art.discard(item.artwork_path.as_deref());
-    state.db.set_artwork(id, None).map_err(err)?;
+    state.db.set_artwork(id, None, false).map_err(err)?;
     get(&state, id)
 }
 
 #[tauri::command]
 pub fn refetch_artwork(app: AppHandle, id: i64) {
     spawn_media_jobs(&app, vec![id], true);
+}
+
+/// Re-fetches covers FX picked itself about once a week, so seasonal and
+/// expansion art stays current. Covers the user chose are left alone.
+pub fn refresh_auto_artwork(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let last: u64 = st.db.get_setting("art_refreshed_at").ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(0);
+    if now.saturating_sub(last) < 7 * 24 * 3600 {
+        return;
+    }
+    let _ = st.db.set_setting("art_refreshed_at", &now.to_string());
+    if let Ok(ids) = st.db.auto_art_ids() {
+        if !ids.is_empty() {
+            spawn_media_jobs(app, ids, true);
+        }
+    }
 }
 
 /// Fetches art/icons for every item that is still missing them.
@@ -406,8 +429,42 @@ pub fn optimizer_get_config(state: State<'_, AppState>) -> OptimizerConfig {
     optimizer::load_config(&state.db)
 }
 
+/// Saving new command lines asks in a native dialog, so script running in
+/// the webview (should it ever be compromised) can't quietly plant a command.
 #[tauri::command]
-pub fn optimizer_save_config(state: State<'_, AppState>, config: OptimizerConfig) -> CmdResult<OptimizerConfig> {
+pub async fn optimizer_save_config(app: AppHandle, state: State<'_, AppState>, config: OptimizerConfig) -> CmdResult<OptimizerConfig> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let old = optimizer::load_config(&state.db);
+    let changed: Vec<&str> = [
+        (&old.before_command, &config.before_command),
+        (&old.after_command, &config.after_command),
+        (&old.scan_command, &config.scan_command),
+    ]
+    .into_iter()
+    .filter(|(o, n)| o.trim() != n.trim() && !n.trim().is_empty())
+    .map(|(_, n)| n.as_str())
+    .collect();
+    if !changed.is_empty() {
+        let msg = format!(
+            "FX Launcher will run these commands on your PC:
+
+{}
+
+Only allow commands you wrote or trust.",
+            changed.iter().map(|c| format!("  {}", c.trim())).collect::<Vec<_>>().join("
+")
+        );
+        let ok = app
+            .dialog()
+            .message(msg)
+            .title("Allow custom commands?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Cancel".into()))
+            .blocking_show();
+        if !ok {
+            return Err("Not saved: the new command wasn't allowed.".into());
+        }
+    }
     let mut c = config;
     c.command_timeout_secs = c.command_timeout_secs.clamp(5, 600);
     optimizer::save_config(&state.db, &c).map_err(err)?;

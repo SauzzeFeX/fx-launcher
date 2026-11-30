@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dock",
+  "description": "The Origami dock only needs events and the app's own commands",
+  "windows": [
+    "dock"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

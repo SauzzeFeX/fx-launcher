@@ -76,6 +76,74 @@ fn steam_cover_urls(appid: u32) -> Vec<String> {
     ]
 }
 
+/// Steam's current tall cover. The old unversioned asset paths keep serving
+/// whatever art a game launched with (e.g. last season's Diablo IV cover);
+/// the store API returns the hashed path of the art Steam shows today.
+async fn steam_current_cover(client: &reqwest::Client, appid: u32) -> Option<String> {
+    let input = serde_json::json!({
+        "ids": [{ "appid": appid }],
+        "context": { "language": "english", "country_code": "US" },
+        "data_request": { "include_assets": true }
+    })
+    .to_string();
+    let v: serde_json::Value = client
+        .get("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/")
+        .query(&[("input_json", input.as_str())])
+        .send().await.ok().map(json_capped)?.await?;
+    let a = &v["response"]["store_items"][0]["assets"];
+    let fmt = a["asset_url_format"].as_str()?;
+    let file = a["library_capsule_2x"].as_str().or_else(|| a["library_capsule"].as_str())?;
+    steam_asset_url(fmt, file)
+}
+
+fn steam_asset_url(fmt: &str, file: &str) -> Option<String> {
+    let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "/_.-?=${}".contains(c));
+    if !ok(fmt) || !ok(file) || file.contains("..") || !fmt.contains("${FILENAME}") {
+        return None;
+    }
+    let url = format!("https://shared.akamai.steamstatic.com/store_item_assets/{}", fmt.replace("${FILENAME}", file));
+    url_allowed(&url).then_some(url)
+}
+
+/// Hosts FX calls for lookups (not image downloads).
+fn is_api_host(u: &reqwest::Url) -> bool {
+    u.scheme() == "https"
+        && matches!(
+            u.host_str(),
+            Some("api.steampowered.com" | "store.steampowered.com" | "www.steamgriddb.com" | "www.wikidata.org" | "en.wikipedia.org")
+        )
+}
+
+/// Reads a response body, giving up past `max` bytes (a hostile or broken
+/// server can't fill memory).
+pub async fn read_capped(mut resp: reqwest::Response, max: usize) -> Result<Vec<u8>> {
+    if resp.content_length().is_some_and(|l| l as usize > max) {
+        return Err(anyhow!("response too large"));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if buf.len() + chunk.len() > max {
+            return Err(anyhow!("response too large"));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
+async fn json_capped<T: for<'de> Deserialize<'de>>(resp: reqwest::Response) -> Option<T> {
+    serde_json::from_slice(&read_capped(resp, 2 << 20).await.ok()?).ok()
+}
+
+/// The file must actually be the image type the server claimed.
+fn magic_ok(ext: &str, b: &[u8]) -> bool {
+    match ext {
+        "png" => b.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+        "jpg" => b.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "webp" => b.len() > 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP",
+        _ => false,
+    }
+}
+
 pub fn url_allowed(url: &str) -> bool {
     match reqwest::Url::parse(url) {
         Ok(u) => u.scheme() == "https" && u.host_str().is_some_and(|h| ALLOWED_HOSTS.contains(&h)),
@@ -93,6 +161,14 @@ impl Artwork {
             .user_agent("FXLauncher/0.1 (game launcher; cover art lookup)")
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(8))
+            // Never follow a redirect off the allowlisted hosts.
+            .redirect(reqwest::redirect::Policy::custom(|a| {
+                if a.previous().len() < 5 && url_allowed(a.url().as_str()) || is_api_host(a.url()) {
+                    a.follow()
+                } else {
+                    a.stop()
+                }
+            }))
             .build()?;
         Ok(Self { client, art_dir, icon_dir })
     }
@@ -122,14 +198,21 @@ impl Artwork {
         if resp.content_length().is_some_and(|l| l as usize > MAX_IMAGE_BYTES) {
             return Err(anyhow!("image too large"));
         }
-        let bytes = resp.bytes().await?;
-        if bytes.len() > MAX_IMAGE_BYTES || bytes.len() < 512 {
-            return Err(anyhow!("unexpected image size"));
+        let bytes = read_capped(resp, MAX_IMAGE_BYTES).await?;
+        if bytes.len() < 512 || !magic_ok(ext, &bytes) {
+            return Err(anyhow!("not a valid image"));
         }
         let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
         let dest = self.art_dir.join(format!("{id}-{millis}.{ext}"));
         tokio::fs::write(&dest, &bytes).await?;
         Ok(dest)
+    }
+
+    /// Every cover URL to try for a Steam app, newest art first.
+    async fn steam_urls(&self, appid: u32) -> Vec<String> {
+        let mut v: Vec<String> = steam_current_cover(&self.client, appid).await.into_iter().collect();
+        v.extend(steam_cover_urls(appid));
+        v
     }
 
     async fn first_ok(&self, id: i64, urls: &[String]) -> Option<PathBuf> {
@@ -150,7 +233,7 @@ impl Artwork {
             .send()
             .await
             .ok()?;
-        let res: StoreSearch = resp.json().await.ok()?;
+        let res: StoreSearch = json_capped(resp).await?;
         res.items.into_iter().find(|i| names_match(&i.name, name)).map(|i| i.id)
     }
 
@@ -165,7 +248,7 @@ impl Artwork {
         if !resp.status().is_success() {
             return None;
         }
-        resp.json::<SgdbList<T>>().await.ok().map(|l| l.data)
+        json_capped::<SgdbList<T>>(resp).await.map(|l| l.data)
     }
 
     /// SteamGridDB vertical grids. `strict` requires a confident title match
@@ -236,12 +319,7 @@ impl Artwork {
             .client
             .get("https://www.wikidata.org/w/api.php")
             .query(&[("action", "wbsearchentities"), ("search", name), ("language", "en"), ("type", "item"), ("limit", "7"), ("format", "json")])
-            .send()
-            .await
-            .ok()?
-            .json()
-            .await
-            .ok()?;
+            .send().await.ok().map(json_capped)?.await?;
         let ids: Vec<String> = search["search"]
             .as_array()?
             .iter()
@@ -256,12 +334,7 @@ impl Artwork {
             .client
             .get("https://www.wikidata.org/w/api.php")
             .query(&[("action", "wbgetentities"), ("ids", joined.as_str()), ("props", "claims|sitelinks"), ("sitefilter", "enwiki"), ("format", "json")])
-            .send()
-            .await
-            .ok()?
-            .json()
-            .await
-            .ok()?;
+            .send().await.ok().map(json_capped)?.await?;
         let entity = ids.iter().map(|id| &ents["entities"][id]).find(|e| is_video_game(e))?;
         let appid = entity["claims"]["P1733"]
             .as_array()
@@ -270,7 +343,7 @@ impl Artwork {
         if let Some(title) = entity["sitelinks"]["enwiki"]["title"].as_str() {
             let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{}", url_escape(&title.replace(' ', "_")));
             if let Ok(resp) = self.client.get(url).send().await {
-                if let Ok(sum) = resp.json::<serde_json::Value>().await {
+                if let Some(sum) = json_capped::<serde_json::Value>(resp).await {
                     image = sum["originalimage"]["source"]
                         .as_str()
                         .or_else(|| sum["thumbnail"]["source"].as_str())
@@ -289,7 +362,7 @@ impl Artwork {
             if let Some(p) = self.steam_local_cover(item.id, appid, true) {
                 return Some(p);
             }
-            if let Some(p) = self.first_ok(item.id, &steam_cover_urls(appid)).await {
+            if let Some(p) = self.first_ok(item.id, &self.steam_urls(appid).await).await {
                 return Some(p);
             }
             if let Some(p) = self.steam_local_cover(item.id, appid, false) {
@@ -305,13 +378,13 @@ impl Artwork {
             return None;
         }
         if let Some(appid) = self.steam_search(&item.name).await {
-            if let Some(p) = self.first_ok(item.id, &steam_cover_urls(appid)).await {
+            if let Some(p) = self.first_ok(item.id, &self.steam_urls(appid).await).await {
                 return Some(p);
             }
         }
         let (appid, image) = self.wikipedia_game(&item.name).await?;
         if let Some(appid) = appid {
-            if let Some(p) = self.first_ok(item.id, &steam_cover_urls(appid)).await {
+            if let Some(p) = self.first_ok(item.id, &self.steam_urls(appid).await).await {
                 return Some(p);
             }
         }
@@ -375,6 +448,9 @@ impl Artwork {
     pub fn discard(&self, path: Option<&str>) {
         if let Some(p) = path {
             let p = Path::new(p);
+            if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return;
+            }
             if p.starts_with(&self.art_dir) || p.starts_with(&self.icon_dir) {
                 let _ = std::fs::remove_file(p);
             }
@@ -480,6 +556,17 @@ mod tests {
         assert!(is_video_game(&game));
         assert!(!is_video_game(&film));
         assert!(!is_video_game(&serde_json::json!({})));
+    }
+
+    #[test]
+    fn steam_asset_urls_are_checked() {
+        assert_eq!(
+            steam_asset_url("steam/apps/2344520/${FILENAME}?t=1", "94a9/library_capsule_2x.jpg").as_deref(),
+            Some("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2344520/94a9/library_capsule_2x.jpg?t=1")
+        );
+        assert!(steam_asset_url("steam/apps/1/${FILENAME}", "../../x.jpg").is_none());
+        assert!(steam_asset_url("@evil.com/${FILENAME}", "a.jpg").is_none());
+        assert!(steam_asset_url("steam/apps/1/", "a.jpg").is_none());
     }
 
     #[test]

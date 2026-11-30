@@ -440,7 +440,8 @@ async fn fetch(client: &reqwest::Client, product: &str) -> Option<Vec<Remote>> {
     }
     let url = format!("https://us.version.battle.net/v2/products/{product}/versions");
     let resp = client.get(url).send().await.ok()?.error_for_status().ok()?;
-    let text = resp.text().await.ok()?;
+    let bytes = crate::artwork::read_capped(resp, 1 << 20).await.ok()?;
+    let text = String::from_utf8_lossy(&bytes);
     let rows = parse_versions(&text);
     (!rows.is_empty()).then_some(rows)
 }

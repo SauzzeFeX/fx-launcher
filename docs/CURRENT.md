@@ -42,3 +42,10 @@ Optional, off by default (Settings → Origami dock). A second window (label `do
 - Window stays tab-sized and only grows to the work area while open/animating, so it never blocks clicks.
 - Launches go through the main window (`tray-launch`); the main window is now shown by setup, not by config.
 - Not yet verified by hand: focus behaviour when clicking the dock, multi-monitor DPI, live launch from the dock. FPS only appears during a bottleneck check; no GPU temperature.
+
+## Fixes + security pass (2026-11-30)
+- Dock: pinned strip no longer flickers on hover (grows in depth only; ignores the leave event a resize fires).
+- Covers: Steam's current (hashed) store art first; `items.art_auto` marks covers FX picked, refreshed weekly (`art_refreshed_at` setting). User-picked covers never change. Existing covers start as not-auto: use Change artwork → Auto once. Non-Steam games (WoW) still depend on SteamGridDB or a manual pick.
+- Library: grid clips leaving cards so the scrollbar updates with the filter.
+- Security audit (no critical/high): cmd metachar stripping for NEXUS_* values, native confirm before saving custom commands, redirect allowlist, capped downloads + image magic check, `discard` rejects `..`, dock capability narrowed, CI actions pinned to SHAs, weekly dependency audit workflow, private vulnerability reporting + Dependabot alerts on.
+- Open: SteamGridDB key is stored in plain text (low value); installer is not Authenticode-signed; turn on 2FA and protect `v*` tags on GitHub.
