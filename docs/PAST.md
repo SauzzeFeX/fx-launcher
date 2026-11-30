@@ -2,6 +2,15 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## C2 Navigation split (2026-11-30)
+- **PC health page has tabs** (`OptimizerView.tsx`): PC health, Game sessions, Changes, Network. It opens on Game sessions while a check runs or a report is being opened, otherwise PC health. Shared `Tabs` + `tabPanel` in `ui.tsx` (arrow keys, Home, End; only the chosen tab is in the Tab order; modifier keys pass through). `DiscoveryModal` uses the same tabs. `Chip` moved to `ui.tsx`.
+- **Changes tab** (`src/modules/optimizer/Changes.tsx`): "Did it help?" (moved out of the sessions view) and "What FX changed", now always open with a count and "Show all". Undo there refreshes the log.
+- **Network tab:** the measured connection card (the same card also stays in PC health, so that list remains the full checklist) and "Wi-Fi while you played": up to 10 recent Wi-Fi sessions with signal word and dBm, data resent and network searches.
+- **Report:** headline, fixes, tips, frame row, drift, frame generation and findings stay visible; shares, timelines, stutter moments, the stats grid and addon times sit behind "Details". The stats grid adds typical Wi-Fi signal, typical data resent and how often Wi-Fi searched (session summary fields `wifi_signal`, `wifi_retry`, `wifi_searches`; optional, kept off the upload summary, asserted by the schema test).
+- Tests: `report_sums_up_wifi_only_when_on_wifi`; the schema privacy test now sets the Wi-Fi fields.
+- Sonnet review: no blocking bugs. Fixed: the change log reloads after an undo; the Network tab shows "Checking…" while scanning and its card has the real fix/undo buttons; empty text no longer implies older sessions had Wi-Fi readings; tab keys ignore Alt/Ctrl/Meta; a clumsy addon branch and indentation. Known (accepted): a tab's open/closed state resets when switching tabs; a background measurement opens the page on Game sessions.
+- Not checked by eye: no way to screenshot the app here; checked with the type checker and the review only.
+
 ## W1 Wi-Fi passive sensing (2026-11-30)
 - **Location-free only (`src-tauri/src/wifi.rs`).** Windows 11 24H2 puts the network name, network lists and scanning behind location permission (MS doc "Wi-Fi access location changes"). FX reads only `wlan_intf_opcode_rssi`, `wlan_intf_opcode_statistics`, `WlanEnumInterfaces` (connected or not) and ACM scan-finished notifications. Never `current_connection`, `WlanScan`, or the network/BSS lists; no SSID/BSSID; FX never starts a scan. Any "access denied" turns Wi-Fi readings off for the run (`latch`), so Windows never asks twice. Link rate was dropped (it needs `current_connection`).
 - **Only when traffic goes over Wi-Fi:** `route_guid` asks the routing table which adapter reaches the internet (`GetBestInterface` + `GetIfEntry2`, nothing sent); an Ethernet PC with an idle Wi-Fi adapter gets no Wi-Fi readings. Rechecked every 30 s in a session.

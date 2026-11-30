@@ -319,6 +319,15 @@ pub struct Stats {
     /// Peak shared (system) memory the game's graphics card used, MB. Shown only.
     #[serde(default)]
     pub peak_shared_vram_mb: Option<f32>,
+    /// Typical Wi-Fi signal (dBm) while playing over Wi-Fi. Shown only.
+    #[serde(default)]
+    pub wifi_signal: Option<f32>,
+    /// Typical share of Wi-Fi frames resent or lost, %. Shown only.
+    #[serde(default)]
+    pub wifi_retry: Option<f32>,
+    /// Network searches Wi-Fi finished while playing; None when not on Wi-Fi.
+    #[serde(default)]
+    pub wifi_searches: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -550,6 +559,9 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         avg_dpc: avg(chosen.iter().filter_map(|s| s.dpc)),
         avg_hard_faults: avg(chosen.iter().filter_map(|s| s.hard_faults)),
         peak_shared_vram_mb: chosen.iter().filter_map(|s| s.shared_vram).reduce(f32::max),
+        wifi_signal: blackbox::median(chosen.iter().filter_map(|s| s.wifi?.rssi).map(|v| v as f32).collect()),
+        wifi_retry: blackbox::median(chosen.iter().filter_map(|s| s.wifi?.retry).collect()),
+        wifi_searches: chosen.iter().filter_map(|s| s.wifi).map(|w| w.scans).reduce(|a, b| a + b),
     };
 
     let mut findings = Vec::new();
@@ -1792,6 +1804,21 @@ mod tests {
         let r = build_report(&ctx(), &v, true);
         assert_eq!(r.verdict, "too_short");
         assert!(r.partial && r.notes[0].contains("didn't finish"));
+    }
+
+    #[test]
+    fn report_sums_up_wifi_only_when_on_wifi() {
+        use crate::wifi::Second;
+        let v: Vec<Sample> = (0..400).map(|i| smp(i as f32, Some(55.0), Some(99.0), 30.0)).collect();
+        let s = build_report(&ctx(), &v, false).stats;
+        assert_eq!((s.wifi_signal, s.wifi_retry, s.wifi_searches), (None, None, None));
+        let v: Vec<Sample> = (0..400)
+            .map(|i| Sample { wifi: Some(Second { rssi: Some(-60 - (i % 3) as i32), retry: (i % 2 == 0).then_some(5.0), scans: (i % 100 == 50) as u32 }), ..smp(i as f32, Some(55.0), Some(99.0), 30.0) })
+            .collect();
+        let s = build_report(&ctx(), &v, false).stats;
+        assert_eq!(s.wifi_signal, Some(-61.0));
+        assert_eq!(s.wifi_retry, Some(5.0));
+        assert_eq!(s.wifi_searches, Some(4));
     }
 
     #[test]

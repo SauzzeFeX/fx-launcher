@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
-import { Disclosure, Section, Select, Toggle } from "../../components/ui";
+import { Chip, Disclosure, Section, Select, Toggle } from "../../components/ui";
 import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
@@ -148,8 +148,6 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
       <WowAddons statuses={wow} reload={loadWow} />
 
       <NormalRange baselines={baselines} />
-
-      {proofs.length > 0 && <ProofList proofs={proofs} reload={loadProofs} />}
 
       {shown.length > 0 && (
         <div className="grid gap-2">
@@ -329,6 +327,7 @@ function ReportView({
   reloadWow: () => void;
   onDelete: () => void;
 }) {
+  const [details, setDetails] = useState(false);
   const since = proofs.flatMap((p) => p.games.filter((g) => g.afterIds.includes(r.id) && g.verdict !== "not_enough").map((g) => ({ id: p.experiment.id, label: p.experiment.label, g })));
   const important = r.findings.filter((f) => f.important);
   const other = r.findings.filter((f) => !f.important);
@@ -379,21 +378,6 @@ function ReportView({
         </ul>
       )}
 
-      {r.verdict !== "too_short" && shareRows.length > 0 && (
-        <div className="grid gap-1.5">
-          <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Share of your gameplay</div>
-          {shareRows.map(([label, v]) => (
-            <div key={label} className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-body">
-              <span className="truncate text-zinc-400">{label}</span>
-              <div className="h-2 rounded-full bg-white/[0.05]">
-                <div className="h-full rounded-full bg-zinc-300/70" style={{ width: `${Math.max(2, v * 100)}%` }} />
-              </div>
-              <span className="text-right text-zinc-200 tabular-nums">{Math.round(v * 100)}%</span>
-            </div>
-          ))}
-        </div>
-      )}
-
       {s.frames && <FrameRow f={s.frames} />}
       {r.drift && <DriftLine d={r.drift} />}
       {p?.frameGen && p.frameGenShare != null && (
@@ -402,65 +386,6 @@ function ReportView({
           counts those frames too, so it reads higher than what the game itself drew.
         </p>
       )}
-
-      {r.timeline.length > 1 && <Timeline points={r.timeline} />}
-      {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} />}
-      {r.blackBox && r.blackBox.moments.length > 0 && <StutterMoments bb={r.blackBox} />}
-
-      <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-lg bg-black/20 px-3 py-2.5 text-body">
-        <Stat label="Played">{mmss(r.sessionS)}</Stat>
-        <Stat label="Gameplay counted">{mmss(r.measuredS)}</Stat>
-        {s.gpuName && <Stat label="Graphics card">{s.gpuName}</Stat>}
-        {s.cpuName && <Stat label="Processor">{s.cpuName}</Stat>}
-        <Stat label="Average graphics card load">{pct(s.avgGpu)}</Stat>
-        <Stat label="Average busiest thread">{pct(s.avgThread)}</Stat>
-        <Stat label="Average whole processor">{pct(s.avgCpu)}</Stat>
-        {s.peakVram != null && <Stat label="Most video memory used">{pct(s.peakVram)}</Stat>}
-        {s.peakRam != null && <Stat label="Most RAM used">{pct(s.peakRam)}</Stat>}
-        {s.peakSharedVramMb != null && s.peakSharedVramMb >= 1 && (
-          <Stat label="Graphics card borrowed from RAM">up to {Math.round(s.peakSharedVramMb)} MB</Stat>
-        )}
-        {s.avgPerfLimit != null && <Stat label="Processor speed was limited by">{pct(s.avgPerfLimit)} on average</Stat>}
-        {s.avgDpc != null && <Stat label="Processor time in drivers (DPC)">{s.avgDpc.toFixed(1)}%</Stat>}
-        {s.avgHardFaults != null && <Stat label="Memory read back from disk">{Math.round(s.avgHardFaults)} pages/s</Stat>}
-        {p?.gpuLimitedShare != null && (
-          <Stat label="Graphics card busy most of the frame">{pct(p.gpuLimitedShare * 100)} of frames</Stat>
-        )}
-        {p?.shownFps != null && (
-          <Stat label="Frames shown on screen">
-            {Math.round(p.shownFps)} FPS{p.shownLow1Fps != null ? `, 1% low ${Math.round(p.shownLow1Fps)}` : ""}
-          </Stat>
-        )}
-        {p?.droppedShare != null && <Stat label="Frames never shown">{(p.droppedShare * 100).toFixed(1)}%</Stat>}
-        {p?.pacingMs != null && <Stat label="Frame pacing (typical jitter)">{p.pacingMs.toFixed(2)} ms</Stat>}
-        {p?.animErrorMs != null && (
-          <Stat label="Motion smoothness (timing error)">
-            {p.animErrorMs.toFixed(2)} ms typical{p.animErrorP95Ms != null ? `, ${p.animErrorP95Ms.toFixed(2)} ms worst 5%` : ""}
-          </Stat>
-        )}
-        {p?.latencyMs != null && (
-          <Stat label="Input to screen (reported by the game)">
-            {Math.round(p.latencyMs)} ms typical{p.latencyP95Ms != null ? `, ${Math.round(p.latencyP95Ms)} ms slowest 5%` : ""}
-          </Stat>
-        )}
-        {p?.presentMode && (
-          <Stat label="Presentation mode">
-            {p.presentMode}
-            {p.presentModeShare != null ? ` (${Math.round(p.presentModeShare * 100)}% of frames)` : ""}
-          </Stat>
-        )}
-        {s.fxCpu != null && (
-          <Stat label="FX Launcher itself used">
-            {s.fxCpu < 0.1 ? "under 0.1" : s.fxCpu.toFixed(1)}% processor{s.fxMemMb != null ? `, ${Math.round(s.fxMemMb)} MB` : ""}
-          </Stat>
-        )}
-        {measuredOnly && (
-          <p className="col-span-2 pt-1 text-cap text-zinc-500">
-            Processor limit, driver, disk-paging, frame-delivery, motion and latency lines are measurements only. They don't change the
-            verdict above yet.
-          </p>
-        )}
-      </div>
 
       {other.length > 0 && (
         <div className="grid gap-2">
@@ -471,9 +396,7 @@ function ReportView({
         </div>
       )}
 
-      {r.addons ? (
-        <AddonTimes a={r.addons} />
-      ) : wow && (wow.state === "missing" || wow.state === "outdated") ? (
+      {r.addons ? null : wow?.state === "missing" || wow?.state === "outdated" ? (
         <WowAddonAlert s={wow} reload={reloadWow} />
       ) : wow?.state === "installed" ? (
         <p className="text-small text-zinc-500">
@@ -481,6 +404,92 @@ function ReportView({
           still logged in has none.
         </p>
       ) : null}
+
+      <section className="grid gap-3">
+        <Disclosure open={details} onToggle={() => setDetails((d) => !d)} title="Details" />
+        {details && (
+          <>
+            {r.verdict !== "too_short" && shareRows.length > 0 && (
+              <div className="grid gap-1.5">
+                <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Share of your gameplay</div>
+                {shareRows.map(([label, v]) => (
+                  <div key={label} className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-body">
+                    <span className="truncate text-zinc-400">{label}</span>
+                    <div className="h-2 rounded-full bg-white/[0.05]">
+                      <div className="h-full rounded-full bg-zinc-300/70" style={{ width: `${Math.max(2, v * 100)}%` }} />
+                    </div>
+                    <span className="text-right text-zinc-200 tabular-nums">{Math.round(v * 100)}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {r.timeline.length > 1 && <Timeline points={r.timeline} />}
+            {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} />}
+            {r.blackBox && r.blackBox.moments.length > 0 && <StutterMoments bb={r.blackBox} />}
+
+            <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-lg bg-black/20 px-3 py-2.5 text-body">
+              <Stat label="Played">{mmss(r.sessionS)}</Stat>
+              <Stat label="Gameplay counted">{mmss(r.measuredS)}</Stat>
+              {s.gpuName && <Stat label="Graphics card">{s.gpuName}</Stat>}
+              {s.cpuName && <Stat label="Processor">{s.cpuName}</Stat>}
+              <Stat label="Average graphics card load">{pct(s.avgGpu)}</Stat>
+              <Stat label="Average busiest thread">{pct(s.avgThread)}</Stat>
+              <Stat label="Average whole processor">{pct(s.avgCpu)}</Stat>
+              {s.peakVram != null && <Stat label="Most video memory used">{pct(s.peakVram)}</Stat>}
+              {s.peakRam != null && <Stat label="Most RAM used">{pct(s.peakRam)}</Stat>}
+              {s.peakSharedVramMb != null && s.peakSharedVramMb >= 1 && (
+                <Stat label="Graphics card borrowed from RAM">up to {Math.round(s.peakSharedVramMb)} MB</Stat>
+              )}
+              {s.avgPerfLimit != null && <Stat label="Processor speed was limited by">{pct(s.avgPerfLimit)} on average</Stat>}
+              {s.avgDpc != null && <Stat label="Processor time in drivers (DPC)">{s.avgDpc.toFixed(1)}%</Stat>}
+              {s.avgHardFaults != null && <Stat label="Memory read back from disk">{Math.round(s.avgHardFaults)} pages/s</Stat>}
+              {p?.gpuLimitedShare != null && (
+                <Stat label="Graphics card busy most of the frame">{pct(p.gpuLimitedShare * 100)} of frames</Stat>
+              )}
+              {p?.shownFps != null && (
+                <Stat label="Frames shown on screen">
+                  {Math.round(p.shownFps)} FPS{p.shownLow1Fps != null ? `, 1% low ${Math.round(p.shownLow1Fps)}` : ""}
+                </Stat>
+              )}
+              {p?.droppedShare != null && <Stat label="Frames never shown">{(p.droppedShare * 100).toFixed(1)}%</Stat>}
+              {p?.pacingMs != null && <Stat label="Frame pacing (typical jitter)">{p.pacingMs.toFixed(2)} ms</Stat>}
+              {p?.animErrorMs != null && (
+                <Stat label="Motion smoothness (timing error)">
+                  {p.animErrorMs.toFixed(2)} ms typical{p.animErrorP95Ms != null ? `, ${p.animErrorP95Ms.toFixed(2)} ms worst 5%` : ""}
+                </Stat>
+              )}
+              {p?.latencyMs != null && (
+                <Stat label="Input to screen (reported by the game)">
+                  {Math.round(p.latencyMs)} ms typical{p.latencyP95Ms != null ? `, ${Math.round(p.latencyP95Ms)} ms slowest 5%` : ""}
+                </Stat>
+              )}
+              {p?.presentMode && (
+                <Stat label="Presentation mode">
+                  {p.presentMode}
+                  {p.presentModeShare != null ? ` (${Math.round(p.presentModeShare * 100)}% of frames)` : ""}
+                </Stat>
+              )}
+              {s.wifiSignal != null && <Stat label="Wi-Fi signal (typical)">{Math.round(s.wifiSignal)} dBm</Stat>}
+              {s.wifiRetry != null && <Stat label="Wi-Fi data resent (typical)">{Math.round(s.wifiRetry)}%</Stat>}
+              {s.wifiSearches != null && <Stat label="Wi-Fi searched for networks">{s.wifiSearches === 1 ? "once" : `${s.wifiSearches} times`}</Stat>}
+              {s.fxCpu != null && (
+                <Stat label="FX Launcher itself used">
+                  {s.fxCpu < 0.1 ? "under 0.1" : s.fxCpu.toFixed(1)}% processor{s.fxMemMb != null ? `, ${Math.round(s.fxMemMb)} MB` : ""}
+                </Stat>
+              )}
+              {measuredOnly && (
+                <p className="col-span-2 pt-1 text-cap text-zinc-500">
+                  Processor limit, driver, disk-paging, frame-delivery, motion and latency lines are measurements only. They don't change the
+                  verdict above yet.
+                </p>
+              )}
+            </div>
+
+            {r.addons && <AddonTimes a={r.addons} />}
+          </>
+        )}
+      </section>
 
       {r.notes.length > 0 && (
         <ul className="grid gap-0.5 text-small text-zinc-500">
@@ -496,12 +505,6 @@ function ReportView({
         </button>
       </div>
     </div>
-  );
-}
-
-function Chip({ children, tone }: { children: React.ReactNode; tone?: "warn" }) {
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-cap ${tone === "warn" ? "bg-amber-400/10 text-amber-300" : "bg-white/[0.06] text-zinc-300"}`}>{children}</span>
   );
 }
 
@@ -991,61 +994,6 @@ function DriftLine({ d }: { d: Drift }) {
           ? " Nothing FX measures moved with it, so it may just be a busier part of the game."
           : ""}
     </p>
-  );
-}
-
-const PROOF_LABEL = { helped: "It helped", no_change: "No clear change", worse: "Made it worse", not_enough: "Waiting for a check" } as const;
-
-/** "Did it help?": each tracked change compared on frame timing before and after. */
-function ProofList({ proofs, reload }: { proofs: ProofResult[]; reload: () => void }) {
-  const toast = useStore((s) => s.toast);
-  const [busy, setBusy] = useState<number | null>(null);
-  const act = async (id: number, f: (id: number) => Promise<void>, done?: string) => {
-    setBusy(id);
-    try {
-      await f(id);
-      if (done) toast(done, "info");
-      reload();
-    } catch (e) {
-      toast(errorText(e), "error");
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <div className="grid gap-2">
-      <div className="px-1 text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Did it help?</div>
-      {proofs.map((p) => (
-        <div key={p.experiment.id} className="grid gap-1.5 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-body font-medium text-zinc-100">{p.experiment.label}</span>
-            <Chip tone={p.verdict === "worse" ? "warn" : undefined}>{PROOF_LABEL[p.verdict]}</Chip>
-            <span className="text-small text-zinc-500">{formatRelative(p.experiment.appliedAt)}</span>
-          </div>
-          {p.games.length === 0 ? (
-            <p className="text-body text-zinc-400">Play a game with a bottleneck check (3 minutes or more) to see whether this made a difference.</p>
-          ) : (
-            p.games.map((g) => (
-              <div key={g.itemId} className="text-body leading-relaxed text-zinc-400">
-                <span className="text-zinc-200">{g.game}:</span> {g.text}
-                {g.caveat && <span className="block text-zinc-500">{g.caveat}</span>}
-              </div>
-            ))
-          )}
-          {p.experiment.undoneAt != null && <p className="text-small text-zinc-500">Undone {formatRelative(p.experiment.undoneAt)}.</p>}
-          <div className="flex flex-wrap gap-2">
-            {p.verdict === "worse" && p.canUndo && (
-              <button className="btn !py-1 text-small" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofUndo, "Change undone.")}>
-                Undo this change
-              </button>
-            )}
-            <button className="btn !py-1 text-small" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofDismiss)}>
-              Hide
-            </button>
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }
 

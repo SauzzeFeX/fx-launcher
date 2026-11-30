@@ -349,6 +349,12 @@ export interface PerfReport {
     avgHardFaults?: number | null;
     /** Most shared (system) memory the game's graphics card used, MB. */
     peakSharedVramMb?: number | null;
+    /** Typical Wi-Fi signal (dBm) while playing over Wi-Fi. */
+    wifiSignal?: number | null;
+    /** Typical share of Wi-Fi frames resent or lost, %. */
+    wifiRetry?: number | null;
+    /** Network searches Wi-Fi finished while playing; absent when not on Wi-Fi. */
+    wifiSearches?: number | null;
   };
   findings: PerfFinding[];
   notes: string[];

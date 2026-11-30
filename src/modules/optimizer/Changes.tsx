@@ -1,0 +1,158 @@
+import { useEffect, useState } from "react";
+import { Chip, Section } from "../../components/ui";
+import { api, errorText, type Intervention, type ProofResult } from "../../lib/api";
+import { formatRelative } from "../../lib/format";
+import { useStore } from "../../lib/store";
+
+/**
+ * The Changes tab: whether each change helped (proof.rs), and the log of
+ * everything FX changed or skipped (interventions.rs).
+ */
+export default function Changes() {
+  // Undo from "Did it help?" adds a row to the change log.
+  const [logVersion, setLogVersion] = useState(0);
+  return (
+    <>
+      <ProofList onChanged={() => setLogVersion((v) => v + 1)} />
+      <ChangeLog version={logVersion} />
+    </>
+  );
+}
+
+const PROOF_LABEL = { helped: "It helped", no_change: "No clear change", worse: "Made it worse", not_enough: "Waiting for a check" } as const;
+
+function ProofList({ onChanged }: { onChanged: () => void }) {
+  const toast = useStore((s) => s.toast);
+  const version = useStore((s) => s.perfVersion);
+  const [proofs, setProofs] = useState<ProofResult[]>([]);
+  const [busy, setBusy] = useState<number | null>(null);
+  const reload = () => api.proofResults().then(setProofs).catch(() => {});
+  useEffect(() => {
+    reload();
+  }, [version]);
+  const act = async (id: number, f: (id: number) => Promise<void>, done?: string) => {
+    setBusy(id);
+    try {
+      await f(id);
+      if (done) toast(done, "info");
+      reload();
+      onChanged();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Section title="Did it help?">
+      {proofs.length === 0 && (
+        <p className="px-1 text-body text-zinc-500">
+          When you apply a PC health fix or boost a game, FX compares your next session checks with the ones before and shows here whether it
+          helped.
+        </p>
+      )}
+      {proofs.map((p) => (
+        <div key={p.experiment.id} className="grid gap-1.5 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-body font-medium text-zinc-100">{p.experiment.label}</span>
+            <Chip tone={p.verdict === "worse" ? "warn" : undefined}>{PROOF_LABEL[p.verdict]}</Chip>
+            <span className="text-small text-zinc-500">{formatRelative(p.experiment.appliedAt)}</span>
+          </div>
+          {p.games.length === 0 ? (
+            <p className="text-body text-zinc-400">Play a game with a bottleneck check (3 minutes or more) to see whether this made a difference.</p>
+          ) : (
+            p.games.map((g) => (
+              <div key={g.itemId} className="text-body leading-relaxed text-zinc-400">
+                <span className="text-zinc-200">{g.game}:</span> {g.text}
+                {g.caveat && <span className="block text-zinc-500">{g.caveat}</span>}
+              </div>
+            ))
+          )}
+          {p.experiment.undoneAt != null && <p className="text-small text-zinc-500">Undone {formatRelative(p.experiment.undoneAt)}.</p>}
+          <div className="flex flex-wrap gap-2">
+            {p.verdict === "worse" && p.canUndo && (
+              <button className="btn !py-1 text-small" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofUndo, "Change undone.")}>
+                Undo this change
+              </button>
+            )}
+            <button className="btn !py-1 text-small" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofDismiss)}>
+              Hide
+            </button>
+          </div>
+        </div>
+      ))}
+    </Section>
+  );
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  power_plan: "Power plan",
+  before_command: "Your before command",
+  after_command: "Your after command",
+  user_commands: "Your before/after commands",
+  scan_command: "Your external scan",
+  wow_addon_install: "FX addon installed",
+  wow_addon_update: "FX addon updated",
+  wow_addon_remove: "FX addon removed",
+};
+/** PC health fixes by id (see fix_why in interventions.rs). */
+const FIX_LABEL: Record<string, string> = {
+  gamemode: "Game Mode",
+  gamedvr: "Background recording",
+  gpupref: "Graphics card preference",
+  mouseaccel: "Mouse acceleration",
+  frametiming: "Frame timing",
+};
+const EVENT_LABEL: Record<Intervention["event"], string> = { applied: "Done", reverted: "Undone", skipped: "Skipped", failed: "Failed" };
+const AUTH_LABEL: Record<Intervention["authorization"], string> = {
+  setting: "You turned this on in settings.",
+  click: "You clicked it.",
+  policy: "Decided by FX's compatibility rules.",
+};
+
+/** "What FX changed": every change FX made or deliberately skipped, newest first. */
+function ChangeLog({ version }: { version: number }) {
+  const items = useStore((s) => s.items);
+  const [rows, setRows] = useState<Intervention[]>([]);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    api.interventions().then(setRows).catch(() => {});
+  }, [version]);
+  const name = (id: number | null) => (id == null ? null : (items.find((i) => i.id === id)?.name ?? null));
+  const label = (a: string) => ACTION_LABEL[a] ?? (a.startsWith("fix:") ? (FIX_LABEL[a.slice(4)] ?? "PC health fix") : a);
+  const shown = all ? rows : rows.slice(0, 15);
+  return (
+    <Section title={`What FX changed (${rows.length})`}>
+      {rows.length === 0 ? (
+        <p className="px-1 text-body text-zinc-500">Nothing yet. Every change FX makes to your PC, and every one it skips, shows up here.</p>
+      ) : (
+        <div className="divide-y divide-white/[0.04] rounded-xl bg-white/[0.03] inner-line">
+          {shown.map((r) => (
+            <div key={r.id} className="grid gap-0.5 px-4 py-2.5 text-body">
+              <div className="flex items-baseline gap-2">
+                <span className="font-medium text-zinc-100">{label(r.action)}</span>
+                <span className={r.event === "failed" ? "text-rose-400" : r.event === "skipped" ? "text-amber-300" : "text-zinc-400"}>
+                  {EVENT_LABEL[r.event]}
+                </span>
+                {name(r.itemId) && <span className="truncate text-zinc-500">· {name(r.itemId)}</span>}
+                <span className="ml-auto shrink-0 text-cap text-zinc-500">{new Date(r.at * 1000).toLocaleString()}</span>
+              </div>
+              {r.outcome && <span className="text-zinc-300 select-text">{r.outcome}</span>}
+              <span className="text-zinc-400">
+                {r.reason} {r.expected}
+              </span>
+              <span className="text-zinc-500">
+                {AUTH_LABEL[r.authorization]} {r.scope === "session" ? "For this session only." : "Lasts until you undo it."} {r.rollback}
+              </span>
+            </div>
+          ))}
+          {rows.length > shown.length && (
+            <button className="w-full px-4 py-2 text-left text-small text-zinc-400 hover:text-zinc-200" onClick={() => setAll(true)}>
+              Show all {rows.length}
+            </button>
+          )}
+        </div>
+      )}
+    </Section>
+  );
+}

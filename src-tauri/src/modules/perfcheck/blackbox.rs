@@ -81,7 +81,7 @@ pub fn scan_near(samples: &[Sample], i: usize) -> Option<bool> {
     Some(window.filter(|s| (t - 1.0..=t + 4.0).contains(&s.t)).any(|s| s.wifi.is_some_and(|w| w.scans > 0)))
 }
 
-fn median(mut v: Vec<f32>) -> Option<f32> {
+pub(super) fn median(mut v: Vec<f32>) -> Option<f32> {
     if v.is_empty() {
         return None;
     }

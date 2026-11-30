@@ -5,7 +5,7 @@ import Modal from "./Modal";
 import { api, errorText, fileUrl, steamCapsule, type Candidate, type Kind } from "../lib/api";
 import { hueFor, monogram, SOURCE_LABELS } from "../lib/format";
 import { useStore, type DiscoveryTab } from "../lib/store";
-import { Select } from "./ui";
+import { Select, Tabs, tabPanel } from "./ui";
 
 const PAGE = 120;
 
@@ -157,44 +157,37 @@ export default function DiscoveryModal() {
         </>
       }
     >
-      <div className="flex gap-1 px-6 pt-3" role="tablist">
-        {(
-          [
-            ["new", `New (${newCount})`],
-            ["ignored", `Ignored (${ignoredCount})`],
-          ] as const
-        ).map(([t, label]) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => switchTab(t)}
-            className={`rounded-md px-3 py-1.5 text-body font-medium transition-colors ${
-              tab === t ? "bg-white/[0.08] text-zinc-100" : "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <Tabs
+        name="discovery"
+        label="Found items"
+        className="px-6 pt-3"
+        value={tab}
+        onChange={switchTab}
+        tabs={[
+          { id: "new", label: `New (${newCount})` },
+          { id: "ignored", label: `Ignored (${ignoredCount})` },
+        ]}
+      />
+      <div {...tabPanel("discovery", tab)}>
+        {visible.length === 0 ? (
+          <p className="px-6 py-10 text-center text-body text-zinc-500">
+            {tab === "new" ? "Nothing new here." : "Nothing ignored. Items you ignore show up here so you can undo it."}
+          </p>
+        ) : (
+          <ul className="divide-y divide-white/[0.04] px-3 py-2">
+            {visible.slice(0, limit).map((c, i) => (
+              <Row key={c.key} c={c} index={i} checked={checked.has(c.key)} onToggle={toggle} onKind={setKind} />
+            ))}
+          </ul>
+        )}
+        {visible.length > limit && (
+          <div className="flex justify-center pb-5">
+            <button className="btn" onClick={() => setLimit((l) => l + PAGE)}>
+              Show {Math.min(PAGE, visible.length - limit)} more
+            </button>
+          </div>
+        )}
       </div>
-      {visible.length === 0 ? (
-        <p className="px-6 py-10 text-center text-body text-zinc-500">
-          {tab === "new" ? "Nothing new here." : "Nothing ignored. Items you ignore show up here so you can undo it."}
-        </p>
-      ) : (
-        <ul className="divide-y divide-white/[0.04] px-3 py-2">
-          {visible.slice(0, limit).map((c, i) => (
-            <Row key={c.key} c={c} index={i} checked={checked.has(c.key)} onToggle={toggle} onKind={setKind} />
-          ))}
-        </ul>
-      )}
-      {visible.length > limit && (
-        <div className="flex justify-center pb-5">
-          <button className="btn" onClick={() => setLimit((l) => l + PAGE)}>
-            Show {Math.min(PAGE, visible.length - limit)} more
-          </button>
-        </div>
-      )}
     </Modal>
   );
 }

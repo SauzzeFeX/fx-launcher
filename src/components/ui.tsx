@@ -1,5 +1,8 @@
 /** Shared building blocks, so every screen's switches, headings and menus look and behave the same. */
+import { useRef } from "react";
+import { motion } from "motion/react";
 import { ChevronDown } from "lucide-react";
+import { snap } from "../lib/motion";
 
 /** The on/off pill on its own: for rows that already show their own label. */
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -74,6 +77,77 @@ export function Disclosure({ open, onToggle, title, count }: { open: boolean; on
     </button>
   );
 }
+
+/** A small rounded label, e.g. a confidence or a status. */
+export function Chip({ children, tone }: { children: React.ReactNode; tone?: "warn" }) {
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-cap ${tone === "warn" ? "bg-amber-400/10 text-amber-300" : "bg-white/[0.06] text-zinc-300"}`}>{children}</span>
+  );
+}
+
+/**
+ * A row of tabs. Arrow keys, Home and End move between them; only the
+ * chosen tab is in the Tab order. Give the panel `{...tabPanel(name, id)}`.
+ */
+export function Tabs<T extends string>({
+  name,
+  tabs,
+  value,
+  onChange,
+  label,
+  className = "",
+}: {
+  name: string;
+  tabs: readonly { id: T; label: string }[];
+  value: T;
+  onChange: (t: T) => void;
+  label: string;
+  className?: string;
+}) {
+  const refs = useRef(new Map<T, HTMLButtonElement>());
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const i = tabs.findIndex((t) => t.id === value);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1 + tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    const next = tabs[to % tabs.length].id;
+    onChange(next);
+    refs.current.get(next)?.focus();
+  };
+  return (
+    <div role="tablist" aria-label={label} className={`flex flex-wrap gap-1 ${className}`} onKeyDown={onKey}>
+      {tabs.map((t) => {
+        const on = t.id === value;
+        return (
+          <button
+            key={t.id}
+            ref={(el) => {
+              if (el) refs.current.set(t.id, el);
+              else refs.current.delete(t.id);
+            }}
+            role="tab"
+            id={`${name}-tab-${t.id}`}
+            aria-controls={`${name}-panel-${t.id}`}
+            aria-selected={on}
+            tabIndex={on ? 0 : -1}
+            onClick={() => onChange(t.id)}
+            className={`relative rounded-md px-3 py-1.5 text-body font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-400/50 ${
+              on ? "text-zinc-100" : "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300"
+            }`}
+          >
+            {on && <motion.span layoutId={`${name}-tab`} transition={snap} className="absolute inset-0 rounded-md bg-white/[0.08]" />}
+            <span className="relative">{t.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Props for the panel a tab controls. */
+export const tabPanel = (name: string, id: string) =>
+  ({ role: "tabpanel", id: `${name}-panel-${id}`, "aria-labelledby": `${name}-tab-${id}` }) as const;
 
 const SELECT_SIZE = {
   sm: "rounded-md px-2 py-1 text-small text-zinc-300",

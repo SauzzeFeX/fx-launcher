@@ -90,8 +90,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | A1 | PresentMon latency, animation-error and frame-type columns; normal range for latency; label sessions with driver frame generation | done | See PAST.md |
 | A3 | Warm-up tag after a driver or game-build change; within-session drift | done | See PAST.md |
 | W1 | Wi-Fi passive sensing (signal, resends, background scans) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | done | See PAST.md. Live readings unverified until W0 (radio off here) |
-| C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | active | |
-| A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | pending | |
+| C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | done | See PAST.md. Not checked by eye (no screenshots here) |
+| A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | active | |
 | A7 | Overlay and interferer inventory per session (process list, overlay settings) | pending | Swap-chain heuristic only after a real capture shows it works |
 | C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | pending | |
 | C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | pending | |

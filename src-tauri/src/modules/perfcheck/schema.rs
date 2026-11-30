@@ -113,6 +113,10 @@ mod tests {
                 avg_gpu: Some(90.0),
                 frames: Some(frames::FrameStats { avg_fps: 120.0, low1_fps: 80.0, ..Default::default() }),
                 presentation: Some(frames::Presentation { present_mode: Some(mode.into()), ..Default::default() }),
+                // Wi-Fi readings stay local.
+                wifi_signal: Some(-61.0),
+                wifi_retry: Some(7.5),
+                wifi_searches: Some(4321),
                 ..Default::default()
             },
             findings: vec![Finding { id: secret.into(), important: true, title: secret.into(), detail: secret.into(), steps: vec![], link: Some(secret.into()) }],
@@ -147,7 +151,7 @@ mod tests {
         }
         assert_eq!(keys.len(), ALLOWED.len());
         let text = json.to_string();
-        for bad in ["someone", "SecretGame", "Users", "1700000000", "\"42\"", ":42,"] {
+        for bad in ["someone", "SecretGame", "Users", "1700000000", "\"42\"", ":42,", "-61", "7.5", "4321"] {
             assert!(!text.contains(bad), "{bad} leaked: {text}");
         }
         assert_eq!(json["sessionMin"], 30);
