@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::perfcheck::{Regime, Report};
+use super::perfcheck::{frames::FrameStats, Regime, Report};
 use crate::db::Db;
 
 const KEY: &str = "module.proof.experiments";
@@ -478,6 +478,23 @@ pub struct Baseline {
     pub last_warm_up: bool,
     /// Shadow only: the spread within one kind of moment. Not used by `judge`.
     pub like_for_like: Option<LikeForLike>,
+    /// Shown only: the last session's hitches against the game's usual.
+    pub smoothness: Option<Smoothness>,
+}
+
+/// A game's hitch allowance and how its last session did against it. Shown
+/// only; `judge` is unchanged.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Smoothness {
+    /// Hitches (frames of 50 ms or more) an hour at the top of the normal
+    /// range, from the sessions before the last one.
+    pub allowance_per_hour: f32,
+    /// The last session's hitches an hour.
+    pub last_per_hour: f32,
+    /// Parts of the last session's frame times slower than their normal
+    /// range: "typical" (median frame), "low1", "low01".
+    pub slower: Vec<String>,
 }
 
 /// How much a game's average FPS varies between sessions within one kind of
@@ -534,6 +551,48 @@ fn normal_latency(recent: &[&Report]) -> Option<f32> {
     (l.len() >= LEARN_SESSIONS).then(|| median(l))
 }
 
+/// A part of the frame times: name, reading, higher is slower, (narrowest,
+/// widest) band. The 0.1% low is noisy, so it gets a wider floor.
+type Part = (&'static str, fn(&FrameStats) -> f32, bool, (f32, f32));
+
+/// `sorted`: one game's usable sessions at the current settings, oldest
+/// first. The last one is measured against up to `LEARN_WINDOW` before it.
+fn smoothness(sorted: &[&Report]) -> Option<Smoothness> {
+    let (last, before) = sorted.split_last()?;
+    let lf = last.stats.frames.as_ref()?;
+    let last_per_min = lf.over50_per_min?;
+    let prior: Vec<&FrameStats> = before.iter().rev().filter_map(|r| r.stats.frames.as_ref()).filter(|f| f.over50_per_min.is_some()).take(LEARN_WINDOW).collect();
+    if prior.len() < LEARN_SESSIONS {
+        return None;
+    }
+    let hitches: Vec<f32> = prior.iter().filter_map(|f| f.over50_per_min).collect();
+    // The same wobble `noise_floor` allows hitches: at least 1 a minute.
+    let allowance = (median(hitches.clone()) + spread(&hitches).max(1.0)) * 60.0;
+    let parts: [Part; 3] = [
+        ("typical", |f| f.median_ms, true, FPS_BAND),
+        ("low1", |f| f.low1_fps, false, LOW_BAND),
+        ("low01", |f| f.low01_fps, false, (LOW_BAND.1 * 0.5, LOW_BAND.1)),
+    ];
+    let slower = parts
+        .into_iter()
+        .filter(|(_, get, up, (lo, hi))| {
+            let v: Vec<f32> = prior.iter().map(|f| get(f)).filter(|x| *x > 0.0).collect();
+            let x = get(lf);
+            if v.len() < LEARN_SESSIONS || x <= 0.0 {
+                return false;
+            }
+            let (m, band) = (median(v.clone()), rel_spread(&v).clamp(*lo, *hi));
+            if *up {
+                x > m * (1.0 + band)
+            } else {
+                x < m * (1.0 - band)
+            }
+        })
+        .map(|(name, ..)| name.to_string())
+        .collect();
+    Some(Smoothness { allowance_per_hour: allowance, last_per_hour: last_per_min * 60.0, slower })
+}
+
 /// The sessions that ran at the same game settings as the last one. Sessions
 /// at other settings aren't the same normal range. Games FX can't read
 /// settings for all match (None).
@@ -565,6 +624,7 @@ pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
                 latency_ms: normal_latency(&recent),
                 last_warm_up: reports.iter().filter(|r| r.item_id == id && played(r)).max_by_key(|r| r.created_at).is_some_and(|r| r.warm_up.is_some()),
                 like_for_like: like_for_like(&recent),
+                smoothness: smoothness(&mine),
             }
         })
         .collect();
@@ -808,6 +868,42 @@ mod tests {
 
     fn floor(fps: f32) -> Floor {
         Floor { fps, low: fps * 1.5, hitch: 1.0, wide: false }
+    }
+
+    #[test]
+    fn smoothness_measures_the_last_session_against_the_ones_before() {
+        let with = |id: i64, hitches: f32, typical: f32, low1: f32, low01: f32| {
+            let mut r = rep(id, 1, id * 100, 100.0, low1, hitches);
+            let f = r.stats.frames.as_mut().unwrap();
+            (f.median_ms, f.low01_fps) = (typical, low01);
+            r
+        };
+        // Four steady sessions: 1 to 2 hitches a minute.
+        let mut rs: Vec<Report> = [1.0, 2.0, 1.0, 2.0].iter().enumerate().map(|(i, &h)| with(i as i64, h, 10.0, 40.0, 30.0)).collect();
+        // Median 1.5 a minute plus a spread of about 1.15: about 159 an hour.
+        rs.push(with(4, 2.0, 10.2, 35.0, 29.0));
+        let refs: Vec<&Report> = rs.iter().collect();
+        let s = smoothness(&refs).unwrap();
+        assert!((s.allowance_per_hour - 159.3).abs() < 0.5, "{s:?}");
+        assert_eq!(s.last_per_hour, 120.0);
+        // Typical frames and the slowest 0.1% stayed within their range; the slowest 1% didn't.
+        assert_eq!(s.slower, ["low1"]);
+        // A bad session goes over, and the baseline carries it.
+        rs[4] = with(4, 5.0, 12.0, 40.0, 20.0);
+        let s = baselines(&rs)[0].smoothness.clone().unwrap();
+        assert_eq!(s.last_per_hour, 300.0);
+        assert_eq!(s.slower, ["typical", "low01"]);
+        // Steady sessions with no hitches still allow 1 a minute.
+        let calm: Vec<Report> = (0..4).map(|i| with(i, 0.0, 10.0, 40.0, 30.0)).collect();
+        let refs: Vec<&Report> = calm.iter().collect();
+        assert_eq!(smoothness(&refs).unwrap().allowance_per_hour, 60.0);
+        // Fewer than 3 sessions before the last, or ones from before hitches
+        // were counted: nothing to measure against.
+        assert_eq!(smoothness(&refs[..3]), None);
+        let mut old = calm.clone();
+        old[0].stats.frames.as_mut().unwrap().over50_per_min = None;
+        let refs: Vec<&Report> = old.iter().collect();
+        assert_eq!(smoothness(&refs), None);
     }
 
     #[test]

@@ -2,6 +2,12 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## A6 Smoothness budget (2026-11-30)
+- Each game's baseline shows a hitch allowance (frames of 50 ms or more, an hour) and how the last counted session did against it (`proof::Smoothness`). Allowance = (median + spread, spread at least 1 a minute, as in `noise_floor`) × 60, from up to 10 usable same-settings sessions before the last one; needs 3.
+- Also names which parts of the last session's frame times were slower than their normal range: typical frame, slowest 1%, slowest 0.1%. Bands are the session-to-session spread, clamped like `noise_floor` (the 0.1% low gets a 20% floor, being noisy).
+- Display only: `judge` and verdicts are unchanged; not in the upload whitelist. One grey line under the game's normal range.
+- Sonnet review fixes: wording says FX counts the allowance as normal (a game that never hitches still gets the 60-an-hour floor); within/over compares the rounded numbers shown; older reports without hitch counts are skipped before the 10-session window; band clamps; "last counted session" (warm-ups don't count).
+
 ## A5 Workload regimes (2026-11-30)
 - Each new report groups its counted seconds by what was busiest (graphics card, processor, neither), plus "any" for all three together; a kind needs 60 seconds or more. Capped and unknown seconds are left out. Average FPS only (`Stats.regimes`, `perfcheck::regimes`).
 - The baseline shows how much average FPS varies between sessions within one kind, next to the spread for "any" over the same sessions (`proof::LikeForLike`). Needs 5 sessions with that kind; ties go to the kind with the most seconds. One grey line under the game's normal range, ending "Not used for verdicts yet."

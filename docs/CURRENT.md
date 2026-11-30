@@ -97,7 +97,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | done | See PAST.md. Not checked by eye; calm mode's focus signal untested in the real window |
 | A4 | Stutter labels in the black box | done | Display only, synthetic tests; no kernel trace until real sessions exist |
 | A5 | Workload regimes | done | See PAST.md. Shadow only; shows after 5 new sessions |
-| A6 | Smoothness budget | active | Display only |
+| A6 | Smoothness budget | done | See PAST.md. Display only |
 | W0 | Wi-Fi self-test: non-admin scan hold set/readback, revert on handle close, scans stop | blocked | The user turns the radio on. Run from medium integrity. If handle-close revert fails, Wi-Fi ships advise-only |
 | W2 | Stall/RTT lane (TCP RTT and Kernel-Network gaps) | pending | Gated on an S0-4 retest with FX's real consumer and narrowed keywords |
 | W3 | Per-network shadow analysis (scans vs stalls) | pending | Needs W1 + W2 data |

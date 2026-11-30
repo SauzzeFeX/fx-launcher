@@ -220,6 +220,8 @@ export interface Baseline {
   lastWarmUp?: boolean;
   /** Shadow only: session-to-session spread within one kind of moment, next to the whole-session spread. Not used for verdicts. */
   likeForLike?: { kind: "gpu" | "cpu" | "balanced"; sessions: number; fps: number; allFps: number } | null;
+  /** Display only: the last session's hitches an hour against the game's usual allowance, and which frame times were slower than usual. */
+  smoothness?: { allowancePerHour: number; lastPerHour: number; slower: ("typical" | "low1" | "low01")[] } | null;
 }
 
 export interface PerfFinding {

@@ -532,6 +532,20 @@ const READING_ROWS: [keyof Readings, string, (v: number) => string][] = [
 
 const KIND_LABEL = { gpu: "the graphics card was busiest", cpu: "the processor was busiest", balanced: "neither was clearly busiest" } as const;
 
+const SLOWER_LABEL = { typical: "typical frames", low1: "the slowest 1% of frames", low01: "the slowest 0.1% of frames" } as const;
+
+/** Display only: the last session's hitches against the game's usual allowance. */
+function SmoothnessLine({ s }: { s: NonNullable<Baseline["smoothness"]> }) {
+  const [allow, last] = [Math.round(s.allowancePerHour), Math.round(s.lastPerHour)];
+  return (
+    <span className="block text-small text-zinc-500">
+      FX counts up to about {allow} hitches (frames of 50 ms or more) an hour as normal for this game; the last counted session had {last},{" "}
+      {last > allow ? "more than usual" : "within that"}.
+      {s.slower.length > 0 && ` Slower than usual: ${s.slower.map((k) => SLOWER_LABEL[k]).join(", ")}.`}
+    </span>
+  );
+}
+
 /** Shadow only: would comparing like with like narrow the normal range? */
 function LikeForLikeLine({ l }: { l: NonNullable<Baseline["likeForLike"]> }) {
   const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -1008,6 +1022,7 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
                   usually about {Math.round(b.avgFps)} FPS, give or take {Math.round(b.floor.fps * 100)}% between sessions
                   {b.floor.wide ? " (varies a lot, so only big changes show up)" : ""}.
                   {b.latencyMs != null ? ` Input to screen usually about ${Math.round(b.latencyMs)} ms.` : ""}
+                  {b.smoothness && <SmoothnessLine s={b.smoothness} />}
                   {b.likeForLike && <LikeForLikeLine l={b.likeForLike} />}
                 </span>
               ) : (
