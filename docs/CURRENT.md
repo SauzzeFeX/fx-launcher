@@ -20,7 +20,7 @@ Every intervention records its reason, expected benefit, authorization level, me
 | AC0 | Handle-free process list, compatibility policy, binary/source/crate audit | Done (see Compatibility policy) |
 | G0 + S0 | Gates (below) | Mostly blocked on the user |
 | P1 | Telemetry core on one clock; intervention log (reason, benefit, authorization, outcome, rollback, audit); PresentMon CPU/GPU-busy, present mode, display pacing; throttle/DPC/hard-fault/shared-VRAM/I-O counters; per-game retention; FX self-cost line; opt-in-ready schemas | Passive parts done (see P1 below) |
-| P2 | Stutter black box; network ETW lane in the same timeline; change-point regression alerts | ETW lane gated on S0-1 |
+| P2 | Stutter black box; network ETW lane in the same timeline; change-point regression alerts | Stutter black box done (passive, unverified live). ETW lane gated on S0-1; regression alerts gated on the noise floor |
 | P3 | Action registry with locks + FX cost governor; EcoQoS on non-game processes; upload shaping | Upload shaping gated on S0-2 |
 | P4 | Sequential A/B experiments in sessions (randomized order, carryover, autocorrelation, workload changes, multiple testing, sequential stopping, minimum meaningful effect) | Gated on the noise floor |
 | P5 | Thompson sampling over validated actions; preference learning | After P4 |
@@ -53,8 +53,8 @@ Gates. "Blocked" means it needs a game launch, Performance Log Users, admin, or 
 - Known limits, left as is: frame pacing is computed across the gaps between counted samples (small effect); FX memory sums working sets (shared WebView pages counted twice, so it is an upper bound); the CPU delta per pid has no creation-time check inside one 1 s tick; the log keeps the newest 2000 rows; turning off optimize-on-launch from "Did it help?" is a setting change with no log row; the change log refreshes when opened, not after an undo elsewhere.
 
 ## P2 stutter black box (2026-11-30, commit 2c478b2 + review fixes)
-- `perfcheck/blackbox.rs`: up to 5 of the worst stutter seconds (by slowest frame, at least 5 s apart, counted gameplay only), each with that second's readings next to the session medians and the busiest other program (summed per program name). Built only from the per-second samples FX already records. Shown as "Around the worst stutters" (collapsed), worded as what was happening, not the cause. Not used by the verdict; not in the opt-in summary. About 1.5 KB per report.
-- Unverified live: needs a game session with stutters. Unit tests use synthetic samples. This PC has no saved reports, so old-report loading is covered by serde defaults and a unit test only.
+- `perfcheck/blackbox.rs`: up to 5 of the worst stutter seconds (by slowest frame, at least 5 s apart, counted gameplay only), each with that second's readings next to the session medians and the busiest other program (summed per program name, excluding FX's own WebView and PresentMon). Built only from the per-second samples FX already records. Shown as "Around the worst stutters" (collapsed), worded as what was happening, not the cause. Not used by the verdict; not in the opt-in summary. About 1.5 KB per report.
+- Unverified live: needs a game session with stutters. Unit tests use synthetic samples. A copy of this PC's database (22 library items) has no saved reports, so old-report loading is covered by serde defaults and a unit test only. The UI section was not looked at; only a clean build and hot reload were confirmed. The "already on" frame-timing log path has no test and was not exercised.
 - Review (Sonnet): no important findings. Fixed: busiest program summed per name; Skipped frame-timing rows say there is nothing to undo; table labels don't wrap; `aria-expanded` on the toggle.
 - Not built (gated): network ETW lane (S0-1), change-point regression alerts (needs the noise floor).
 

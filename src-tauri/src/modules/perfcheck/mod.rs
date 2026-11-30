@@ -1050,6 +1050,8 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         let warm = s.t >= WARMUP_S;
         let count_bg = warm && s.in_front;
         let mut bg_cpu_now: Vec<(String, f64)> = Vec::new();
+        // Same, minus FX's own WebView and PresentMon, for the stutter black box.
+        let mut top_cand: Vec<(String, f64)> = Vec::new();
         if let Some(procs) = &snap {
             let times: HashMap<u32, i64> = procs.iter().map(|p| (p.pid, p.cpu_time)).collect();
             let threads: HashMap<(u32, i64), i64> =
@@ -1084,6 +1086,9 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
                                 let pct = (p.cpu_time - before) as f64 / (dt * ncpu) * 100.0;
                                 if pct > 0.1 {
                                     bg_cpu_now.push((p.name.clone(), pct));
+                                    if !fam.iter().any(|f| f.pid == p.pid) {
+                                        top_cand.push((p.name.clone(), pct));
+                                    }
                                 }
                             }
                         }
@@ -1174,7 +1179,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         if s.cpu.is_some() || snap.is_none() {
             // Per program, not per process, so multi-process apps aren't understated.
             let mut by_name: HashMap<&str, f64> = HashMap::new();
-            for (n, v) in &bg_cpu_now {
+            for (n, v) in &top_cand {
                 *by_name.entry(n.as_str()).or_default() += v;
             }
             s.top_bg = by_name.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, v)| (n.to_string(), v as f32));
