@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Toggle } from "../../components/LaunchProfileModal";
 import { Section } from "../../views/SettingsView";
-import { api, errorText, type Compat, type CommandOutput, type HealthCheck, type HealthReport, type OptimizerConfig } from "../../lib/api";
+import { api, errorText, type Compat, type CommandOutput, type HealthCheck, type HealthReport, type Intervention, type OptimizerConfig } from "../../lib/api";
 import { useStore } from "../../lib/store";
 import PerfCheck from "./PerfCheck";
 
@@ -259,9 +259,75 @@ export default function OptimizerView() {
           )}
         </Section>
 
+        <ChangeLog refresh={`${busyFix}:${report?.checks.length ?? 0}`} />
+
         {config && <AdvancedTools config={config} setConfig={setConfig} persist={persist} />}
       </div>
     </div>
+  );
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  power_plan: "Power plan",
+  before_command: "Your before command",
+  after_command: "Your after command",
+  user_commands: "Your before/after commands",
+};
+const EVENT_LABEL: Record<Intervention["event"], string> = { applied: "Done", reverted: "Undone", skipped: "Skipped", failed: "Failed" };
+const AUTH_LABEL: Record<Intervention["authorization"], string> = {
+  setting: "a setting you turned on",
+  click: "you clicked it",
+  policy: "FX's compatibility rules",
+};
+
+/** "What FX changed": every change FX made or deliberately skipped, newest first. */
+function ChangeLog({ refresh }: { refresh: string }) {
+  const items = useStore((s) => s.items);
+  const [rows, setRows] = useState<Intervention[]>([]);
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    api.interventions().then(setRows).catch(() => {});
+  }, [refresh, open]);
+  const name = (id: number | null) => (id == null ? null : (items.find((i) => i.id === id)?.name ?? null));
+  const label = (a: string) => ACTION_LABEL[a] ?? (a.startsWith("fix:") ? `PC health fix (${a.slice(4)})` : a);
+  const shown = all ? rows : rows.slice(0, 15);
+  return (
+    <section className="grid gap-2">
+      <button className="flex items-center gap-2 px-1 text-left text-[12px] font-semibold tracking-wider text-zinc-500 uppercase" onClick={() => setOpen(!open)}>
+        <ChevronDown size={14} className={`transition-transform ${open ? "" : "-rotate-90"}`} />
+        What FX changed <span className="font-normal text-zinc-600">({rows.length})</span>
+      </button>
+      {open &&
+        (rows.length === 0 ? (
+          <p className="px-1 text-[12.5px] text-zinc-500">Nothing yet. Every change FX makes to your PC, and every one it skips, shows up here.</p>
+        ) : (
+          <div className="divide-y divide-white/[0.04] rounded-xl bg-white/[0.03] inner-line">
+            {shown.map((r) => (
+              <div key={r.id} className="grid gap-0.5 px-4 py-2.5 text-[12.5px]">
+                <div className="flex items-baseline gap-2">
+                  <span className="font-medium text-zinc-100">{label(r.action)}</span>
+                  <span className={r.event === "failed" ? "text-rose-400" : r.event === "skipped" ? "text-amber-300" : "text-zinc-400"}>
+                    {EVENT_LABEL[r.event]}
+                  </span>
+                  {name(r.itemId) && <span className="truncate text-zinc-500">· {name(r.itemId)}</span>}
+                  <span className="ml-auto shrink-0 text-[11px] text-zinc-500">{new Date(r.at * 1000).toLocaleString()}</span>
+                </div>
+                {r.outcome && <span className="text-zinc-300 select-text">{r.outcome}</span>}
+                <span className="text-zinc-500">
+                  Why: {r.reason} Expected: {r.expected} Allowed by {AUTH_LABEL[r.authorization]}
+                  {r.scope === "session" ? ", for this session only" : ", until you undo it"}. Undo: {r.rollback}
+                </span>
+              </div>
+            ))}
+            {rows.length > shown.length && (
+              <button className="w-full px-4 py-2 text-left text-[12px] text-zinc-400 hover:text-zinc-200" onClick={() => setAll(true)}>
+                Show all {rows.length}
+              </button>
+            )}
+          </div>
+        ))}
+    </section>
   );
 }
 

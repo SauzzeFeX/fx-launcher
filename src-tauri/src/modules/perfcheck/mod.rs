@@ -272,6 +272,12 @@ pub struct Stats {
     pub peak_ram: Option<f32>,
     #[serde(default)]
     pub frames: Option<frames::FrameStats>,
+    /// FX's own processor use while measuring, % of the whole PC.
+    #[serde(default)]
+    pub fx_cpu: Option<f32>,
+    /// FX's own peak memory (working set, MB), including its WebView and PresentMon.
+    #[serde(default)]
+    pub fx_mem_mb: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -328,6 +334,11 @@ pub struct Ctx {
     pub session_s: u32,
     pub frame_timing: String,
     pub fingerprint: Option<super::proof::Fingerprint>,
+    /// FX's own cost (procs::own_family): summed % of the whole PC over
+    /// `fx_samples` ticks, and the peak combined working set in bytes.
+    pub fx_cpu_sum: f64,
+    pub fx_samples: u32,
+    pub fx_mem_peak: u64,
 }
 
 fn dur(secs: usize) -> String {
@@ -376,6 +387,8 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         peak_vram: chosen.iter().filter_map(|s| s.vram).reduce(f32::max),
         peak_ram: chosen.iter().filter_map(|s| s.ram).reduce(f32::max),
         frames: fstats.clone(),
+        fx_cpu: (ctx.fx_samples > 0).then(|| (ctx.fx_cpu_sum / ctx.fx_samples as f64) as f32),
+        fx_mem_mb: (ctx.fx_mem_peak > 0).then(|| (ctx.fx_mem_peak as f64 / (1024.0 * 1024.0)) as f32),
     };
 
     let mut findings = Vec::new();
@@ -1011,6 +1024,12 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
                         s.thread = Some(b.clamp(0.0, 100.0) as f32);
                         ctx.has_threads = true;
                     }
+                    // FX's own cost. Only processes seen in both snapshots count.
+                    let fam = crate::procs::own_family(procs, me);
+                    let used: i64 = fam.iter().filter_map(|p| ptimes.get(&p.pid).map(|b| (p.cpu_time - b).max(0))).sum();
+                    ctx.fx_cpu_sum += used as f64 / (dt * ncpu) * 100.0;
+                    ctx.fx_samples += 1;
+                    ctx.fx_mem_peak = ctx.fx_mem_peak.max(fam.iter().map(|p| p.working_set).sum());
                     if count_bg {
                         for p in procs {
                             let name = names.get(&p.pid).cloned().unwrap_or_default();

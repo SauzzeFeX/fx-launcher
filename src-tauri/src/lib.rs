@@ -3,6 +3,7 @@ mod commands;
 mod compat;
 mod db;
 mod dock;
+mod interventions;
 mod models;
 mod modules;
 mod process_manager;
@@ -159,6 +160,7 @@ pub fn run() {
             commands::health_undo_fix,
             commands::proof_results,
             commands::compat_all,
+            commands::interventions_list,
             commands::proof_undo,
             commands::proof_dismiss,
             commands::health_open_link,

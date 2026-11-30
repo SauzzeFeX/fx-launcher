@@ -46,6 +46,20 @@ CREATE TABLE IF NOT EXISTS perf_reports (
     created_at INTEGER NOT NULL,
     data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS interventions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    item_id INTEGER,
+    action TEXT NOT NULL,
+    event TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    authorization TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    expected TEXT NOT NULL,
+    rollback TEXT NOT NULL,
+    outcome TEXT,
+    experiment_id INTEGER
+);
 "#;
 
 const ITEM_COLS: &str = "id, name, kind, source, path, launch_uri, args, working_dir, install_dir, \
@@ -398,11 +412,77 @@ impl Db {
                 conn.last_insert_rowid()
             }
         };
+        // Per game, so one game played a lot doesn't push out the others'
+        // history; plus an overall cap.
         conn.execute(
-            "DELETE FROM perf_reports WHERE id NOT IN (SELECT id FROM perf_reports ORDER BY id DESC LIMIT ?1)",
+            "DELETE FROM perf_reports WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER \
+             (PARTITION BY item_id ORDER BY id DESC) AS n FROM perf_reports) WHERE n > ?1)",
             [keep as i64],
         )?;
+        conn.execute(
+            "DELETE FROM perf_reports WHERE id NOT IN (SELECT id FROM perf_reports ORDER BY id DESC LIMIT ?1)",
+            [(keep * 10) as i64],
+        )?;
         Ok(id)
+    }
+
+    pub fn add_intervention(&self, e: &crate::interventions::Entry, keep: usize) -> Result<i64> {
+        fn text<T: serde::Serialize>(v: &T) -> String {
+            serde_json::to_value(v).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
+        }
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO interventions (at, item_id, action, event, scope, authorization, reason, expected, rollback, outcome, experiment_id) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                e.at,
+                e.item_id,
+                e.action,
+                text(&e.event),
+                text(&e.scope),
+                text(&e.authorization),
+                e.reason,
+                e.expected,
+                e.rollback,
+                e.outcome,
+                e.experiment_id
+            ],
+        )?;
+        let id = conn.last_insert_rowid();
+        conn.execute("DELETE FROM interventions WHERE id <= ?1", [id - keep as i64])?;
+        Ok(id)
+    }
+
+    /// Newest first.
+    pub fn interventions(&self, limit: usize) -> Result<Vec<crate::interventions::Entry>> {
+        fn parse<T: serde::de::DeserializeOwned>(s: String) -> rusqlite::Result<T> {
+            serde_json::from_value(serde_json::Value::String(s))
+                .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))
+        }
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, at, item_id, action, event, scope, authorization, reason, expected, rollback, outcome, experiment_id \
+             FROM interventions ORDER BY id DESC LIMIT ?1",
+        )?;
+        let rows = stmt
+            .query_map([limit as i64], |r| {
+                Ok(crate::interventions::Entry {
+                    id: r.get(0)?,
+                    at: r.get(1)?,
+                    item_id: r.get(2)?,
+                    action: r.get(3)?,
+                    event: parse(r.get(4)?)?,
+                    scope: parse(r.get(5)?)?,
+                    authorization: parse(r.get(6)?)?,
+                    reason: r.get(7)?,
+                    expected: r.get(8)?,
+                    rollback: r.get(9)?,
+                    outcome: r.get(10)?,
+                    experiment_id: r.get(11)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     /// (id, json) newest first.

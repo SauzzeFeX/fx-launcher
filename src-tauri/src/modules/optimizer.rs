@@ -21,7 +21,28 @@ use serde_json::{json, Value};
 
 use super::LaunchHook;
 use crate::db::Db;
+use crate::interventions::{self, Authorization, Entry, Event, Scope, COMMAND_WHY, POWER_PLAN_WHY};
 use crate::models::Item;
+
+fn power_entry(event: Event, item_id: Option<i64>, outcome: &str) -> Entry {
+    let (r, e, u) = POWER_PLAN_WHY;
+    let mut x = Entry::new("power_plan", event, Scope::Session, Authorization::Setting).why(r, e, u).outcome(outcome);
+    x.item_id = item_id;
+    x
+}
+
+fn command_entry(action: &str, item_id: Option<i64>, res: &Result<CommandOutput>) -> Entry {
+    let (r, e, u) = COMMAND_WHY;
+    let (event, outcome) = match res {
+        Ok(o) if o.timed_out => (Event::Failed, "Stopped: took longer than the time limit.".to_string()),
+        Ok(o) if o.code == Some(0) => (Event::Applied, "Finished (exit code 0).".to_string()),
+        Ok(o) => (Event::Failed, format!("Exit code {:?}.", o.code)),
+        Err(err) => (Event::Failed, format!("{err:#}")),
+    };
+    let mut x = Entry::new(action, event, Scope::Session, Authorization::Setting).why(r, e, u).outcome(outcome);
+    x.item_id = item_id;
+    x
+}
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CONFIG_KEY: &str = "module.optimizer";
@@ -182,6 +203,10 @@ impl LaunchHook for Optimizer {
             let compat = crate::compat::assess(item);
             if !compat.allows_user_commands() {
                 state["notice"] = json!(format!("Your before/after commands were skipped. {}", compat.reason));
+                let e = Entry::new("user_commands", Event::Skipped, Scope::Session, Authorization::Policy)
+                    .item(item.id)
+                    .why(&compat.reason, "Nothing runs, so nothing changes.", "Nothing to undo.");
+                interventions::log(db, e);
             }
             compat.allows_user_commands()
         };
@@ -195,17 +220,25 @@ impl LaunchHook for Optimizer {
                 if prev != HIGH_PERF_GUID && powercfg(&["/setactive", HIGH_PERF_GUID]).is_ok() {
                     *boost = (1, prev.clone());
                     state["prevScheme"] = json!(prev);
+                    interventions::log(db, power_entry(Event::Applied, Some(item.id), "Switched to High Performance."));
                 }
             }
         }
         if commands_ok && !cfg.before_command.trim().is_empty() {
-            match run_command_line(&cfg.before_command, "before", Some(item), Duration::from_secs(cfg.command_timeout_secs)) {
+            let res = run_command_line(&cfg.before_command, "before", Some(item), Duration::from_secs(cfg.command_timeout_secs));
+            interventions::log(db, command_entry("before_command", Some(item.id), &res));
+            match res {
                 Ok(o) => state["beforeExit"] = json!(o.code),
                 Err(e) => {
                     // Don't strand the power plan: undo it before reporting.
                     if let Some(prev) = state.get("prevScheme").and_then(Value::as_str) {
                         if release_boost() {
-                            let _ = powercfg(&["/setactive", prev]);
+                            let r = powercfg(&["/setactive", prev]);
+                            let (ev, out) = match &r {
+                                Ok(_) => (Event::Reverted, "Restored: your before command failed to start.".to_string()),
+                                Err(err) => (Event::Failed, format!("Couldn't restore: {err:#}")),
+                            };
+                            interventions::log(db, power_entry(ev, Some(item.id), &out));
                         }
                     }
                     return Err(e);
@@ -221,18 +254,25 @@ impl LaunchHook for Optimizer {
         Ok(state)
     }
 
-    fn on_after_exit(&self, _db: &Db, item: Option<&Item>, state: &Value) -> Result<()> {
+    fn on_after_exit(&self, db: &Db, item: Option<&Item>, state: &Value) -> Result<()> {
         let mut errs = Vec::new();
+        let item_id = item.map(|i| i.id);
         if let Some(prev) = state.get("prevScheme").and_then(Value::as_str) {
             if release_boost() {
-                if let Err(e) = powercfg(&["/setactive", prev]) {
-                    errs.push(e.to_string());
+                match powercfg(&["/setactive", prev]) {
+                    Ok(_) => interventions::log(db, power_entry(Event::Reverted, item_id, "Your previous power plan is back.")),
+                    Err(e) => {
+                        interventions::log(db, power_entry(Event::Failed, item_id, &format!("Couldn't restore: {e:#}")));
+                        errs.push(e.to_string());
+                    }
                 }
             }
         }
         if let Some(line) = state.get("afterCommand").and_then(Value::as_str) {
             let t = state.get("timeout").and_then(Value::as_u64).unwrap_or(60);
-            match run_command_line(line, "after", item, Duration::from_secs(t)) {
+            let res = run_command_line(line, "after", item, Duration::from_secs(t));
+            interventions::log(db, command_entry("after_command", item_id, &res));
+            match res {
                 Ok(o) if o.code != Some(0) => errs.push(format!("after command exited with {:?}", o.code)),
                 Err(e) => errs.push(e.to_string()),
                 _ => {}
@@ -319,5 +359,13 @@ mod tests {
         let st = Optimizer.on_before_launch(&db, &item).unwrap();
         assert!(st.get("beforeExit").is_none() && st.get("afterCommand").is_none());
         assert!(st["notice"].as_str().unwrap().contains("skipped"));
+        // The skip is in the intervention log, with the policy as authority.
+        let log = crate::interventions::list(&db, 10);
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].action, "user_commands");
+        assert_eq!(log[0].event, crate::interventions::Event::Skipped);
+        assert_eq!(log[0].authorization, crate::interventions::Authorization::Policy);
+        assert_eq!(log[0].item_id, Some(1));
+        assert!(!log[0].reason.is_empty());
     }
 }

@@ -359,6 +359,11 @@ function ReportView({ r, proofs, onDelete }: { r: PerfReport; proofs: ProofResul
         <Stat label="Average whole processor">{pct(s.avgCpu)}</Stat>
         {s.peakVram != null && <Stat label="Most video memory used">{pct(s.peakVram)}</Stat>}
         {s.peakRam != null && <Stat label="Most RAM used">{pct(s.peakRam)}</Stat>}
+        {s.fxCpu != null && (
+          <Stat label="FX Launcher itself used">
+            {s.fxCpu < 0.1 ? "under 0.1" : s.fxCpu.toFixed(1)}% processor{s.fxMemMb != null ? `, ${Math.round(s.fxMemMb)} MB` : ""}
+          </Stat>
+        )}
       </div>
 
       {other.length > 0 && (

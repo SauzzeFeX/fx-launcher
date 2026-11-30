@@ -34,6 +34,8 @@ pub struct Proc {
     /// User + kernel time, 100 ns units.
     pub cpu_time: i64,
     pub working_set: u64,
+    /// Pid of the process that started it (may since have exited or been reused).
+    pub parent: u32,
     /// (thread id, creation time, user + kernel time). Only for requested pids.
     pub threads: Vec<(u32, i64, i64)>,
 }
@@ -180,6 +182,7 @@ const P_KERNEL: usize = 0x30;
 const P_NAME_LEN: usize = 0x38;
 const P_NAME_PTR: usize = 0x40;
 const P_PID: usize = 0x50;
+const P_PARENT: usize = 0x58;
 const P_WORKING_SET: usize = 0x90;
 const P_SIZE: usize = 0x100;
 const T_KERNEL: usize = 0x00;
@@ -233,12 +236,37 @@ fn parse_snapshot(b: &[u8], threads_of: &HashSet<u32>) -> Vec<Proc> {
             create_time: rd::<i64>(b, off + P_CREATE).unwrap_or(0),
             cpu_time: user + kernel,
             working_set: rd::<usize>(b, off + P_WORKING_SET).unwrap_or(0) as u64,
+            parent: rd::<usize>(b, off + P_PARENT).unwrap_or(0) as u32,
             threads,
         });
         if next == 0 {
             break;
         }
         off += next as usize;
+    }
+    out
+}
+
+/// FX's own processes: `me` plus its WebView2 and PresentMon children (and
+/// their children). Anything else FX started, such as a game launched
+/// directly, is left out. A child must have started after its parent, so a
+/// reused pid can't pull in an unrelated process.
+pub fn own_family(procs: &[Proc], me: u32) -> Vec<&Proc> {
+    let ours = |p: &Proc| {
+        let n = p.name.to_ascii_lowercase();
+        n == "msedgewebview2.exe" || n.starts_with("presentmon")
+    };
+    let Some(root) = procs.iter().find(|p| p.pid == me) else { return Vec::new() };
+    let mut out = vec![root];
+    let mut i = 0;
+    while i < out.len() {
+        let (pid, born) = (out[i].pid, out[i].create_time);
+        for p in procs {
+            if p.parent == pid && p.pid != pid && p.create_time >= born && ours(p) && !out.iter().any(|o| o.pid == p.pid) {
+                out.push(p);
+            }
+        }
+        i += 1;
     }
     out
 }
@@ -303,6 +331,35 @@ pub fn fixed_drives() -> Vec<(String, u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_family_takes_only_webview_and_presentmon_children() {
+        let p = |pid, parent, name: &str, create_time| Proc { pid, parent, name: name.into(), create_time, ..Default::default() };
+        let procs = vec![
+            p(10, 1, "fx launcher.exe", 100),
+            p(11, 10, "msedgewebview2.exe", 110),
+            p(12, 11, "msedgewebview2.exe", 120), // renderer under the browser process
+            p(13, 10, "PresentMon-2.6.0-x64.exe", 130),
+            p(14, 10, "game.exe", 140),            // launched by FX, not FX's cost
+            p(15, 14, "msedgewebview2.exe", 150),  // under the game
+            p(16, 10, "msedgewebview2.exe", 50),   // older than FX: reused pid
+        ];
+        let mut got: Vec<u32> = own_family(&procs, 10).iter().map(|p| p.pid).collect();
+        got.sort();
+        assert_eq!(got, vec![10, 11, 12, 13]);
+        assert!(own_family(&procs, 99).is_empty());
+    }
+
+    /// The parent pid is read from the right offset: a child we start names us.
+    #[test]
+    fn snapshot_reads_parent_pid() {
+        let mut child = std::process::Command::new("cmd.exe").args(["/D", "/C", "ping -n 3 127.0.0.1 >nul"]).spawn().unwrap();
+        let procs = ProcReader::default().snapshot(&HashSet::new()).expect("snapshot");
+        let _ = child.kill();
+        let _ = child.wait();
+        let c = procs.iter().find(|p| p.pid == child.id()).expect("child listed");
+        assert_eq!(c.parent, std::process::id());
+    }
 
     #[test]
     fn maps_nt_paths_to_drive_letters() {

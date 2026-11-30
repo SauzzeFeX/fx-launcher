@@ -246,6 +246,10 @@ export interface PerfReport {
     peakVram: number | null;
     peakRam: number | null;
     frames?: FrameStats | null;
+    /** FX's own processor use while measuring, % of the whole PC. */
+    fxCpu?: number | null;
+    /** FX's own peak memory in MB (with its WebView and PresentMon). */
+    fxMemMb?: number | null;
   };
   findings: PerfFinding[];
   notes: string[];
@@ -356,6 +360,7 @@ export const api = {
   proofResults: () => invoke<ProofResult[]>("proof_results"),
   showMainWindow: () => invoke<void>("show_main_window"),
   compatAll: () => invoke<Record<number, Compat>>("compat_all"),
+  interventions: () => invoke<Intervention[]>("interventions_list"),
   proofUndo: (id: number) => invoke<void>("proof_undo", { id }),
   proofDismiss: (id: number) => invoke<void>("proof_dismiss", { id }),
   healthOpenLink: (target: string) => invoke<void>("health_open_link", { target }),
@@ -390,4 +395,20 @@ export type Compat = {
   policy: "standard" | "strict";
   antiCheat: { name: string; certainty: "detected" | "possible"; evidence: string }[];
   reason: string;
+};
+
+/** One row of "What FX changed" (see src-tauri/src/interventions.rs). */
+export type Intervention = {
+  id: number;
+  at: number;
+  itemId: number | null;
+  action: string;
+  event: "applied" | "reverted" | "skipped" | "failed";
+  scope: "session" | "persistent";
+  authorization: "setting" | "click" | "policy";
+  reason: string;
+  expected: string;
+  rollback: string;
+  outcome: string | null;
+  experimentId: number | null;
 };

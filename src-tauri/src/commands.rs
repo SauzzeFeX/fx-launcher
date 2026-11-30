@@ -12,6 +12,7 @@ use crate::modules::perfcheck::{self, LiveStatus, Report};
 use crate::modules::optimizer::{self, CommandOutput, OptimizerConfig};
 use crate::modules::proof::{self, ExperimentResult};
 use crate::models::now_unix;
+use crate::interventions::{self, Authorization, Entry, Event, Scope};
 use crate::scanners;
 use crate::{process_manager, versions, win, AppState};
 
@@ -486,9 +487,17 @@ pub async fn health_scan(state: State<'_, AppState>) -> CmdResult<HealthReport> 
 pub async fn health_apply_fix(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        health::apply_fix(&db, &id)?;
+        let (why, expected, undo) = interventions::fix_why(&id);
+        let entry = || Entry::new(&format!("fix:{id}"), Event::Applied, Scope::Persistent, Authorization::Click).why(why, expected, undo);
+        if let Err(e) = health::apply_fix(&db, &id) {
+            let mut failed = entry().outcome(format!("{e:#}"));
+            failed.event = Event::Failed;
+            interventions::log(&db, failed);
+            return Err(e);
+        }
         // Bookkeeping only: never report a fix that worked as failed.
-        let _ = proof::record(&db, &id, proof::label(&id), None, now_unix());
+        let exp = proof::record(&db, &id, proof::label(&id), None, now_unix()).ok().flatten();
+        interventions::log(&db, entry().experiment(exp));
         Ok::<(), anyhow::Error>(())
     })
     .await
@@ -500,7 +509,16 @@ pub async fn health_apply_fix(state: State<'_, AppState>, id: String) -> CmdResu
 pub async fn health_undo_fix(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        health::undo_fix(&db, &id)?;
+        let (why, expected, undo) = interventions::fix_why(&id);
+        let res = health::undo_fix(&db, &id);
+        let event = if res.is_ok() { Event::Reverted } else { Event::Failed };
+        let mut e = Entry::new(&format!("fix:{id}"), event, Scope::Persistent, Authorization::Click).why(why, expected, undo);
+        e.outcome = Some(match &res {
+            Ok(()) => "You undid it.".into(),
+            Err(err) => format!("Undo failed: {err:#}"),
+        });
+        interventions::log(&db, e);
+        res?;
         let _ = proof::mark_undone(&db, &id, None, now_unix());
         Ok::<(), anyhow::Error>(())
     })
@@ -613,6 +631,13 @@ pub fn perf_delete_report(state: State<'_, AppState>, id: i64) -> CmdResult<()> 
 }
 
 /// Compatibility policy of every game, keyed by item id. Read-only.
+/// "What FX changed": newest first.
+#[tauri::command]
+pub async fn interventions_list(state: State<'_, AppState>) -> CmdResult<Vec<Entry>> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || interventions::list(&db, 200)).await.map_err(err)
+}
+
 #[tauri::command]
 pub async fn compat_all(state: State<'_, AppState>) -> CmdResult<std::collections::HashMap<i64, crate::compat::Compat>> {
     let items = state.db.list_items().map_err(err)?;

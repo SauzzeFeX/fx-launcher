@@ -101,9 +101,10 @@ fn store(db: &Db, v: &[Experiment]) -> anyhow::Result<()> {
 }
 
 /// Records that `fix` was just applied. Untracked fixes are ignored.
-pub fn record(db: &Db, fix: &str, label: &str, item_id: Option<i64>, now: i64) -> anyhow::Result<()> {
+/// Returns the new comparison's id.
+pub fn record(db: &Db, fix: &str, label: &str, item_id: Option<i64>, now: i64) -> anyhow::Result<Option<i64>> {
     if !TRACKED.contains(&fix) {
-        return Ok(());
+        return Ok(None);
     }
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut v = load(db);
@@ -111,13 +112,13 @@ pub fn record(db: &Db, fix: &str, label: &str, item_id: Option<i64>, now: i64) -
     v.retain(|e| !(e.fix == fix && e.item_id == item_id && e.undone_at.is_none()));
     let id = v.iter().map(|e| e.id).max().unwrap_or(0) + 1;
     v.push(Experiment { id, fix: fix.into(), label: label.into(), item_id, applied_at: now, undone_at: None });
-    // Keep the list short; old experiments aren't interesting.
     // Keep the list short: drop the oldest finished ones first.
     while v.len() > 20 {
         let i = v.iter().position(|e| e.undone_at.is_some()).unwrap_or(0);
         v.remove(i);
     }
-    store(db, &v)
+    store(db, &v)?;
+    Ok(Some(id))
 }
 
 /// Marks the open experiment for this change as undone (also when undone
