@@ -118,6 +118,9 @@ pub struct AppSettings {
     pub check_for_updates: bool,
     /// The optional Origami dock skin (a folded-paper launcher on a screen edge).
     pub dock: DockSettings,
+    /// Measure games started from FX in the background (opt-in), so each
+    /// game's normal range is learned without dedicated test sessions.
+    pub measure_games: bool,
 }
 
 /// Settings for the Origami dock. All values are clamped by `sanitized()`
@@ -253,6 +256,7 @@ impl Default for AppSettings {
             appearance: Appearance::default(),
             check_for_updates: true,
             dock: DockSettings::default(),
+            measure_games: false,
         }
     }
 }

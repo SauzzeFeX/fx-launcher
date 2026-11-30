@@ -477,7 +477,7 @@ Only allow commands you wrote or trust.",
 #[tauri::command]
 pub async fn health_scan(state: State<'_, AppState>) -> CmdResult<HealthReport> {
     if perfcheck::is_active() {
-        return Err("A performance check is running. Finish it first, so the PC check doesn't disturb its readings.".into());
+        return Err("A game is being measured right now. Finish or stop that first, so the PC check doesn't disturb its readings.".into());
     }
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || health::scan(&db)).await.map_err(err)
@@ -655,6 +655,12 @@ pub fn perf_status() -> Option<LiveStatus> {
 #[tauri::command]
 pub fn perf_reports(state: State<'_, AppState>) -> CmdResult<Vec<Report>> {
     perfcheck::reports(&state).map_err(err)
+}
+
+/// Each measured game's normal range, or how many sessions are still needed.
+#[tauri::command]
+pub fn perf_baselines(state: State<'_, AppState>) -> CmdResult<Vec<crate::modules::proof::Baseline>> {
+    Ok(crate::modules::proof::baselines(&perfcheck::reports(&state).map_err(err)?))
 }
 
 #[tauri::command]

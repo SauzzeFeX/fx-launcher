@@ -41,6 +41,7 @@ export default function OptimizerView() {
   const items = useStore((s) => s.items);
   const updateItem = useStore((s) => s.updateItem);
   const perfRunning = useStore((s) => s.perfLive !== null);
+  const perfAuto = useStore((s) => s.perfLive?.auto === true);
   const [config, setConfig] = useState<OptimizerConfig | null>(null);
   const [compat, setCompat] = useState<Record<number, Compat>>({});
   const [report, setReport] = useState<HealthReport | null>(null);
@@ -163,7 +164,13 @@ export default function OptimizerView() {
               className="btn btn-primary"
               onClick={runCheck}
               disabled={scanning || perfRunning}
-              title={perfRunning ? "Finish the bottleneck check first, so this doesn't disturb its readings" : undefined}
+              title={
+                perfAuto
+                  ? "A game is being measured in the background. Quit it or stop the measurement first, so this doesn't disturb its readings"
+                  : perfRunning
+                    ? "Finish the bottleneck check first, so this doesn't disturb its readings"
+                    : undefined
+              }
             >
               {scanning ? <Loader2 size={15} className="animate-spin" /> : <Stethoscope size={15} />}
               {report ? "Check again" : "Check my PC"}

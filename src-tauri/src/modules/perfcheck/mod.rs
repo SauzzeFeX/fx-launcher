@@ -343,6 +343,28 @@ pub struct Report {
     /// What the PC was doing in the worst stutter seconds. Shown only.
     #[serde(default)]
     pub black_box: Option<blackbox::BlackBox>,
+    /// How frames were counted (`FRAMES_VERSION`). 0 in reports from before
+    /// double presents were folded, whose FPS can be twice too high.
+    #[serde(default)]
+    pub frames_v: u32,
+    /// Measured automatically during normal play, not a check the user started.
+    #[serde(default)]
+    pub auto: bool,
+}
+
+/// Bumped when a change makes frame numbers incomparable with older reports.
+/// 2: double presents (WoW on DirectX 12) count as one frame.
+pub const FRAMES_VERSION: u32 = 2;
+/// Reports saved before `frames_v` existed but after the double-present fix
+/// (commit c972970, 2026-11-30 14:20 -05:00) already counted frames the new way.
+const FOLDED_SINCE: i64 = 1_796_066_424;
+
+fn frames_version(r: &Report) -> u32 {
+    if r.frames_v == 0 && r.created_at >= FOLDED_SINCE {
+        2
+    } else {
+        r.frames_v
+    }
 }
 
 /// Everything about the session that isn't a per-second sample.
@@ -371,6 +393,7 @@ pub struct Ctx {
     pub fx_cpu_sum: f64,
     pub fx_samples: u32,
     pub fx_mem_peak: u64,
+    pub auto: bool,
 }
 
 fn dur(secs: usize) -> String {
@@ -677,6 +700,8 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         frame_timing: ctx.frame_timing.clone(),
         fingerprint: ctx.fingerprint.clone(),
         black_box: blackbox::black_box(samples, &counted, &stutter),
+        frames_v: FRAMES_VERSION,
+        auto: ctx.auto,
     }
 }
 
@@ -784,6 +809,8 @@ pub struct LiveStatus {
     pub in_front: bool,
     pub idle: bool,
     pub fps: Option<f32>,
+    /// Measuring in the background during normal play.
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -793,10 +820,19 @@ pub struct DoneEvent {
     pub game: String,
     pub report_id: Option<i64>,
     pub message: Option<String>,
+    /// A background session: the app updates quietly, no toast.
+    pub auto: bool,
 }
 
 struct Active {
     item_id: i64,
+    /// Started automatically; cleared when the user turns it into a check.
+    auto: AtomicBool,
+    /// Set under the ACTIVE lock once the session decides whether to keep
+    /// its report; a background session can't be taken over after that.
+    ending: AtomicBool,
+    /// The partial report saved at the last checkpoint.
+    checkpoint: Mutex<Option<i64>>,
     stop: AtomicBool,
     /// Set when the launch itself failed.
     failed: Mutex<Option<String>>,
@@ -861,18 +897,25 @@ pub fn start(app: &AppHandle, id: i64) -> Result<&'static str, String> {
             item.name
         ));
     }
-    let act = Arc::new(Active {
-        item_id: id,
-        stop: AtomicBool::new(false),
-        failed: Mutex::new(None),
-        spawned_at: Mutex::new(None),
-        live: Mutex::new(LiveStatus { item_id: id, game: item.name.clone(), phase: "waiting".into(), ..Default::default() }),
-    });
+    let act = new_active(&item, false);
     {
         let mut g = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(cur) = g.as_ref() {
+            // A background session of this game becomes the user's check.
             let name = cur.live.lock().unwrap_or_else(|e| e.into_inner()).game.clone();
-            return Err(format!("A performance check is already running for {name}. Finish it first."));
+            if cur.item_id == id && cur.auto.load(Ordering::SeqCst) {
+                if cur.ending.load(Ordering::SeqCst) {
+                    return Err(format!("The background measurement of {name} is just finishing. Try again in a moment."));
+                }
+                cur.auto.store(false, Ordering::SeqCst);
+                cur.live.lock().unwrap_or_else(|e| e.into_inner()).auto = false;
+                return Ok("attached");
+            }
+            return Err(if cur.auto.load(Ordering::SeqCst) {
+                format!("{name} is being measured in the background right now. Quit it, or stop that measurement first.")
+            } else {
+                format!("A performance check is already running for {name}. Finish it first.")
+            });
         }
         *g = Some(act.clone());
     }
@@ -884,19 +927,81 @@ pub fn start(app: &AppHandle, id: i64) -> Result<&'static str, String> {
     if !running {
         process_manager::launch(app, id)?;
     }
+    run(app, act, item, guard);
+    Ok(if running { "attached" } else { "launching" })
+}
+
+fn new_active(item: &Item, auto: bool) -> Arc<Active> {
+    Arc::new(Active {
+        item_id: item.id,
+        auto: AtomicBool::new(auto),
+        ending: AtomicBool::new(false),
+        checkpoint: Mutex::new(None),
+        stop: AtomicBool::new(false),
+        failed: Mutex::new(None),
+        spawned_at: Mutex::new(None),
+        live: Mutex::new(LiveStatus { item_id: item.id, game: item.name.clone(), phase: "waiting".into(), auto, ..Default::default() }),
+    })
+}
+
+fn run(app: &AppHandle, act: Arc<Active>, item: Item, guard: ClearActive) {
     let app2 = app.clone();
     std::thread::spawn(move || {
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session(&app2, &act, &item)));
         drop(guard);
-        let done = res.unwrap_or_else(|_| DoneEvent {
-            item_id: item.id,
-            game: item.name.clone(),
-            report_id: None,
-            message: Some("The performance check stopped unexpectedly. Your game wasn't affected.".into()),
+        let done = res.unwrap_or_else(|_| {
+            let auto = act.auto.load(Ordering::SeqCst);
+            // A background session's partial report would count as a
+            // normal session; drop it.
+            if auto {
+                if let Some(id) = *act.checkpoint.lock().unwrap_or_else(|e| e.into_inner()) {
+                    let _ = app2.state::<AppState>().db.delete_perf_report(id);
+                }
+            }
+            DoneEvent {
+                item_id: item.id,
+                game: item.name.clone(),
+                report_id: None,
+                message: Some("The performance check stopped unexpectedly. Your game wasn't affected.".into()),
+                auto,
+            }
         });
         let _ = app2.emit("perf-done", done);
     });
-    Ok(if running { "attached" } else { "launching" })
+}
+
+/// Measures a game started from FX in the background, when the user turned
+/// that on. Called by the launcher once the game's program has started.
+/// Does nothing while a check is running, for apps, without frame timing
+/// (there'd be nothing to learn), or when the game's program can't be told
+/// apart.
+pub fn auto_start(app: &AppHandle, item: &Item) {
+    let st = app.state::<AppState>();
+    if !st.db.app_settings().measure_games || item.kind != "game" || is_active() {
+        return;
+    }
+    let spawned = Instant::now();
+    let (app, item) = (app.clone(), item.clone());
+    // The frame timing check runs a Windows tool; keep it off the launch.
+    std::thread::spawn(move || {
+        if frames::presentmon_path().is_none() || !frames::permission().in_token {
+            return;
+        }
+        if !Watch::for_item(&item, None).is_trackable() {
+            return;
+        }
+        let act = new_active(&item, true);
+        *act.spawned_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(spawned);
+        {
+            let mut g = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+            if g.is_some() {
+                return;
+            }
+            *g = Some(act.clone());
+        }
+        let guard = ClearActive(act.clone());
+        run(&app, act, item, guard);
+    });
 }
 
 struct ClearActive(Arc<Active>);
@@ -936,7 +1041,13 @@ fn is_system(pid: u32, name: &str) -> bool {
 
 fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     let st = app.state::<AppState>();
-    let done = |report_id: Option<i64>, message: Option<String>| DoneEvent { item_id: item.id, game: item.name.clone(), report_id, message };
+    let done = |report_id: Option<i64>, message: Option<String>| DoneEvent {
+        item_id: item.id,
+        game: item.name.clone(),
+        report_id,
+        message,
+        auto: act.auto.load(Ordering::SeqCst),
+    };
     let watch = Watch::for_item(item, None);
     let ncpu = crate::procs::cpu_count() as f64;
     // Game boost runs its launch steps before the game starts, which can
@@ -1211,7 +1322,9 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         if checkpoint_at.elapsed() >= CHECKPOINT_EVERY && samples.iter().any(|x| x.t >= WARMUP_S) {
             checkpoint_at = Instant::now();
             ctx.session_s = fs.elapsed().as_secs() as u32;
+            ctx.auto = act.auto.load(Ordering::SeqCst);
             report_id = save(&st, report_id, &build_report(&ctx, &samples, true)).ok().or(report_id);
+            *act.checkpoint.lock().unwrap_or_else(|e| e.into_inner()) = report_id;
         }
 
         // Reopen the counters now and then so new GPU engine instances are
@@ -1231,7 +1344,24 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         return done(None, Some(why.unwrap_or_else(|| "Check cancelled before the game started.".into())));
     };
     ctx.session_s = last_alive.duration_since(fs).as_secs() as u32;
+    // Decided once, under the same lock start() takes, so a check started
+    // now can't take over a session whose report is about to be dropped.
+    ctx.auto = {
+        let _g = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        act.ending.store(true, Ordering::SeqCst);
+        act.auto.load(Ordering::SeqCst)
+    };
     let report = build_report(&ctx, &samples, false);
+    // A background session that can't teach anything (too short, no frame
+    // timing) isn't kept, so quick launches don't fill the list.
+    if ctx.auto && !super::proof::usable(&report) {
+        if let Some(id) = report_id {
+            let _ = st.db.delete_perf_report(id);
+        }
+        // A panic past here must not delete a report that was kept.
+        *act.checkpoint.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return done(None, None);
+    }
     match save(&st, report_id, &report) {
         Ok(id) => {
             let msg = ended_by_cap.then(|| "The check stopped after 4 hours. Here's what it found.".to_string());
@@ -1272,6 +1402,7 @@ pub fn reports(st: &AppState) -> anyhow::Result<Vec<Report>> {
         .filter_map(|(id, data)| {
             let mut r: Report = serde_json::from_str(&data).ok()?;
             r.id = id;
+            r.frames_v = frames_version(&r);
             Some(r)
         })
         .collect())
@@ -1283,6 +1414,24 @@ mod tests {
 
     fn smp(t: f32, gpu: Option<f32>, thread: Option<f32>, cpu: f32) -> Sample {
         Sample { t, in_front: true, rendering: true, gpu, thread, cpu: Some(cpu), ..Default::default() }
+    }
+
+    #[test]
+    fn old_reports_get_frame_version_by_date() {
+        let mut r: Report = serde_json::from_value(serde_json::json!({
+            "itemId": 1, "game": "G", "createdAt": FOLDED_SINCE - 1, "partial": false, "sessionS": 600, "measuredS": 600,
+            "verdict": "gpu", "confidence": "high", "headline": "", "summary": "", "tips": [],
+            "shares": {"gpu": 1.0, "cpu": 0.0, "capped": 0.0, "balanced": 0.0, "unknown": 0.0},
+            "stats": {"cpuName": "", "gpuName": null, "avgGpu": null, "avgCpu": null, "avgThread": null, "peakVram": null, "peakRam": null},
+            "findings": [], "notes": [], "timeline": []
+        }))
+        .unwrap();
+        assert_eq!((r.frames_v, r.auto), (0, false));
+        assert_eq!(frames_version(&r), 0);
+        r.created_at = FOLDED_SINCE;
+        assert_eq!(frames_version(&r), FRAMES_VERSION);
+        r.frames_v = 3;
+        assert_eq!(frames_version(&r), 3);
     }
 
     #[test]

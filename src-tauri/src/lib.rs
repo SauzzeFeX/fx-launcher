@@ -170,6 +170,7 @@ pub fn run() {
             commands::perf_status,
             commands::perf_reports,
             commands::perf_delete_report,
+            commands::perf_baselines,
             commands::game_info,
             commands::check_updates_now,
             commands::set_variant,

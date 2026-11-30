@@ -60,6 +60,8 @@ export interface AppSettings {
   appearance: Appearance;
   checkForUpdates: boolean;
   dock: DockSettings;
+  /** Measure games started from FX in the background (opt-in). */
+  measureGames: boolean;
 }
 
 /** The optional Origami dock skin. Mirrors DockSettings in models.rs. */
@@ -181,6 +183,8 @@ export interface PerfLive {
   idle: boolean;
   /** Frames per second over the last couple of seconds; null without frame timing. */
   fps: number | null;
+  /** Measuring in the background during normal play. */
+  auto: boolean;
 }
 
 export interface PerfDone {
@@ -188,6 +192,25 @@ export interface PerfDone {
   game: string;
   reportId: number | null;
   message: string | null;
+  /** A background session: update quietly, no toast. */
+  auto: boolean;
+}
+
+/** One game's normal session-to-session range (proof.rs Floor). */
+export interface NoiseFloor {
+  fps: number;
+  low: number;
+  stutter: number;
+  wide: boolean;
+}
+
+export interface Baseline {
+  itemId: number;
+  game: string;
+  sessions: number;
+  needed: number;
+  avgFps: number | null;
+  floor: NoiseFloor | null;
 }
 
 export interface PerfFinding {
@@ -307,6 +330,8 @@ export interface PerfReport {
   blackBox?: BlackBox | null;
   /** "ok" | "not_enabled" | "missing" | "failed"; empty or missing in older reports. */
   frameTiming?: string;
+  /** Measured automatically during normal play. */
+  auto?: boolean;
 }
 
 export type ProofVerdict = "helped" | "no_change" | "worse" | "not_enough";
@@ -421,6 +446,7 @@ export const api = {
   perfStatus: () => invoke<PerfLive | null>("perf_status"),
   perfReports: () => invoke<PerfReport[]>("perf_reports"),
   perfDeleteReport: (id: number) => invoke<void>("perf_delete_report", { id }),
+  perfBaselines: () => invoke<Baseline[]>("perf_baselines"),
   optimizerRunScanCommand: () => invoke<CommandOutput>("optimizer_run_scan_command"),
 };
 

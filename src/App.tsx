@@ -129,6 +129,8 @@ export default function App() {
       listen<PerfDone>("perf-done", ({ payload }) => {
         const st = useStore.getState();
         st.set({ perfLive: null, perfVersion: st.perfVersion + 1 });
+        // Background sessions during normal play update the list quietly.
+        if (payload.auto) return;
         if (payload.reportId != null) {
           const id = payload.reportId;
           const view = () => useStore.getState().set({ view: "module:optimizer", perfOpen: id });

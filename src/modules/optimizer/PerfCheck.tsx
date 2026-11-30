@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, ChevronRight, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Section } from "../../views/SettingsView";
-import { api, errorText, type BlackBox, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings } from "../../lib/api";
+import { Toggle } from "../../components/LaunchProfileModal";
+import { api, errorText, type Baseline, type BlackBox, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore } from "../../lib/store";
 
@@ -49,6 +50,7 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
   const [proofs, setProofs] = useState<ProofResult[]>([]);
+  const [baselines, setBaselines] = useState<Baseline[]>([]);
   const loadProofs = () => api.proofResults().then(setProofs).catch(() => {});
 
   const games = useMemo(
@@ -69,6 +71,7 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
       .then(setReports)
       .catch((e) => toast(`Couldn't load past checks: ${errorText(e)}`, "error"));
     loadProofs();
+    api.perfBaselines().then(setBaselines).catch(() => {});
   }, [version, toast]);
 
   useEffect(() => {
@@ -144,6 +147,8 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
         </div>
       )}
 
+      <NormalRange baselines={baselines} />
+
       {proofs.length > 0 && <ProofList proofs={proofs} reload={loadProofs} />}
 
       {shown.length > 0 && (
@@ -164,7 +169,7 @@ function LiveCard({ live }: { live: PerfLive }) {
   const progress = Math.min(1, live.measuredS / GOOD_S);
 
   const finish = async () => {
-    if (live.phase !== "waiting" && live.measuredS < MIN_S && !confirm) {
+    if (!live.auto && live.phase !== "waiting" && live.measuredS < MIN_S && !confirm) {
       setConfirm(true);
       return;
     }
@@ -178,7 +183,8 @@ function LiveCard({ live }: { live: PerfLive }) {
   };
 
   let status: string;
-  if (live.phase === "waiting") status = `Waiting for ${live.game} to start… Launchers and updates can take a minute.`;
+  if (live.auto) status = "Measuring in the background while you play. Nothing to do: just play.";
+  else if (live.phase === "waiting") status = `Waiting for ${live.game} to start… Launchers and updates can take a minute.`;
   else if (live.phase === "warming") status = "Game started. Skipping the first few seconds of loading…";
   else if (live.measuredS < MIN_S) status = "Measuring. Keep playing: at least 2 minutes are needed for a result.";
   else if (live.measuredS < GOOD_S) status = "Enough for a first result. A few more minutes makes it more reliable.";
@@ -196,11 +202,13 @@ function LiveCard({ live }: { live: PerfLive }) {
       <div className="flex items-center gap-3">
         <Activity size={17} className="shrink-0 animate-pulse text-accent-300" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13.5px] font-medium text-zinc-100">Checking {live.game}</div>
+          <div className="truncate text-[13.5px] font-medium text-zinc-100">
+            {live.auto ? "Measuring" : "Checking"} {live.game}
+          </div>
           <div className="text-[12.5px] text-zinc-400">{status}</div>
         </div>
         <button className="btn !py-1 text-[12px]" onClick={finish} disabled={stopping}>
-          {stopping ? <Loader2 size={13} className="animate-spin" /> : <Square size={12} />} Finish check
+          {stopping ? <Loader2 size={13} className="animate-spin" /> : <Square size={12} />} {live.auto ? "Stop measuring" : "Finish check"}
         </button>
       </div>
 
@@ -272,6 +280,7 @@ function ReportRow({ r, proofs, open, onToggle, onDelete }: { r: PerfReport; pro
       <button className="flex w-full items-center gap-3 px-4 py-2.5 text-left" onClick={onToggle} aria-expanded={open}>
         <VerdictIcon v={r.verdict} />
         <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-200">{r.game}</span>
+        {r.auto && <span className="text-[11px] text-zinc-500">While playing</span>}
         <span className="text-[12px] text-zinc-300">{VERDICT_LABEL[r.verdict]}</span>
         <span className="w-24 text-right text-[11.5px] text-zinc-500">{formatRelative(r.createdAt)}</span>
         <ChevronDown size={14} className={`text-zinc-500 transition-transform ${open ? "" : "-rotate-90"}`} />
@@ -814,6 +823,42 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Opt-in background measuring, and what's known about each game's normal range. */
+function NormalRange({ baselines }: { baselines: Baseline[] }) {
+  const on = useStore((s) => s.settings.measureGames);
+  const save = useStore((s) => s.saveSettings);
+  const shown = baselines.filter((b) => b.sessions > 0);
+  return (
+    <div className="grid gap-2">
+      <Toggle
+        checked={on}
+        onChange={(v) => save({ measureGames: v })}
+        label="Measure my games while I play"
+        detail="When you start a game from FX Launcher or the dock, it's measured quietly in the background, the same way as Play & check, with nothing added to the game. After 3 sessions of 3 minutes or more, FX knows the game's normal ups and downs, so it can tell whether a change really helped. Measuring uses about 1 to 2% of the processor. It needs frame timing, which Check my PC sets up. Games started from another launcher aren't measured."
+      />
+      {shown.length > 0 && (
+        <div className="grid gap-1 rounded-xl bg-white/[0.03] px-4 py-2.5 text-[12.5px] inner-line">
+          {shown.map((b) => (
+            <div key={b.itemId} className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-zinc-200">{b.game}:</span>
+              {b.floor && b.avgFps != null ? (
+                <span className="text-zinc-400">
+                  usually about {Math.round(b.avgFps)} FPS, give or take {Math.round(b.floor.fps * 100)}% between sessions
+                  {b.floor.wide ? " (varies a lot, so only big changes show up)" : ""}.
+                </span>
+              ) : (
+                <span className="text-zinc-400">
+                  learning its normal range, {Math.min(b.sessions, b.needed)} of {b.needed} sessions.
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

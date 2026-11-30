@@ -78,6 +78,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appearance: DEFAULT_APPEARANCE,
   checkForUpdates: true,
   dock: DEFAULT_DOCK,
+  measureGames: false,
 };
 
 let toastId = 1;

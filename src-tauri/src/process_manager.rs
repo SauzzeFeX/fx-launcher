@@ -102,6 +102,7 @@ fn run_session(app: &AppHandle, item: Item) {
     let child_pid = match spawn_target(&item) {
         Ok(pid) => {
             crate::modules::perfcheck::launched(item.id);
+            crate::modules::perfcheck::auto_start(app, &item);
             pid
         }
         Err(e) => {

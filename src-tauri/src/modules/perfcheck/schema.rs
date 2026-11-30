@@ -121,6 +121,8 @@ mod tests {
             frame_timing: "ok".into(),
             fingerprint: None,
             black_box: None,
+            frames_v: 2,
+            auto: false,
         }
     }
 
