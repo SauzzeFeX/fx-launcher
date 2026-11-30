@@ -26,7 +26,7 @@ pub const MIN_AFTER: usize = 2;
 pub const TRACKED: &[&str] = &["gamemode", "gamedvr", "gpupref", "boost"];
 /// Changes FX notices on its own between sessions. Judged the same way, but
 /// FX didn't make them, so it can't undo them.
-pub const NOTICED: &[&str] = &["noticed_driver", "noticed_windows", "noticed_game", "noticed_settings", "noticed_addons"];
+pub const NOTICED: &[&str] = &["noticed_driver", "noticed_windows", "noticed_game", "noticed_settings", "noticed_addons", "noticed_apps"];
 
 /// What else about the PC could explain a difference.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -309,6 +309,28 @@ pub fn noticed_addons(older: &Report, prev: &Report, r: &Report) -> Option<Strin
     (!parts.is_empty()).then(|| format!("Addons changed in {}: {}", r.game, parts.join("; ")))
 }
 
+/// Known apps (`perfcheck::apps`) closed or newly running beside the game
+/// between `older` and `prev`, once `r` had the same apps: Discord open one
+/// evening isn't a change. The change dates from `prev`.
+pub fn noticed_apps(older: &Report, prev: &Report, r: &Report) -> Option<String> {
+    let (Some(o), Some(p), Some(n)) = (&older.apps, &prev.apps, &r.apps) else { return None };
+    if p != n {
+        return None;
+    }
+    fn diff<'a>(a: &'a [String], b: &[String]) -> Vec<&'a str> {
+        a.iter().filter(|x| !b.contains(x)).map(String::as_str).collect()
+    }
+    let (closed, opened) = (diff(o, p), diff(p, o));
+    let mut parts = Vec::new();
+    if !closed.is_empty() {
+        parts.push(format!("{} closed", crate::wow_config::list(&closed)));
+    }
+    if !opened.is_empty() {
+        parts.push(format!("{} running", crate::wow_config::list(&opened)));
+    }
+    (!parts.is_empty()).then(|| format!("Played {} with {}", r.game, parts.join(" and ")))
+}
+
 /// A change noticed at the end of a session.
 #[derive(Debug, PartialEq)]
 pub struct Noticed {
@@ -341,6 +363,9 @@ pub fn changes_since(past: &[Report], r: &Report, this: Option<i64>) -> Vec<Noti
     if let [p, older] = game[..] {
         if let Some(label) = noticed_addons(older, p, r) {
             out.push(Noticed { kind: "noticed_addons", label, item_id: Some(r.item_id), at: p.created_at });
+        }
+        if let Some(label) = noticed_apps(older, p, r) {
+            out.push(Noticed { kind: "noticed_apps", label, item_id: Some(r.item_id), at: p.created_at });
         }
     }
     out
@@ -543,6 +568,9 @@ fn caveat(fix: &str, before: &[&Report], after: &[&Report]) -> Option<String> {
             what.push("the game's graphics settings");
         }
     }
+    if fix != "noticed_apps" && (apps_swapped(before, after) || apps_swapped(after, before)) {
+        what.push("the apps running beside the game");
+    }
     let fp = |rs: &[&Report]| rs.iter().rev().find_map(|r| r.fingerprint.clone());
     let (Some(a), Some(b)) = (fp(before), fp(after)) else {
         return also_changed(&what);
@@ -564,6 +592,14 @@ fn caveat(fix: &str, before: &[&Report], after: &[&Report]) -> Option<String> {
         what.push("the game version");
     }
     also_changed(&what)
+}
+
+/// An app ran in every session of `a` and in none of `b`. Apps that come and
+/// go from session to session aren't a change.
+fn apps_swapped(a: &[&Report], b: &[&Report]) -> bool {
+    let has = |r: &Report, x: &str| r.apps.as_ref().map(|v| v.iter().any(|y| y == x));
+    let Some(first) = a.first().and_then(|r| r.apps.as_ref()) else { return false };
+    !b.is_empty() && first.iter().any(|x| a.iter().all(|r| has(r, x) == Some(true)) && b.iter().all(|r| has(r, x) == Some(false)))
 }
 
 fn also_changed(what: &[&str]) -> Option<String> {
@@ -805,6 +841,34 @@ mod tests {
         let mut off = with_addons(1, &["Details"]);
         off.addons.as_mut().unwrap().profiler_on = false;
         assert_eq!(noticed_addons(&off, &with_addons(2, &plater), &with_addons(3, &plater)), None);
+    }
+
+    fn with_apps(id: i64, names: &[&str]) -> Report {
+        let mut r = rep(id, 7, id * 10, 100.0, 70.0, 1.0);
+        r.apps = Some(names.iter().map(|s| s.to_string()).collect());
+        r
+    }
+
+    #[test]
+    fn apps_count_once_the_change_held_two_sessions() {
+        let (a, b, c) = (with_apps(1, &["Discord", "OBS"]), with_apps(2, &["OBS", "Overwolf"]), with_apps(3, &["OBS", "Overwolf"]));
+        assert_eq!(noticed_apps(&a, &b, &c).as_deref(), Some("Played G with Discord closed and Overwolf running"));
+        assert_eq!(noticed_apps(&a, &with_apps(2, &["OBS"]), &with_apps(3, &["OBS"])).as_deref(), Some("Played G with Discord closed"));
+        // Back to the old set, nothing changed, or an older report without the list.
+        assert_eq!(noticed_apps(&a, &b, &with_apps(3, &["Discord", "OBS"])), None);
+        assert_eq!(noticed_apps(&b, &c, &with_apps(4, &["OBS", "Overwolf"])), None);
+        assert_eq!(noticed_apps(&rep(1, 7, 10, 100.0, 70.0, 1.0), &b, &c), None);
+        // The caveat names them for other changes, not for this one.
+        assert!(caveat("gamedvr", &[&a], &[&b]).unwrap().starts_with("The apps running beside the game also changed"));
+        assert_eq!(caveat("noticed_apps", &[&a], &[&b]), None);
+        assert_eq!(caveat("gamedvr", &[&rep(1, 7, 10, 100.0, 70.0, 1.0)], &[&b]), None);
+        // Discord in one "before" session only: it comes and goes, so not a change.
+        let obs = with_apps(4, &["OBS"]);
+        assert_eq!(caveat("gamedvr", &[&a, &obs], &[&obs]), None);
+        assert!(caveat("gamedvr", &[&obs, &obs], &[&with_apps(5, &[]), &with_apps(6, &[])]).is_some());
+        // Registered by changes_since, dated from the first session without Discord.
+        let n = changes_since(&[a, b.clone(), c.clone()], &c, Some(3));
+        assert_eq!(n, [Noticed { kind: "noticed_apps", label: "Played G with Discord closed and Overwolf running".into(), item_id: Some(7), at: 20 }]);
     }
 
     #[test]

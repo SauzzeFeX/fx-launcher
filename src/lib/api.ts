@@ -371,6 +371,8 @@ export interface PerfReport {
   warmUp?: string | null;
   /** FPS change from the first to the last third of a long session. Shown only. */
   drift?: Drift | null;
+  /** Known overlay and background apps that ran beside the game for a minute or more. Missing in older reports. */
+  apps?: string[] | null;
 }
 
 export interface Drift {

@@ -140,6 +140,8 @@ mod tests {
             game_settings: Some([("graphicsviewdistance".to_string(), "1".to_string())].into()),
             warm_up: Some(secret.into()),
             drift: None,
+            // So does the list of apps that ran beside the game.
+            apps: Some(vec!["Discord".into()]),
         }
     }
 
@@ -153,7 +155,7 @@ mod tests {
         }
         assert_eq!(keys.len(), ALLOWED.len());
         let text = json.to_string();
-        for bad in ["someone", "SecretGame", "Users", "1700000000", "\"42\"", ":42,", "-61", "7.5", "4321", "26200"] {
+        for bad in ["someone", "SecretGame", "Users", "1700000000", "\"42\"", ":42,", "-61", "7.5", "4321", "26200", "Discord"] {
             assert!(!text.contains(bad), "{bad} leaked: {text}");
         }
         assert_eq!(json["sessionMin"], 30);

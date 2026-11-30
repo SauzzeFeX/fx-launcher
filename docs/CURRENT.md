@@ -92,8 +92,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W1 | Wi-Fi passive sensing (signal, resends, background scans) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | done | See PAST.md. Live readings unverified until W0 (radio off here) |
 | C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | done | See PAST.md. Not checked by eye (no screenshots here) |
 | A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | done | See PAST.md |
-| A7 | Overlay and interferer inventory per session (process list, overlay settings) | active | Swap-chain heuristic only after a real capture shows it works |
-| C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | pending | |
+| A7 | Overlay and interferer inventory per session (process list, overlay settings) | done | See PAST.md. Overlay settings not read (needs the user's OK). Swap-chain heuristic only after a real capture shows it works |
+| C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | active | |
 | C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | pending | |
 | A4 | Stutter labels in the black box | pending | Display only, synthetic tests; no kernel trace until real sessions exist |
 | A5 | Workload regimes | pending | Shadow only; doesn't replace the `proof.rs` floor |

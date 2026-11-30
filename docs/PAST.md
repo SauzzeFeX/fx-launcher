@@ -2,6 +2,15 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## A7 Apps running beside the game (2026-11-30)
+- **Each session lists known overlay, capture, peripheral and animated-wallpaper apps** that ran beside the game for 60 counted seconds or more (`perfcheck/apps.rs`, about 30 programs under fixed labels: Steam overlay, Discord, NVIDIA overlay, AMD Software, RivaTuner, MSI Afterburner, Overwolf, Medal, OBS, Streamlabs, Xbox Game Bar, EA app overlay, Razer Cortex, iCUE, G HUB, Synapse, SignalRGB, OpenRGB, NZXT CAM, SteelSeries GG, Nahimic, Wallpaper Engine, Lively). Read from the process names FX already takes each second: no handles, nothing opened. Only fixed labels are stored, so no free text from the PC; kept off the upload summary (schema test).
+- `Report.apps`: None in older reports, and when the process list was read for under 60 seconds (so "none ran" is never claimed unseen).
+- **Report:** one line, "Also running while you played: …", saying that isn't proof they slowed the game. No advice to close anything.
+- **"Did it help?"** registers `noticed_apps` ("Played G with Discord closed") when the set changed and held two sessions of that game in a row, dated from the first. The "other changes" caveat names the apps only when one ran in every session on one side and in none on the other.
+- Tests: `only_known_apps_seen_long_enough_are_listed` (incl. the 59/60 s boundary and unknown), `apps_count_once_the_change_held_two_sessions`; schema privacy test.
+- Sonnet review: no blocking bugs. Fixed: a session without a readable process list read as "no apps"; the caveat fired on apps that come and go; the report line over-promised; dropped `lightingservice.exe` (generic name, mislabel risk).
+- Not done: **overlay settings** (e.g. whether Discord's in-game overlay is switched on). That means reading other apps' own settings files, which needs your OK. Known limits: the 60 s threshold is absolute, so an app near it can flip between sessions; AMD Software's service runs on most Radeon PCs all the time; the AMD overlay's own program name is unverified.
+
 ## A2 Change ledger (2026-11-30)
 - **FX notices changes it didn't make** and judges them in "Did it help?" like its own fixes (`proof::changes_since`, called after a full session is saved): graphics driver updated, Windows updated (build + update number, new `Fingerprint.windows`), game updated, the game's graphics settings changed, addons added or removed. The entry is labelled "FX noticed this change; it didn't make it."
 - **Compared with:** PC-wide changes with the last full session of any game; game changes with that game's last full session. Empty old values (older reports) are never a change. Driver changes count only when a driver was replaced, not added.

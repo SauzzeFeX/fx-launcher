@@ -387,6 +387,13 @@ function ReportView({
         </p>
       )}
 
+      {r.apps && r.apps.length > 0 && (
+        <p className="text-small text-zinc-500">
+          Also running while you played: {r.apps.join(", ")}. That isn't proof they slowed the game. If this list changes and stays
+          changed, FX notices and compares the sessions under Changes.
+        </p>
+      )}
+
       {other.length > 0 && (
         <div className="grid gap-2">
           <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Also found</div>

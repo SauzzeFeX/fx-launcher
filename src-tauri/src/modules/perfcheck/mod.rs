@@ -4,6 +4,7 @@
 //! It only reads system-wide counters (see `sys`); nothing is injected into
 //! or changed in the game, and playtime tracking / boost reverts are untouched.
 
+pub mod apps;
 pub mod blackbox;
 pub mod frames;
 pub mod schema;
@@ -386,6 +387,10 @@ pub struct Report {
     /// FPS changed between the start and the end of the session. Shown only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift: Option<Drift>,
+    /// Known overlay and background apps that ran beside the game for a
+    /// minute or more (`apps`). None in reports from before FX looked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apps: Option<Vec<String>>,
 }
 
 /// How the last third of a long session compared with the first third.
@@ -466,6 +471,8 @@ pub struct Ctx {
     pub bg_cpu: HashMap<String, f64>,
     pub bg_gpu: HashMap<String, f64>,
     pub bg_samples: u32,
+    /// Known overlay and background apps, over the same seconds.
+    pub apps: apps::Seen,
     pub created_at: i64,
     pub session_s: u32,
     pub frame_timing: String,
@@ -818,6 +825,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         game_settings: None,
         warm_up: None,
         drift: drift(samples, &counted),
+        apps: ctx.apps.list(),
     }
 }
 
@@ -1443,6 +1451,9 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
             s.top_bg = by_name.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, v)| (n.to_string(), v as f32));
             if count_bg && s.rendering {
                 ctx.bg_samples += 1;
+                if snap.is_some() {
+                    ctx.apps.add(names.values().map(String::as_str));
+                }
                 for (n, v) in bg_cpu_now {
                     *ctx.bg_cpu.entry(n).or_default() += v;
                 }
