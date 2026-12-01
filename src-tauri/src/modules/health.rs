@@ -751,6 +751,8 @@ const GPU_PREF_PATH: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 pub enum RegVal {
     Dword(u32),
     Sz(String),
+    /// Raw REG_BINARY bytes (debloat's startup switches).
+    Binary(Vec<u8>),
 }
 
 /// One HKCU value as it was before a fix changed it. `prev: None` means it
@@ -807,27 +809,52 @@ fn planned_writes(id: &str, db: &Db) -> Result<Vec<(String, String, RegVal)>> {
     })
 }
 
-fn read_val(base: &RegKey, path: &str, name: &str) -> Option<RegVal> {
+/// `read_val` found a type it doesn't model; such a value is left alone.
+pub(crate) fn is_unsupported(v: &RegVal) -> bool {
+    matches!(v, RegVal::Sz(s) if s == "\u{0}unsupported")
+}
+
+/// Every value a Health fix can write, so debloat never keeps a second
+/// undo record for the same value. `gpupref` writes one value per game
+/// under its own key, so "*" stands for all of them.
+#[cfg(test)]
+pub(crate) fn fixed_writes() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (r"Software\Microsoft\GameBar", "AutoGameModeEnabled"),
+        (r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "HistoricalCaptureEnabled"),
+        (r"Control Panel\Mouse", "MouseSpeed"),
+        (r"Control Panel\Mouse", "MouseThreshold1"),
+        (r"Control Panel\Mouse", "MouseThreshold2"),
+        (GPU_PREF_PATH, "*"),
+    ]
+}
+
+pub(crate) fn read_val(base: &RegKey, path: &str, name: &str) -> Option<RegVal> {
     let k = base.open_subkey(path).ok()?;
     let raw = k.get_raw_value(name).ok()?;
     match raw.vtype {
         winreg::enums::REG_DWORD => k.get_value::<u32, _>(name).ok().map(RegVal::Dword),
         winreg::enums::REG_SZ => k.get_value::<String, _>(name).ok().map(RegVal::Sz),
+        winreg::enums::REG_BINARY => Some(RegVal::Binary(raw.bytes.into_owned())),
         // Some other type we don't model: refuse rather than lose it on undo.
         _ => Some(RegVal::Sz(String::from("\u{0}unsupported"))),
     }
 }
 
-fn write_val(base: &RegKey, path: &str, name: &str, v: &RegVal) -> Result<()> {
+pub(crate) fn write_val(base: &RegKey, path: &str, name: &str, v: &RegVal) -> Result<()> {
     let (k, _) = base.create_subkey(path)?;
     match v {
         RegVal::Dword(d) => k.set_value(name, d)?,
         RegVal::Sz(s) => k.set_value(name, s)?,
+        RegVal::Binary(b) => k.set_raw_value(
+            name,
+            &winreg::RegValue { bytes: std::borrow::Cow::Borrowed(b), vtype: winreg::enums::REG_BINARY },
+        )?,
     }
     Ok(())
 }
 
-fn restore(base: &RegKey, backups: &[Backup]) -> Result<()> {
+pub(crate) fn restore(base: &RegKey, backups: &[Backup]) -> Result<()> {
     let mut errs = Vec::new();
     for b in backups.iter().rev() {
         let r = match &b.prev {
@@ -859,7 +886,7 @@ fn apply_with(base: &RegKey, db: &Db, id: &str, writes: &[(String, String, RegVa
         // Keep the very first original if the fix is applied again.
         if !entry.iter().any(|b| &b.path == path && &b.name == name) {
             let prev = read_val(base, path, name);
-            if prev == Some(RegVal::Sz(String::from("\u{0}unsupported"))) {
+            if prev.as_ref().is_some_and(is_unsupported) {
                 return Err(anyhow!("{path}\\{name} has an unexpected type, so it was left alone"));
             }
             entry.push(Backup { path: path.clone(), name: name.clone(), prev });
@@ -999,6 +1026,17 @@ mod tests {
     fn unknown_fix_is_refused() {
         let db = Db::open_in_memory().unwrap();
         assert!(planned_writes("format-c", &db).is_err());
+    }
+
+    #[test]
+    fn fixed_writes_lists_every_static_fix() {
+        let db = Db::open_in_memory().unwrap();
+        let known = fixed_writes();
+        for id in ["gamemode", "gamedvr", "mouseaccel"] {
+            for (path, name, _) in planned_writes(id, &db).unwrap() {
+                assert!(known.iter().any(|(p, n)| *p == path && *n == name), "{id}: {path}/{name} missing from fixed_writes");
+            }
+        }
     }
 
     /// Read-only: runs the real scan and prints it. `cargo test scan_smoke -- --ignored --nocapture`

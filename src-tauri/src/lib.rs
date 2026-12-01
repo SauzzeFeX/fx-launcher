@@ -65,6 +65,11 @@ fn apply_window_effect(window: &tauri::WebviewWindow) -> String {
 }
 
 pub fn run() {
+    // FX started as its own administrator helper (Debloat): do that job and
+    // exit before anything else opens, the database included.
+    if let Some(code) = modules::debloat::admin::entry() {
+        std::process::exit(code);
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -162,6 +167,13 @@ pub fn run() {
             commands::optimizer_get_config,
             commands::optimizer_save_config,
             commands::health_scan,
+            modules::debloat::cmds::debloat_scan,
+            modules::debloat::cmds::debloat_apply,
+            modules::debloat::cmds::debloat_undo,
+            modules::debloat::cmds::debloat_apps,
+            modules::debloat::cmds::debloat_remove_apps,
+            modules::debloat::cmds::debloat_reinstall_app,
+            modules::debloat::cmds::debloat_open_store,
             commands::health_apply_fix,
             commands::health_undo_fix,
             commands::proof_results,

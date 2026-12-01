@@ -31,8 +31,8 @@ Designs for gated phases and ideas that are not approved yet. Approved work live
   - a per-game what-if model;
   - opt-in fleet priors for cold-start baselines.
 
-## Proposed plan: ideas + GUI pass (Fable, awaiting OK)
-Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a review of the frontend. Nothing here is approved; the user confirms before any of it is built. Nothing needs a game launch.
+## Plan: ideas + GUI pass (Fable, approved 2026-11-30)
+Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a review of the frontend. Approved 2026-11-30; it runs after W4, phase by phase. Phase 4 items still need the user's decisions. Nothing needs a game launch.
 
 **Phase 0, see it (first).**
 1. Fixture gallery (M): a dev-only route renders the real pages and the dock over `@tauri-apps/api/mocks` with fixture states (empty, learning, healthy, worse with undo, live, load failures). Headless Edge screenshots at two widths, Performance Mode on and off. Absent from release builds.
@@ -59,3 +59,23 @@ Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a revie
 14. User decisions: rename the page to "Performance"; move Game boost and Advanced tools off Health; an app-wide "Measuring" chip (no FPS); a per-game timeline; a warm-up hint before Play. A live sparkline is not recommended.
 
 **Top GUI/UX ideas by value for effort:** palette verbs (Raycast style); "usual" under every number (Steam Deck, NVIDIA App); change receipts linking to the proof rail (Linear, Arc); a quiet "Measuring" chip (Game Bar); a per-game timeline.
+
+## Debloat toolset (approved 2026-11-30, being built)
+The user approved the recommended approach on 2026-11-30: a Debloat page under Tools, per-user app removal only (no all-users deprovisioning), admin items in one batch behind one Windows prompt.
+
+**How it works.** Scan (read only) → preview (what changes, what you'll notice, what might break) → apply → undo to the exact prior value. Code: `src-tauri/src/modules/debloat/`, `src/modules/debloat/`, `src/lib/debloatApi.ts`.
+- Every registry value FX changes is backed up (value, type, or "not set") before the write, with the Windows build and edition. One undo record per value: no debloat item writes a value that a Health fix writes (a test checks this).
+- **Drift:** each scan re-reads what FX changed. Anything changed back is shown with "turn off again" and, if Windows was updated since, says so.
+- **Gating:** Win11-only items are hidden below build 22000 (ProductName says "Windows 10" on Win11, so the build decides). Policies that only Enterprise/Education honour are never offered. Policies on Windows Home get a "may have no effect" note.
+- **Admin batch:** FX relaunches its own exe elevated with a request file and its SHA-256 on the command line. The elevated side never opens FX's database, applies only catalog items (ids only; undo values are checked against the catalog's keys, types and ranges) and writes per-user policies to `HKEY_USERS\<SID>` so an over-the-shoulder admin can't redirect them. It makes a restore point first when System Protection is on (Windows allows one a day; a recent one is reused). The unelevated side keeps all bookkeeping and re-reads every item afterwards.
+- **Apps:** per-user `Remove-AppxPackage` from an allowlist; never-touch names (Xbox app, Xbox Identity Provider, Gaming Services, Game Bar, Xbox TCUI/speech overlay, Store, App Installer, Edge/WebView2) are refused in code. Reinstall: `Add-AppxPackage -RegisterByFamilyName` while Windows still has the package, otherwise the Store page.
+
+**Never offered:** Xbox services and apps, Store, App Installer, Edge/WebView2/edgeupdate, XblGameSaveTask, the global background-apps policy, HAGS, Memory Integrity, hosts file, Defender, UCPD, IFEO, firewall blocks, TaskbarDa (UCPD blocks it), Ent/Edu-only policies, all-users deprovisioning.
+
+**Deferred from the approved list (decide later):**
+- F02 Game DVR capture off (`GameConfigStore\GameDVR_Enabled`, `GameDVR\AppCaptureEnabled`): Health already turns off background recording; this would also remove Game Bar capture, so it needs its own wording.
+- F05 per-game fullscreen optimizations off (`AppCompatFlags\Layers`): a per-game compatibility fix; it belongs on a game's page, not in debloat.
+- F06 optimizations for windowed games (`DirectXUserGlobalSettings` `SwapEffectUpgradeEnable=1;`): the registry path is from memory and absent on the dev PC; verify before offering.
+- Per-app "background activity off" for listed apps (`BackgroundAccessApplications\<family>`): how well Windows 11 still honours this key is unverified; removing the app covers the common case.
+
+**Unverified until the user runs it:** the admin batch (UAC, restore point, services, tasks, HKLM startup items) and real app removal were only tested against scratch keys and parsers on the dev PC.

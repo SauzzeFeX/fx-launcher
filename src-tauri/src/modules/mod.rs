@@ -3,6 +3,7 @@
 //! the game starts, and handed back to `on_after_exit` so the change can be
 //! reverted, even if the launcher crashed in between.
 
+pub mod debloat;
 pub mod health;
 pub mod optimizer;
 pub mod perfcheck;
