@@ -138,7 +138,7 @@ export default function LaunchProfileModal() {
           onChange={setOptimize}
           icon={<Zap size={16} className="text-accent2-300" />}
           label="Game boost"
-          detail="While this game plays: High Performance power plan (if turned on under Performance, Game boost) and your before/after commands. Everything is put back when it closes."
+          detail="While this game plays: High Performance power plan (if turned on under PC Health, Game boost) and your before/after commands. Everything is put back when it closes."
         />
         {item && kind === "game" && <Fullscreen item={item} />}
       </div>

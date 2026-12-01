@@ -293,7 +293,7 @@ function Results({ results, onClose }: { results: SpaceOutcome[]; onClose: () =>
           </span>
         </p>
       ))}
-      <p className="text-small text-zinc-500">Each one is listed under Changes on the Performance page.</p>
+      <p className="text-small text-zinc-500">Each one is listed under Changes on the PC Health page.</p>
       <button className="btn !py-1 text-small justify-self-start" onClick={onClose}>
         OK
       </button>

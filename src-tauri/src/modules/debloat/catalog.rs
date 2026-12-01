@@ -676,7 +676,7 @@ pub const MYTHS: &[Myth] = &[
     },
     Myth {
         title: "Turn off Game Mode",
-        why: "Game Mode on is the Windows default and gives the game priority. Check my PC, on the Performance page, offers to turn it back on if it's off.",
+        why: "Game Mode on is the Windows default and gives the game priority. Check my PC, on the PC Health page, offers to turn it back on if it's off.",
     },
     Myth {
         title: "Turn off fullscreen optimizations for every game",

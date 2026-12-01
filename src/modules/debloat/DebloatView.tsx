@@ -130,7 +130,7 @@ export default function DebloatView() {
         <p className="text-small text-zinc-500">
           Looking for gaming fixes? The{" "}
           <button className="text-accent-300 hover:underline" onClick={() => useStore.getState().set({ view: "module:optimizer" })}>
-            Performance
+            PC Health
           </button>{" "}
           page has those.
         </p>
@@ -639,7 +639,7 @@ function SkipPanel({ scan }: { scan: DebloatScan }) {
         ))}
       </div>
       <p className="px-1 text-small text-zinc-500">
-        Every change FX makes is listed on the Performance page, under Changes.
+        Every change FX makes is listed on the PC Health page, under Changes.
       </p>
     </Section>
   );

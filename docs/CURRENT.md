@@ -24,7 +24,7 @@ Three files:
   - `npx tsc --noEmit -p .`
   - `node scripts/audit-imports.mjs`
 
-- **Words (2026-11-30, Phase 1 item 3):** a **bottleneck check** is what FX runs on a game, from **Play & check** or in the background; a **measured session** is its result. The toggle stays **Measure my games while I play** (README and PRIVACY quote it). Dates: `formatRelative` for "how long ago", `formatWhen` for when something happened. Since 2026-11-30 (Phase 4 A): the page is **Performance** (sidebar, heading, dock action); **PC health** is its first tab and **Check my PC** that tab's button. "Performance" is the page and "Performance Mode" the setting; never shorten either. The Debloat and Free up space files were brought in line in 4b4b2e1 (busy texts say "A bottleneck check is running."); `commands.rs` still says "A performance check is running." at the remove-game and fix refusals.
+- **Words (2026-11-30, Phase 1 item 3):** a **bottleneck check** is what FX runs on a game, from **Play & check** or in the background; a **measured session** is its result. The toggle stays **Measure my games while I play** (README and PRIVACY quote it). Dates: `formatRelative` for "how long ago", `formatWhen` for when something happened. Since 2026-12-01 (Marquee step 7): the page is **PC Health** (top tab, heading, dock action, README, PRIVACY; it was "Performance" from 2026-11-30); **PC health** is its first tab and **Check my PC** that tab's button. Debloat and Free up space are linked from the top of PC Health and link back. "PC Health" is the page and "Performance Mode" the setting; never shorten either. The Debloat and Free up space files were brought in line in 4b4b2e1 (busy texts say "A bottleneck check is running."); `commands.rs` still says "A performance check is running." at the remove-game and fix refusals.
 
 ## User decisions
 **Ground rules**
@@ -72,7 +72,7 @@ Three files:
     - DSCP tagging (admin, and it rewrites the game's packet headers);
     - automatic adapter-property changes (advice only);
     - pinging the gateway during play (self-test only).
-  - **Navigation:** Health / Sessions / Changes / Network under Performance; Game boost (power plan, boosted games, Advanced tools) became a fifth tab on 2026-11-30.
+  - **Navigation:** top tabs Library / Apps / PC Health / Appearance, with search and a Settings gear (2026-12-01; the sidebar is gone). PC Health's tabs: PC health / Game sessions / Changes / Network / Game boost.
   - **Calm mode:** animations pause automatically while FX is hidden or a game it launched is running.
   - **Live display:** no live sparkline; the "one small live FPS line" decision stands.
   - **`NEXUS_*` variables:** keep the names, and add `FX_*` copies.
@@ -290,7 +290,7 @@ Passing these checks shows observed compatibility only; it is not proof that an 
   - "Usually" lines compare a report with the game's normal range now, not as it was when the report was made.
   - A report with five tiles shows 3 + 2 at medium widths.
 - **Phase 1 leftovers (2026-11-30):**
-  - The palette's "Undo last change" covers Windows fixes, per-game boost and per-game fullscreen optimizations. A new per-game change kind must be added to `canUndoHere` in `CommandPalette.tsx`, or the entry hides when it is the newest change.
+  - The palette's "Undo last change" covers Windows fixes, per-game boost and per-game fullscreen optimizations. A new per-game change kind must be added to `canUndoHere` in `Search.tsx` (the palette merged into search on 2026-12-01), or the entry hides when it is the newest change.
   - On the PC page, the optimizer settings and compatibility loads still report failures only as toasts.
-  - The page is "Performance" now; the other session's files were updated in 4b4b2e1 (see Words at the top).
+  - The page is "PC Health" now, in every file (see Words at the top).
 - **Only games started from FX or the dock are measured.** A watcher for games started elsewhere would be new scope.
