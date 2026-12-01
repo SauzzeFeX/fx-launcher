@@ -9,6 +9,7 @@ pub mod health;
 pub mod optimizer;
 pub mod perfcheck;
 pub mod proof;
+pub mod space;
 pub mod wifihold;
 
 use std::collections::HashMap;

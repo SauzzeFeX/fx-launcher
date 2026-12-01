@@ -404,7 +404,7 @@ pub fn focus<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) {
 pub const ADMIN_BLOCKED: &str =
     "FX isn't installed in Program Files, so it can't safely change settings for the whole PC. To use these, uninstall FX, then install it again and choose all users.";
 
-fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
+pub(crate) fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
     unsafe {
@@ -416,7 +416,7 @@ fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
 }
 
 /// `exe` sits inside one of `dirs` (paths already canonical; case ignored).
-fn inside(exe: &Path, dirs: &[PathBuf]) -> bool {
+pub(crate) fn inside(exe: &Path, dirs: &[PathBuf]) -> bool {
     let exe = exe.to_string_lossy().to_lowercase();
     dirs.iter().any(|d| {
         let d = d.to_string_lossy().to_lowercase();

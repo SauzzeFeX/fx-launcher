@@ -175,6 +175,8 @@ pub fn run() {
             modules::debloat::cmds::debloat_reinstall_app,
             modules::debloat::cmds::debloat_open_store,
             modules::debloat::cmds::debloat_start_fresh,
+            modules::space::cmds::space_measure,
+            modules::space::cmds::space_clean,
             commands::health_apply_fix,
             commands::health_undo_fix,
             commands::game_fso_state,
