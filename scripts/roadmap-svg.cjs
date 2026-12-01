@@ -13,12 +13,13 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 // status: done | active | blocked | planned | proposed
 const lanes = [
-  { title: 'Interface', sub: '5 done · 1 proposed', frac: 5 / 6, y: 196, stops: [
+  { title: 'Interface', sub: '6 done · 1 proposed', frac: 6 / 7, y: 196, stops: [
     ['C1', 'done', 'Shared', 'building blocks'],
     ['C2', 'done', 'Four', 'performance tabs'],
     ['C3', 'done', 'Accessibility', '& clear states'],
     ['C4', 'done', 'Motion &', 'calm mode'],
     ['D1', 'done', 'Smoother', 'dock'],
+    ['M', 'done', 'Marquee', 'redesign'],
     ['NEXT', 'proposed', 'Interface', 'polish pass'],
   ]},
   { title: 'Performance insight', sub: '7 done · 1 proposed', frac: 7 / 8, y: 328, stops: [
@@ -82,7 +83,7 @@ const css = `
 let s = '';
 s += `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">\n`;
 s += `<title id="t">FX Launcher roadmap</title>\n`;
-s += `<desc id="d">Four tracks. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
+s += `<desc id="d">Four tracks. Interface: 6 steps done, including the Marquee redesign; a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
 s += `<style>${css}\n</style>\n<defs>
   <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
   <linearGradient id="gt" gradientUnits="userSpaceOnUse" x1="${X0}" y1="0" x2="${X1}" y2="0"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>

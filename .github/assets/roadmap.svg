@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="690" viewBox="0 0 1280 690" role="img" aria-labelledby="t d">
 <title id="t">FX Launcher roadmap</title>
-<desc id="d">Four tracks. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>
+<desc id="d">Four tracks. Interface: 6 steps done, including the Marquee redesign; a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>
 <style>
   .lane { animation: fadeUp .7s ease-out backwards; }
   .pop { transform-box: fill-box; transform-origin: center; animation: pop .55s cubic-bezier(.34,1.56,.64,1) backwards; }
@@ -61,43 +61,48 @@
   <g class="lane" style="animation-delay:0.20s">
     <rect x="24" y="136" width="1232" height="120" rx="18" fill="#ffffff" fill-opacity="0.022" stroke="#ffffff" stroke-opacity="0.06"/>
     <text x="48" y="190" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="650" fill="#fafafa">Interface</text>
-    <text x="48" y="213" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">5 done · 1 proposed</text>
+    <text x="48" y="213" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13" fill="#a1a1aa">6 done · 1 proposed</text>
     <rect x="48" y="224" width="180" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.08"/>
-    <rect class="bar" style="animation-delay:0.50s" x="48" y="224" width="150" height="5" rx="2.5" fill="url(#gl)"/>
-    <line x1="310" y1="196" x2="1014" y2="196" stroke="url(#gt)" stroke-width="4" stroke-linecap="round" class="shine"/>
-    <path class="comet" pathLength="1000" d="M310 196H1014" stroke="#ffffff" stroke-width="4" stroke-linecap="round" fill="none" filter="url(#soft)" style="animation-delay:0.0s"/>
-    <line class="flow" x1="1014" y1="196" x2="1190" y2="196" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
+    <rect class="bar" style="animation-delay:0.50s" x="48" y="224" width="154" height="5" rx="2.5" fill="url(#gl)"/>
+    <line x1="310" y1="196" x2="1043" y2="196" stroke="url(#gt)" stroke-width="4" stroke-linecap="round" class="shine"/>
+    <path class="comet" pathLength="1000" d="M310 196H1043" stroke="#ffffff" stroke-width="4" stroke-linecap="round" fill="none" filter="url(#soft)" style="animation-delay:0.0s"/>
+    <line class="flow" x1="1043" y1="196" x2="1190" y2="196" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
     <g transform="translate(310 196)">
       <g class="pop" style="animation-delay:0.32s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
     <text class="lbl" style="animation-delay:0.32s" x="310" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">C1</text>
     <text class="lbl" style="animation-delay:0.42s" x="310" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="310">Shared</tspan><tspan x="310" dy="17">building blocks</tspan></text>
-    <g transform="translate(486 196)">
+    <g transform="translate(457 196)">
       <g class="pop" style="animation-delay:0.39s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:0.39s" x="486" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">C2</text>
-    <text class="lbl" style="animation-delay:0.49s" x="486" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="486">Four</tspan><tspan x="486" dy="17">performance tabs</tspan></text>
-    <g transform="translate(662 196)">
+    <text class="lbl" style="animation-delay:0.39s" x="457" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">C2</text>
+    <text class="lbl" style="animation-delay:0.49s" x="457" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="457">Four</tspan><tspan x="457" dy="17">performance tabs</tspan></text>
+    <g transform="translate(603 196)">
       <g class="pop" style="animation-delay:0.46s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:0.46s" x="662" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">C3</text>
-    <text class="lbl" style="animation-delay:0.56s" x="662" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="662">Accessibility</tspan><tspan x="662" dy="17">&amp; clear states</tspan></text>
-    <g transform="translate(838 196)">
+    <text class="lbl" style="animation-delay:0.46s" x="603" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">C3</text>
+    <text class="lbl" style="animation-delay:0.56s" x="603" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="603">Accessibility</tspan><tspan x="603" dy="17">&amp; clear states</tspan></text>
+    <g transform="translate(750 196)">
       <g class="pop" style="animation-delay:0.53s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:0.53s" x="838" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">C4</text>
-    <text class="lbl" style="animation-delay:0.63s" x="838" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="838">Motion &amp;</tspan><tspan x="838" dy="17">calm mode</tspan></text>
-    <g transform="translate(1014 196)">
+    <text class="lbl" style="animation-delay:0.53s" x="750" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">C4</text>
+    <text class="lbl" style="animation-delay:0.63s" x="750" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="750">Motion &amp;</tspan><tspan x="750" dy="17">calm mode</tspan></text>
+    <g transform="translate(897 196)">
       <g class="pop" style="animation-delay:0.60s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:0.60s" x="1014" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">D1</text>
-    <text class="lbl" style="animation-delay:0.70s" x="1014" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1014">Smoother</tspan><tspan x="1014" dy="17">dock</tspan></text>
+    <text class="lbl" style="animation-delay:0.60s" x="897" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">D1</text>
+    <text class="lbl" style="animation-delay:0.70s" x="897" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="897">Smoother</tspan><tspan x="897" dy="17">dock</tspan></text>
+    <g transform="translate(1043 196)">
+      <g class="pop" style="animation-delay:0.67s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+    </g>
+    <text class="lbl" style="animation-delay:0.67s" x="1043" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">M</text>
+    <text class="lbl" style="animation-delay:0.77s" x="1043" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1043">Marquee</tspan><tspan x="1043" dy="17">redesign</tspan></text>
     <g transform="translate(1190 196)">
       <circle class="spin" r="17" fill="none" stroke="#f59e0b" stroke-opacity="0.8" stroke-width="1.5" stroke-dasharray="4 5"/>
-      <g class="pop" style="animation-delay:0.67s"><circle r="12" fill="#1c1408" stroke="#f59e0b" stroke-width="2.2"/><circle r="3" fill="#fcd34d"/></g>
+      <g class="pop" style="animation-delay:0.74s"><circle r="12" fill="#1c1408" stroke="#f59e0b" stroke-width="2.2"/><circle r="3" fill="#fcd34d"/></g>
     </g>
-    <text class="lbl" style="animation-delay:0.67s" x="1190" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#fcd34d" letter-spacing="0.5">NEXT</text>
-    <text class="lbl" style="animation-delay:0.77s" x="1190" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1190">Interface</tspan><tspan x="1190" dy="17">polish pass</tspan></text>
+    <text class="lbl" style="animation-delay:0.74s" x="1190" y="170" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#fcd34d" letter-spacing="0.5">NEXT</text>
+    <text class="lbl" style="animation-delay:0.84s" x="1190" y="229" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1190">Interface</tspan><tspan x="1190" dy="17">polish pass</tspan></text>
   </g>
   <g class="lane" style="animation-delay:0.38s">
     <rect x="24" y="268" width="1232" height="120" rx="18" fill="#ffffff" fill-opacity="0.022" stroke="#ffffff" stroke-opacity="0.06"/>
@@ -109,46 +114,46 @@
     <path class="comet" pathLength="1000" d="M310 328H1064" stroke="#ffffff" stroke-width="4" stroke-linecap="round" fill="none" filter="url(#soft)" style="animation-delay:0.9s"/>
     <line class="flow" x1="1064" y1="328" x2="1190" y2="328" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
     <g transform="translate(310 328)">
-      <g class="pop" style="animation-delay:0.74s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
-    </g>
-    <text class="lbl" style="animation-delay:0.74s" x="310" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A1</text>
-    <text class="lbl" style="animation-delay:0.84s" x="310" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="310">Latency &amp;</tspan><tspan x="310" dy="17">frame-gen label</tspan></text>
-    <g transform="translate(436 328)">
       <g class="pop" style="animation-delay:0.81s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:0.81s" x="436" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A3</text>
-    <text class="lbl" style="animation-delay:0.91s" x="436" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="436">Warm-up</tspan><tspan x="436" dy="17">&amp; drift</tspan></text>
-    <g transform="translate(561 328)">
+    <text class="lbl" style="animation-delay:0.81s" x="310" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A1</text>
+    <text class="lbl" style="animation-delay:0.91s" x="310" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="310">Latency &amp;</tspan><tspan x="310" dy="17">frame-gen label</tspan></text>
+    <g transform="translate(436 328)">
       <g class="pop" style="animation-delay:0.88s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:0.88s" x="561" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A2</text>
-    <text class="lbl" style="animation-delay:0.98s" x="561" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="561">Change</tspan><tspan x="561" dy="17">ledger</tspan></text>
-    <g transform="translate(687 328)">
+    <text class="lbl" style="animation-delay:0.88s" x="436" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A3</text>
+    <text class="lbl" style="animation-delay:0.98s" x="436" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="436">Warm-up</tspan><tspan x="436" dy="17">&amp; drift</tspan></text>
+    <g transform="translate(561 328)">
       <g class="pop" style="animation-delay:0.95s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:0.95s" x="687" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A7</text>
-    <text class="lbl" style="animation-delay:1.05s" x="687" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="687">Background</tspan><tspan x="687" dy="17">apps</tspan></text>
-    <g transform="translate(813 328)">
+    <text class="lbl" style="animation-delay:0.95s" x="561" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A2</text>
+    <text class="lbl" style="animation-delay:1.05s" x="561" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="561">Change</tspan><tspan x="561" dy="17">ledger</tspan></text>
+    <g transform="translate(687 328)">
       <g class="pop" style="animation-delay:1.02s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.02s" x="813" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A4</text>
-    <text class="lbl" style="animation-delay:1.12s" x="813" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="813">Stutter</tspan><tspan x="813" dy="17">signs</tspan></text>
-    <g transform="translate(939 328)">
+    <text class="lbl" style="animation-delay:1.02s" x="687" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A7</text>
+    <text class="lbl" style="animation-delay:1.12s" x="687" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="687">Background</tspan><tspan x="687" dy="17">apps</tspan></text>
+    <g transform="translate(813 328)">
       <g class="pop" style="animation-delay:1.09s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.09s" x="939" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A5</text>
-    <text class="lbl" style="animation-delay:1.19s" x="939" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="939">Workload</tspan><tspan x="939" dy="17">types</tspan></text>
-    <g transform="translate(1064 328)">
+    <text class="lbl" style="animation-delay:1.09s" x="813" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A4</text>
+    <text class="lbl" style="animation-delay:1.19s" x="813" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="813">Stutter</tspan><tspan x="813" dy="17">signs</tspan></text>
+    <g transform="translate(939 328)">
       <g class="pop" style="animation-delay:1.16s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.16s" x="1064" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A6</text>
-    <text class="lbl" style="animation-delay:1.26s" x="1064" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1064">Smoothness</tspan><tspan x="1064" dy="17">budget</tspan></text>
+    <text class="lbl" style="animation-delay:1.16s" x="939" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A5</text>
+    <text class="lbl" style="animation-delay:1.26s" x="939" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="939">Workload</tspan><tspan x="939" dy="17">types</tspan></text>
+    <g transform="translate(1064 328)">
+      <g class="pop" style="animation-delay:1.23s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+    </g>
+    <text class="lbl" style="animation-delay:1.23s" x="1064" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">A6</text>
+    <text class="lbl" style="animation-delay:1.33s" x="1064" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1064">Smoothness</tspan><tspan x="1064" dy="17">budget</tspan></text>
     <g transform="translate(1190 328)">
       <circle class="spin" r="17" fill="none" stroke="#f59e0b" stroke-opacity="0.8" stroke-width="1.5" stroke-dasharray="4 5"/>
-      <g class="pop" style="animation-delay:1.23s"><circle r="12" fill="#1c1408" stroke="#f59e0b" stroke-width="2.2"/><circle r="3" fill="#fcd34d"/></g>
+      <g class="pop" style="animation-delay:1.30s"><circle r="12" fill="#1c1408" stroke="#f59e0b" stroke-width="2.2"/><circle r="3" fill="#fcd34d"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.23s" x="1190" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#fcd34d" letter-spacing="0.5">NEXT</text>
-    <text class="lbl" style="animation-delay:1.33s" x="1190" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1190">Per-frame</tspan><tspan x="1190" dy="17">CPU vs GPU</tspan></text>
+    <text class="lbl" style="animation-delay:1.30s" x="1190" y="302" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#fcd34d" letter-spacing="0.5">NEXT</text>
+    <text class="lbl" style="animation-delay:1.40s" x="1190" y="361" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1190">Per-frame</tspan><tspan x="1190" dy="17">CPU vs GPU</tspan></text>
   </g>
   <g class="lane" style="animation-delay:0.56s">
     <rect x="24" y="400" width="1232" height="120" rx="18" fill="#ffffff" fill-opacity="0.022" stroke="#ffffff" stroke-opacity="0.06"/>
@@ -160,37 +165,37 @@
     <path class="comet" pathLength="1000" d="M310 460H1014" stroke="#ffffff" stroke-width="4" stroke-linecap="round" fill="none" filter="url(#soft)" style="animation-delay:1.8s"/>
     <line class="flow" x1="1014" y1="460" x2="1190" y2="460" stroke="#52525b" stroke-opacity="1" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
     <g transform="translate(310 460)">
-      <g class="pop" style="animation-delay:1.30s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
-    </g>
-    <text class="lbl" style="animation-delay:1.30s" x="310" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">W1</text>
-    <text class="lbl" style="animation-delay:1.40s" x="310" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="310">Wi-Fi</tspan><tspan x="310" dy="17">sensing</tspan></text>
-    <g transform="translate(486 460)">
       <g class="pop" style="animation-delay:1.37s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.37s" x="486" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">W2</text>
-    <text class="lbl" style="animation-delay:1.47s" x="486" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="486">Connection</tspan><tspan x="486" dy="17">lane</tspan></text>
-    <g transform="translate(662 460)">
+    <text class="lbl" style="animation-delay:1.37s" x="310" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">W1</text>
+    <text class="lbl" style="animation-delay:1.47s" x="310" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="310">Wi-Fi</tspan><tspan x="310" dy="17">sensing</tspan></text>
+    <g transform="translate(486 460)">
       <g class="pop" style="animation-delay:1.44s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.44s" x="662" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">W0</text>
-    <text class="lbl" style="animation-delay:1.54s" x="662" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="662">Wi-Fi</tspan><tspan x="662" dy="17">self-test</tspan></text>
-    <g transform="translate(838 460)">
-      <circle class="pulse" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/>
-      <g class="pop" style="animation-delay:1.51s"><circle r="12" fill="#1e40af" stroke="#60a5fa" stroke-width="2.5"/><circle r="4" fill="#bfdbfe"/></g>
+    <text class="lbl" style="animation-delay:1.44s" x="486" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">W2</text>
+    <text class="lbl" style="animation-delay:1.54s" x="486" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="486">Connection</tspan><tspan x="486" dy="17">lane</tspan></text>
+    <g transform="translate(662 460)">
+      <g class="pop" style="animation-delay:1.51s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#09090b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <g transform="translate(838 424)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#1d4ed8" stroke="#93c5fd" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">W3 · NOW</text></g></g>
-    <text class="lbl" style="animation-delay:1.61s" x="838" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="838">Scans vs</tspan><tspan x="838" dy="17">stalls</tspan></text>
-    <g transform="translate(1014 460)">
+    <text class="lbl" style="animation-delay:1.51s" x="662" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">W0</text>
+    <text class="lbl" style="animation-delay:1.61s" x="662" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="662">Wi-Fi</tspan><tspan x="662" dy="17">self-test</tspan></text>
+    <g transform="translate(838 460)">
       <circle class="pulse" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/>
       <g class="pop" style="animation-delay:1.58s"><circle r="12" fill="#1e40af" stroke="#60a5fa" stroke-width="2.5"/><circle r="4" fill="#bfdbfe"/></g>
     </g>
-    <g transform="translate(1014 424)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#1d4ed8" stroke="#93c5fd" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">W4 · NOW</text></g></g>
-    <text class="lbl" style="animation-delay:1.68s" x="1014" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1014">Wi-Fi</tspan><tspan x="1014" dy="17">scan hold</tspan></text>
-    <g transform="translate(1190 460)">
-      <g class="pop" style="animation-delay:1.65s"><circle r="12" fill="#18181b" stroke="#71717a" stroke-width="2.2"/></g>
+    <g transform="translate(838 424)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#1d4ed8" stroke="#93c5fd" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">W3 · NOW</text></g></g>
+    <text class="lbl" style="animation-delay:1.68s" x="838" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="838">Scans vs</tspan><tspan x="838" dy="17">stalls</tspan></text>
+    <g transform="translate(1014 460)">
+      <circle class="pulse" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/>
+      <g class="pop" style="animation-delay:1.65s"><circle r="12" fill="#1e40af" stroke="#60a5fa" stroke-width="2.5"/><circle r="4" fill="#bfdbfe"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.65s" x="1190" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">W5</text>
-    <text class="lbl" style="animation-delay:1.75s" x="1190" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="1190">Network</tspan><tspan x="1190" dy="17">judge</tspan></text>
+    <g transform="translate(1014 424)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#1d4ed8" stroke="#93c5fd" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">W4 · NOW</text></g></g>
+    <text class="lbl" style="animation-delay:1.75s" x="1014" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="1014">Wi-Fi</tspan><tspan x="1014" dy="17">scan hold</tspan></text>
+    <g transform="translate(1190 460)">
+      <g class="pop" style="animation-delay:1.72s"><circle r="12" fill="#18181b" stroke="#71717a" stroke-width="2.2"/></g>
+    </g>
+    <text class="lbl" style="animation-delay:1.72s" x="1190" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">W5</text>
+    <text class="lbl" style="animation-delay:1.82s" x="1190" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="1190">Network</tspan><tspan x="1190" dy="17">judge</tspan></text>
   </g>
   <g class="lane" style="animation-delay:0.74s">
     <rect x="24" y="532" width="1232" height="120" rx="18" fill="#ffffff" fill-opacity="0.022" stroke="#ffffff" stroke-opacity="0.06"/>
@@ -201,32 +206,32 @@
     <line class="flow" x1="310" y1="592" x2="1190" y2="592" stroke="#52525b" stroke-opacity="1" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
     <g transform="translate(310 592)">
       <circle class="pulse" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/>
-      <g class="pop" style="animation-delay:1.72s"><circle r="12" fill="#1e40af" stroke="#60a5fa" stroke-width="2.5"/><circle r="4" fill="#bfdbfe"/></g>
+      <g class="pop" style="animation-delay:1.79s"><circle r="12" fill="#1e40af" stroke="#60a5fa" stroke-width="2.5"/><circle r="4" fill="#bfdbfe"/></g>
     </g>
     <g transform="translate(310 556)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#1d4ed8" stroke="#93c5fd" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">G0 · NOW</text></g></g>
-    <text class="lbl" style="animation-delay:1.82s" x="310" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="310">Normal range</tspan><tspan x="310" dy="17">per game</tspan></text>
+    <text class="lbl" style="animation-delay:1.89s" x="310" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#e4e4e7"><tspan x="310">Normal range</tspan><tspan x="310" dy="17">per game</tspan></text>
     <g transform="translate(530 592)">
-      <g class="pop" style="animation-delay:1.79s"><circle r="12" fill="#18181b" stroke="#71717a" stroke-width="2.2"/></g>
-    </g>
-    <text class="lbl" style="animation-delay:1.79s" x="530" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">P2</text>
-    <text class="lbl" style="animation-delay:1.89s" x="530" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="530">Regression</tspan><tspan x="530" dy="17">alerts</tspan></text>
-    <g transform="translate(750 592)">
       <g class="pop" style="animation-delay:1.86s"><circle r="12" fill="#18181b" stroke="#71717a" stroke-width="2.2"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.86s" x="750" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">P3</text>
-    <text class="lbl" style="animation-delay:1.96s" x="750" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="750">Safe fixes,</tspan><tspan x="750" dy="17">auto-undo</tspan></text>
-    <g transform="translate(970 592)">
+    <text class="lbl" style="animation-delay:1.86s" x="530" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">P2</text>
+    <text class="lbl" style="animation-delay:1.96s" x="530" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="530">Regression</tspan><tspan x="530" dy="17">alerts</tspan></text>
+    <g transform="translate(750 592)">
       <g class="pop" style="animation-delay:1.93s"><circle r="12" fill="#18181b" stroke="#71717a" stroke-width="2.2"/></g>
     </g>
-    <text class="lbl" style="animation-delay:1.93s" x="970" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">P4</text>
-    <text class="lbl" style="animation-delay:2.03s" x="970" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="970">In-session</tspan><tspan x="970" dy="17">A/B tests</tspan></text>
-    <g transform="translate(1190 592)">
+    <text class="lbl" style="animation-delay:1.93s" x="750" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">P3</text>
+    <text class="lbl" style="animation-delay:2.03s" x="750" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="750">Safe fixes,</tspan><tspan x="750" dy="17">auto-undo</tspan></text>
+    <g transform="translate(970 592)">
       <g class="pop" style="animation-delay:2.00s"><circle r="12" fill="#18181b" stroke="#71717a" stroke-width="2.2"/></g>
     </g>
-    <text class="lbl" style="animation-delay:2.00s" x="1190" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">P5</text>
-    <text class="lbl" style="animation-delay:2.10s" x="1190" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="1190">Learns what</tspan><tspan x="1190" dy="17">works for you</tspan></text>
+    <text class="lbl" style="animation-delay:2.00s" x="970" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">P4</text>
+    <text class="lbl" style="animation-delay:2.10s" x="970" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="970">In-session</tspan><tspan x="970" dy="17">A/B tests</tspan></text>
+    <g transform="translate(1190 592)">
+      <g class="pop" style="animation-delay:2.07s"><circle r="12" fill="#18181b" stroke="#71717a" stroke-width="2.2"/></g>
+    </g>
+    <text class="lbl" style="animation-delay:2.07s" x="1190" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#71717a" letter-spacing="0.5">P5</text>
+    <text class="lbl" style="animation-delay:2.17s" x="1190" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa"><tspan x="1190">Learns what</tspan><tspan x="1190" dy="17">works for you</tspan></text>
   </g>
-  <text x="1240" y="672" text-anchor="end" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#52525b">Updated 30 Nov 2026 · details below</text>
+  <text x="1240" y="672" text-anchor="end" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#52525b">Updated 1 Dec 2026 · details below</text>
 </g>
 <rect x="0.5" y="0.5" width="1279" height="689" rx="23.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
 </svg>

@@ -36,7 +36,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
   <tr>
     <td width="50%" valign="top">
       <h3>🎮 One library for everything</h3>
-      Scans Steam, Battle.net, Epic, the Start menu and installed programs automatically. Add custom folders or single apps whenever you want. Favorites, recently played and custom cover art are built in.
+      Scans Steam, Battle.net, Epic, the Start menu and installed programs automatically. Add custom folders or single apps whenever you want. Browse as a <b>reel</b>, with wide game art and a filmstrip, or as a dense <b>index</b> grid. Favorites, recently played, custom cover art and <b>app categories</b> (such as Work or Media) are built in.
     </td>
     <td width="50%" valign="top">
       <h3>🔀 Game version switching</h3>
@@ -46,7 +46,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
   <tr>
     <td valign="top">
       <h3>📈 Measure while you play</h3>
-      Turn on <b>Measure my games while I play</b> and every game started from FX or the dock is measured with frame timing (bundled PresentMon). You get 1% lows, long frames and smoothness, plus input latency when the game reports it. FX learns each game's normal range from ordinary play, so there are no test runs to sit through.
+      Turn on <b>Measure my games while I play</b> and every game started from FX or the dock is measured with frame timing (bundled PresentMon). You get 1% lows, long frames and smoothness, plus input latency when the game reports it. FX learns each game's normal range from ordinary play, so there are no test runs to sit through. A running bar under the library links to the live session, and a report card appears when it ends.
     </td>
     <td valign="top">
       <h3>🧭 Bottleneck check</h3>
@@ -90,7 +90,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
     </td>
     <td valign="top">
       <h3>⚡ Built for speed</h3>
-      Press <kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>K</kbd> to open the command palette, launch from the system tray, set per-game launch profiles, and pick from six accent themes. Calm mode pauses animations while FX is hidden or your game is running.
+      Press <kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>K</kbd> to search games, apps and commands such as <i>Check my PC</i> or <i>Undo last change</i>. Launch from the system tray and set per-game launch profiles. Calm mode pauses animations while FX is hidden or your game is running.
     </td>
   </tr>
   <tr>
@@ -101,6 +101,16 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
     <td valign="top">
       <h3>🧹 Debloat Windows</h3>
       Turn off Windows ads, nags, tracking and AI extras, switch off startup programs, and remove apps that came with Windows, each explained in plain words. Every change has an undo, FX tells you when Windows turns something back on, and a <i>What we skip</i> list explains the popular tweaks FX won't make.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🎨 Make it yours</h3>
+      An <b>Appearance</b> page with a live preview built from your own library. Pick a theme, including the warm <b>Marquee</b> look, or set your own colours, panel opacity, blur and card size. Performance Mode turns off the effects on older GPUs.
+    </td>
+    <td valign="top">
+      <h3>💽 Free up space</h3>
+      Finds leftovers that are safe to delete and explains each one, and maps what's using space on each drive. Looking never deletes anything, and your games and your own files are never touched.
     </td>
   </tr>
 </table>
@@ -136,7 +146,7 @@ Only games started from FX or the dock are measured. Measuring is opt-in and FX 
 ## Roadmap
 
 <p align="center">
-  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls gathering evidence; the scan hold built and gathering evidence; network judge planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
+  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 6 steps done, including the Marquee redesign; a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls gathering evidence; the scan hold built and gathering evidence; network judge planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
 </p>
 
 FX grows in four tracks. Each step is built, tested and reviewed on its own, and anything that changes your PC has to prove it's safe before it ships. Open a track below to see what each step does and why it matters. The full working record is in [`docs/CURRENT.md`](docs/CURRENT.md).
@@ -190,7 +200,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 </details>
 
 <details>
-<summary><b>🖥️ Interface</b>: 5 done, calm, fast and accessible</summary>
+<summary><b>🖥️ Interface</b>: 6 done, calm, fast and accessible</summary>
 <br>
 
 | | Step | What it does | Why it matters |
@@ -200,6 +210,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 | ✅ | **Accessibility & clear states** | Keyboard Play, proper dialog focus, screen-reader announcements, reasons on disabled buttons, delete confirmations, real error and empty states. | Usable without a mouse, and nothing fails silently. |
 | ✅ | **Motion & calm mode** | Animations pause while FX is hidden or your game is running. Each fix shows a rail: applied → measured → verdict → undo. | FX never spends your game's frames on eye candy, and every fix shows its proof. |
 | ✅ | **Smoother dock** | Reworked dock animations to hold 60 fps or more, at lower cost. | A launcher at the edge of your screen should feel instant. |
+| ✅ | **Marquee redesign** | Top tabs (Library, Apps, PC Health, Appearance) instead of a sidebar, a reel with wide game art, one search under the toolbar, a running bar and session report card, app categories, and an Appearance page with a live preview. | The library feels like a game shelf, and every page is one click from the top of the window. |
 | 🟡 | **Interface polish pass** | Screenshots of every page state, one reduced-motion switch, clearer names, and palette commands such as *Check my PC* and *Undo last change*. | Fewer rough edges, and the most common actions one keystroke away. *Proposed.* |
 
 </details>
