@@ -10,7 +10,6 @@
 use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // `Net` and `Pc` are taken by the speed test and the PC speed check.
 pub enum Kind {
     /// Free up space: the disk map.
     Map,

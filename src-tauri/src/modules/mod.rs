@@ -14,6 +14,8 @@ pub mod space;
 pub mod wifihold;
 // Speed test
 pub mod speedtest;
+// PC speed check
+pub mod pcspeed;
 
 use std::collections::HashMap;
 use std::sync::Arc;

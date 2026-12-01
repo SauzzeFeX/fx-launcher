@@ -27,6 +27,9 @@ import type { SpaceBlock, SpaceMapView, SpaceReport, SpaceScan, SpaceTarget } fr
 // Free up space: games and admin items
 import type { GameRow, SpaceAdminReport } from "../lib/spaceApi";
 import { DEFAULT_SETTINGS } from "../lib/store";
+// PC speed check
+import type { PcSpeedPast, PcSpeedPreflight, PcSpeedStatus } from "../lib/pcspeedApi";
+import { PCSPEED_IDLE, PCSPEED_PREFLIGHT, pcspeedHistory } from "./pcspeedFixtures";
 // Art for six games, from the Marquee design prototype (invented, like the games). Used as both wide art and cover.
 import copperlineArt from "./art/copperline-racing.jpg";
 import emberArt from "./art/ember-road.jpg";
@@ -77,6 +80,10 @@ export interface Responses {
   // Free up space: games and admin items
   space_games: GameRow[];
   space_admin_measure: SpaceAdminReport;
+  // PC speed check
+  pcspeed_preflight: PcSpeedPreflight;
+  pcspeed_status: PcSpeedStatus;
+  pcspeed_history: PcSpeedPast[];
 }
 export type Cmd = keyof Responses;
 
@@ -736,6 +743,10 @@ const BASE: Responses = {
   // Free up space: games and admin items
   space_games: SPACE_GAMES,
   space_admin_measure: SPACE_ADMIN,
+  // PC speed check
+  pcspeed_preflight: PCSPEED_PREFLIGHT,
+  pcspeed_status: PCSPEED_IDLE,
+  pcspeed_history: pcspeedHistory(NOW),
 };
 
 const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({
