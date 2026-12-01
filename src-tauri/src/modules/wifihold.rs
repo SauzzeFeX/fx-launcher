@@ -301,6 +301,29 @@ pub fn turn_off(db: &Db) {
     }
 }
 
+/// Where a closing game stood in the hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Close {
+    /// The hold had already ended (and was logged then): nothing to say.
+    Gone,
+    /// Other games still share the hold.
+    Shared,
+    /// The last game holding it: the hold ends now.
+    Last,
+}
+
+/// The Changes line for a game leaving the hold, if any.
+fn close_note(close: Close, fx_exiting: bool, untracked: bool) -> Option<&'static str> {
+    match close {
+        Close::Gone => None,
+        _ if fx_exiting => Some("FX closed, so it let go. Searches are back on."),
+        Close::Shared if untracked => Some("FX can't tell when this game closes, so it stopped counting it. The hold carries on for another game."),
+        Close::Shared => Some("This game closed. The hold carries on for another game that is still running."),
+        Close::Last if untracked => Some("FX can't tell when this game closes, so it let go straight away. Searches are back on."),
+        Close::Last => Some("The game closed. Searches are back on."),
+    }
+}
+
 pub struct ScanHold;
 
 impl LaunchHook for ScanHold {
@@ -407,25 +430,19 @@ impl LaunchHook for ScanHold {
                 // FX closed mid-game: its handle closed, so Windows already ended the hold.
                 logs.push(reverted("FX closed while the game ran, so Windows turned searches back on by itself."));
             } else if !lapsed {
-                let mut last = false;
+                let mut close = Close::Gone;
                 if let Some(h) = st.held.as_mut() {
                     if let Some(p) = h.items.iter().position(|&i| i == id) {
                         h.items.remove(p);
-                        last = h.items.is_empty();
+                        close = if h.items.is_empty() { Close::Last } else { Close::Shared };
                     }
                 }
-                if !last {
-                    logs.push(reverted("This game closed. The hold carries on for another game that is still running."));
-                } else {
+                if close == Close::Last {
                     HELD.store(false, Ordering::Relaxed);
                     ended = st.held.take();
-                    logs.push(reverted(if EXITING.load(Ordering::Relaxed) {
-                        "FX closed, so it let go. Searches are back on."
-                    } else if untracked {
-                        "FX can't tell when this game closes, so it let go straight away. Searches are back on."
-                    } else {
-                        "The game closed. Searches are back on."
-                    }));
+                }
+                if let Some(note) = close_note(close, EXITING.load(Ordering::Relaxed), untracked) {
+                    logs.push(reverted(note));
                 }
             }
         }
@@ -457,6 +474,20 @@ mod tests {
         // A Strict game never joins a hold, and nothing joins while one runs.
         assert_eq!(plan(&Facts { strict: true, held: true, ..facts() }), Plan::SkipStrict);
         assert!(matches!(plan(&Facts { strict_running: true, held: true, ..facts() }), Plan::Skip(_)));
+    }
+
+    #[test]
+    fn a_closing_game_is_logged_only_while_it_was_in_the_hold() {
+        // Already ended (kill switch, Strict start, lapse): logged then, not again.
+        for (exiting, untracked) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert_eq!(close_note(Close::Gone, exiting, untracked), None);
+        }
+        assert!(close_note(Close::Shared, false, false).unwrap().contains("carries on"));
+        assert!(close_note(Close::Last, false, false).unwrap().starts_with("The game closed"));
+        assert!(close_note(Close::Last, false, true).unwrap().contains("can't tell"));
+        // FX closing ends every share, so none of them says the hold carries on.
+        assert!(close_note(Close::Shared, true, false).unwrap().starts_with("FX closed"));
+        assert!(close_note(Close::Last, true, true).unwrap().starts_with("FX closed"));
     }
 
     /// Run at medium integrity while internet traffic goes over Wi-Fi:
