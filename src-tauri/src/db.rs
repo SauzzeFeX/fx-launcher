@@ -285,18 +285,20 @@ impl Db {
         if let Some(v) = &p.category {
             // Spaces tidied and the length capped; a name another item already
             // uses in other capitals keeps that spelling, so "work" joins "Work".
-            let name: String = v.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(CATEGORY_MAX).collect();
+            // Compared in Rust because SQLite's lower() folds only ASCII ("École"
+            // must join "école"); a spelling on a visible app wins.
+            let capped: String = v.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(CATEGORY_MAX).collect();
+            let name = capped.trim_end().to_string();
             let name = if name.is_empty() {
                 None
             } else {
-                let same: Option<String> = conn
-                    .query_row(
-                        "SELECT category FROM items WHERE lower(category) = lower(?1) AND id != ?2 LIMIT 1",
-                        params![name, id],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Some(same.unwrap_or(name))
+                let key = name.to_lowercase();
+                let mut stmt = conn.prepare(
+                    "SELECT DISTINCT category FROM items WHERE category IS NOT NULL AND id != ?1 \
+                     ORDER BY (kind = 'app' AND hidden = 0) DESC",
+                )?;
+                let used = stmt.query_map(params![id], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+                Some(used.into_iter().find(|c| c.to_lowercase() == key).unwrap_or(name))
             };
             conn.execute("UPDATE items SET category = ?1 WHERE id = ?2", params![name, id])?;
         }
@@ -645,6 +647,13 @@ mod tests {
         assert_eq!(get(b).as_deref(), Some("Work tools"));
         set(b, Some("x".repeat(40).as_str()));
         assert_eq!(get(b).map(|c| c.chars().count()), Some(CATEGORY_MAX));
+        // A cut that lands on a space doesn't keep it.
+        set(b, Some(&format!("{} tail", "y".repeat(CATEGORY_MAX - 1))));
+        assert_eq!(get(b), Some("y".repeat(CATEGORY_MAX - 1)));
+        // Capitals outside ASCII still join.
+        set(a, Some("École"));
+        set(b, Some("école"));
+        assert_eq!(get(b).as_deref(), Some("École"));
         set(a, Some("   "));
         assert_eq!(get(a), None);
         set(b, None);
