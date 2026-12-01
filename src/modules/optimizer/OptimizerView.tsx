@@ -24,6 +24,8 @@ import { useStore, type PcTab } from "../../lib/store";
 import Changes from "./Changes";
 import PerfCheck from "./PerfCheck";
 import MoreTools from "../MoreTools";
+// Game status
+import Servers from "./Servers";
 
 /**
  * The PC Health page. Backend: src-tauri/src/modules/health.rs
@@ -38,6 +40,8 @@ const TABS = [
   { id: "changes", label: "Changes" },
   { id: "network", label: "Network" },
   { id: "boost", label: "Game boost" },
+  // Game status
+  { id: "servers", label: "Servers" },
 ] as const;
 
 const STEPS = [
@@ -327,6 +331,8 @@ export default function OptimizerView() {
             {config && <AdvancedTools config={config} setConfig={setConfig} persist={persist} />}
           </>
         )}
+        {/* Game status */}
+        {tab === "servers" && <Servers />}
       </div>
     </div>
   );

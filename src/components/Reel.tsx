@@ -8,6 +8,7 @@ import { useStore } from "../lib/store";
 import { useMotionOn } from "../lib/motionOn";
 import { launch, openStore, storeName, toggleFavorite } from "../lib/actions";
 import { currentVariant, hasPicker, pendingUpdate } from "./GameVersions";
+import StatusDot from "./StatusDot";
 
 const FRAMES = 4;
 const WARM: Record<WarmHint["why"], string> = {
@@ -208,6 +209,7 @@ function Hero({ item, warm }: { item: Item; warm?: WarmHint["why"] }) {
               <Zap size={14} fill="currentColor" />
             </span>
           )}
+          <StatusDot itemId={item.id} text />
         </div>
       </div>
     </section>

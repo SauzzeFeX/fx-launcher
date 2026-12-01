@@ -227,6 +227,7 @@ pub fn run() {
             status::cmds::status_star_realm,
             status::cmds::status_bnet_test,
             status::cmds::status_bnet_remove,
+            status::cmds::status_open_link,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");

@@ -71,6 +71,10 @@ const matrix = [
   ["dock-open", "state=healthy&window=dock", ...ONE],
   ["dock-live", "state=live&window=dock", ...ONE],
   ["dock-lite", "state=healthy&window=dock&docklite=1", ...ONE],
+  // Game status
+  ["healthy-servers", "state=healthy&view=optimizer&tab=servers", [BIG, SMALL], [false]],
+  ["empty-servers", "state=empty&view=optimizer&tab=servers", ...ONE],
+  ["learning-servers", "state=learning&view=optimizer&tab=servers", ...ONE],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

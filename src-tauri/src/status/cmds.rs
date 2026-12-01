@@ -137,6 +137,15 @@ fn row_for(cache: &std::collections::HashMap<String, Row>, key: &str, enabled: b
     }
 }
 
+/// A starred realm's row; titled from the star when it was never checked.
+fn realm_row(cache: &std::collections::HashMap<String, Row>, f: &RealmFav, enabled: bool) -> Row {
+    let mut r = row_for(cache, &f.key(), enabled);
+    if r.title == f.key() {
+        r.title = bnet::realm_title(f);
+    }
+    r
+}
+
 /// WoW edition row from its starred realms.
 fn wow_row(cache: &std::collections::HashMap<String, Row>, product: &str, cfg: &super::Config, has_key: bool) -> Row {
     let label = bnet::flavor_label(product).unwrap_or(product);
@@ -149,7 +158,7 @@ fn wow_row(cache: &std::collections::HashMap<String, Row>, product: &str, cfg: &
     if !has_key {
         return Row { summary: "Add your Battle.net key below to see realms.".into(), ..base };
     }
-    let rows: Vec<Row> = cfg.realms.iter().filter(|f| f.flavor == product).map(|f| row_for(cache, &f.key(), cfg.enabled)).collect();
+    let rows: Vec<Row> = cfg.realms.iter().filter(|f| f.flavor == product).map(|f| realm_row(cache, f, cfg.enabled)).collect();
     if rows.is_empty() {
         return Row { summary: "Star realms below to follow them here.".into(), ..base };
     }
@@ -215,7 +224,7 @@ pub fn overview(db: &Db) -> Overview {
         if mapping::wants_epic_store(&items) {
             games.push(GameRow { row: row_for(cache, "epic:store", cfg.enabled), items: Vec::new(), region: None });
         }
-        cfg.realms.iter().map(|f| row_for(cache, &f.key(), cfg.enabled)).collect::<Vec<_>>()
+        cfg.realms.iter().map(|f| realm_row(cache, f, cfg.enabled)).collect::<Vec<_>>()
     });
     games.sort_by_key(|g| g.row.title.to_lowercase());
     let paused = (cfg.enabled && poll::paused())
@@ -375,9 +384,36 @@ pub fn status_bnet_remove(state: State<'_, AppState>) -> Overview {
     overview(&state.db)
 }
 
+/// Pages the Servers tab links to. Nothing else opens.
+pub const LINKS: &[&str] = &[
+    "https://develop.battle.net/access/clients",
+    "https://account.battle.net/creation/",
+    "https://support.blizzard.com/en/article/24520",
+    "https://www.blizzard.com/en-us/legal/a2989b50-5f16-43b1-abec-2ae17cc09dd6/blizzard-developer-api-terms-of-use",
+    "https://status.epicgames.com",
+    "https://discordstatus.com",
+];
+
+#[tauri::command]
+pub fn status_open_link(target: String) -> CmdResult<()> {
+    if !LINKS.contains(&target.as_str()) {
+        return Err("FX only opens its own help links from here.".into());
+    }
+    crate::win::shell_open(&target, None, None).map_err(|_| "Windows couldn't open your browser. Copy the address instead.".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_listed_links_open() {
+        assert!(status_open_link("https://example.invalid".into()).is_err());
+        assert!(status_open_link("https://discordstatus.com.example.invalid".into()).is_err());
+        for l in [super::super::statuspage::EPIC.link, super::super::statuspage::DISCORD.link] {
+            assert!(LINKS.contains(&l));
+        }
+    }
 
     #[test]
     fn masks_ids() {

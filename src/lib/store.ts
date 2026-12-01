@@ -4,7 +4,7 @@ import { DEFAULT_DOCK } from "../dock/paper";
 import { api, errorText, type AppSettings, type Candidate, type Item, type ItemInfo, type HealthReport, type LaunchStateName, type PerfLive } from "./api";
 
 export type DiscoveryTab = "new" | "ignored";
-export type PcTab = "health" | "sessions" | "changes" | "network" | "boost";
+export type PcTab = "health" | "sessions" | "changes" | "network" | "boost" | "servers";
 
 export type View = "all" | "games" | "apps" | "favorites" | "recent" | "settings" | "appearance" | `module:${string}`;
 

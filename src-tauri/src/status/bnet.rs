@@ -350,13 +350,17 @@ pub fn sentence(e: FetchErr, region: &str) -> String {
     }
 }
 
+pub fn realm_title(f: &RealmFav) -> String {
+    format!("{} ({}, {})", f.name, f.region.to_uppercase(), flavor_label(&f.flavor).unwrap_or(&f.flavor))
+}
+
 /// Rows for starred realms from one list.
 pub fn realm_rows(favs: &[&RealmFav], list: &[Realm]) -> Vec<Row> {
     favs.iter()
         .map(|f| {
             let base = Row {
                 key: f.key(),
-                title: format!("{} ({}, {})", f.name, f.region.to_uppercase(), flavor_label(&f.flavor).unwrap_or(&f.flavor)),
+                title: realm_title(f),
                 source: "Blizzard's realm list (your key)".into(),
                 ..Row::default()
             };
