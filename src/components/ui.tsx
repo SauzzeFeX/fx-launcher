@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown } from "lucide-react";
 import { base, snap } from "../lib/motion";
 import { useMotionOn } from "../lib/motionOn";
+import type { FindId } from "../lib/features";
 
 /** The on/off pill on its own: for rows that already show their own label. */
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -31,17 +32,21 @@ export function Toggle({
   label,
   detail,
   icon,
+  find,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
   detail?: string;
   icon?: React.ReactNode;
+  /** Search can jump here (src/lib/features.ts). */
+  find?: FindId;
 }) {
   return (
     <button
       role="switch"
       aria-checked={checked}
+      data-find={find}
       onClick={() => onChange(!checked)}
       className="flex w-full items-start gap-3 rounded-xl bg-white/[0.03] p-4 text-left inner-line hover:bg-white/[0.05]"
     >
@@ -69,9 +74,9 @@ export const PAGE_PAD_WIDE = "px-[max(2rem,(100%_-_64rem)/2)]";
 export const EYEBROW = "text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase";
 const HEADING = `px-1 ${EYEBROW}`;
 
-export function Section({ title, children }: { title: string; children: React.ReactNode }) {
+export function Section({ title, children, find }: { title: string; children: React.ReactNode; find?: FindId }) {
   return (
-    <section className="grid gap-3">
+    <section className="grid gap-3" data-find={find}>
       <h2 className={HEADING}>{title}</h2>
       {children}
     </section>

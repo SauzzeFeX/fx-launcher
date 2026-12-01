@@ -28,6 +28,8 @@ import MoreTools from "../MoreTools";
 import PcSpeed from "./PcSpeed";
 // Game status
 import Servers from "./Servers";
+// Search finds features
+import { findForCheck } from "../../lib/features";
 
 /**
  * The PC Health page. Backend: src-tauri/src/modules/health.rs
@@ -302,6 +304,7 @@ export default function OptimizerView() {
             {config && (
               <Section title="Game boost">
                 <Toggle
+                  find="high-performance"
                   checked={config.powerPlanBoost}
                   onChange={(v) => persist({ ...config, powerPlanBoost: v })}
                   icon={<Zap size={16} className="text-accent2-300" />}
@@ -311,7 +314,7 @@ export default function OptimizerView() {
               </Section>
             )}
 
-            <Section title={`Boosted games (${enabledCount} on)`}>
+            <Section title={`Boosted games (${enabledCount} on)`} find="boosted-games">
               {games.length === 0 ? (
                 <p className="px-1 text-sm text-zinc-500">Add games to your library first.</p>
               ) : (
@@ -478,6 +481,11 @@ type CardHandlers = {
 
 function CheckGroup({ title, checks, collapsed, ...h }: { title: string; checks: HealthCheck[]; collapsed?: boolean } & CardHandlers) {
   const [open, setOpen] = useState(!collapsed);
+  // Search finds features: open when search asks for one of these cards.
+  const jumpId = useStore((s) => s.jump?.id);
+  useEffect(() => {
+    if (jumpId && checks.some((c) => findForCheck(c.id) === jumpId)) setOpen(true);
+  }, [jumpId, checks]);
   return (
     <section>
       <Disclosure open={open} onToggle={() => setOpen(!open)} title={title} count={checks.length} />
@@ -507,6 +515,7 @@ function CheckCard({ c, index, busy, onFix, onUndo, onLink, stagger }: { c: Heal
       initial={stagger ? { opacity: 0, y: 6 } : false}
       animate={{ opacity: 1, y: 0, transition: { delay: Math.min(index, 10) * 0.03 } }}
       className="flex items-start gap-3 rounded-xl bg-white/[0.03] px-4 py-3 inner-line"
+      data-find={findForCheck(c.id)}
     >
       <StatusIcon status={c.status} />
       <div className="min-w-0 flex-1">
@@ -579,7 +588,7 @@ function AdvancedTools({
   };
 
   return (
-    <section>
+    <section data-find="own-tools">
       <Disclosure open={open} onToggle={() => setOpen(!open)} title="Advanced: connect your own tools" />
       <Collapse open={open} className="grid gap-3 pt-3">
           <p className="px-1 text-body text-zinc-400">

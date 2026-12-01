@@ -37,7 +37,7 @@ export default function Servers() {
 
   return (
     <>
-      <Section title="Game servers">
+      <Section title="Game servers" find="game-servers">
         <p className="-mt-1 text-small text-zinc-400">
           Shows whether your games' online services are working, from each company's public status page. Checks run every 5 minutes while
           this tab is open and every 15 minutes otherwise, and pause while a game that needs Strict mode is running. Each service sees an
@@ -220,7 +220,7 @@ function Realms({ overview, onOverview }: { overview: Overview; onOverview: (o: 
   const why = !bnet.hasKey ? "Add your Battle.net key below first." : overview.paused ? "Realm lists wait while a game that needs Strict mode is running." : null;
 
   return (
-    <Section title="World of Warcraft realms">
+    <Section title="World of Warcraft realms" find="wow-realms">
       <p className="-mt-1 text-small text-zinc-400">
         Blizzard's realm list, read with your own key. Star realms to follow them in the World of Warcraft row above.
       </p>
@@ -383,7 +383,7 @@ function BnetKey({ overview, onOverview }: { overview: Overview; onOverview: (o:
       .catch((e) => toast(errorText(e), "error"));
 
   return (
-    <section className="grid gap-3">
+    <section className="grid gap-3" data-find="battlenet-key">
       <Disclosure open={open} onToggle={() => setOpen(!open)} title={bnet.hasKey ? "Battle.net key: saved" : "Battle.net key"} />
       {bnet.hasKey && !open && (
         <p className="-mt-1 text-small text-zinc-500">

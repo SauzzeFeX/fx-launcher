@@ -64,7 +64,7 @@ export function SightCard() {
     });
 
   return (
-    <Section title="What FX can see on this PC">
+    <Section title="What FX can see on this PC" find="what-fx-sees">
       <p className="-mt-1 text-small text-zinc-500">What a measured game session can include on this PC. Nothing here changes a setting.</p>
       <ul className="grid gap-2.5 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
         {lines.map((l) => (

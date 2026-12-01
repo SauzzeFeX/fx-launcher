@@ -16,7 +16,7 @@ export default function AppearanceView() {
       <h1 className="font-display pt-2 pb-6 text-2xl font-semibold tracking-tight text-zinc-50">Appearance</h1>
       <div className="grid items-start gap-8 @3xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <div className="grid gap-8">
-          <Section title="Theme">
+          <Section title="Theme" find="theme">
             <AppearanceSettings />
           </Section>
           <Section title="Motion">
@@ -24,6 +24,7 @@ export default function AppearanceView() {
               checked={settings.reducedMotion}
               onChange={(v) => save({ reducedMotion: v })}
               label="Reduced Motion / Performance Mode"
+              find="performance-mode"
               detail="Turns off card tilt, ambient glow and background blur. Useful on older GPUs or while a game is running."
             />
           </Section>

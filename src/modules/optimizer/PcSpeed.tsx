@@ -115,7 +115,7 @@ export default function PcSpeed({ card }: { card: (c: HealthCheck, i: number) =>
   const disabledWhy = starting ? "Starting…" : !pre ? (preErr ? null : "Checking which drives it can test…") : pre.blocked;
 
   return (
-    <Section title="Speed check">
+    <Section title="Speed check" find="pc-speed">
       <p className="-mt-1 text-small text-zinc-500">
         Optional. Measures whether your graphics card link, memory, drives and processor are as fast as their own parts should be, and compares the processor with its own
         past checks. Nothing on the PC is changed. You don't need to run it.

@@ -131,7 +131,7 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
   const shown = liveDraft?.partial ? reports.filter((r) => r !== liveDraft) : reports;
 
   return (
-    <Section title="Bottleneck check">
+    <Section title="Bottleneck check" find="bottleneck-check">
       <p className="px-1 text-body leading-relaxed text-zinc-400">
         Finds out whether your <span className="text-zinc-200">processor</span> or your <span className="text-zinc-200">graphics card</span> is holding a game back,
         and what to do about it. Pick a game, play normally for 5 to 10 minutes, then quit. The result shows up here. It only watches from outside the game,
@@ -1462,6 +1462,7 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
         checked={on}
         onChange={toggle}
         label="Measure my games while I play"
+        find="measure-games"
         detail="Checks games you start from FX Launcher or the dock, in the background: nothing is added to the game, and it uses about 1 to 2% of the processor. After 3 sessions of 3 minutes or more, FX knows each game's normal range, so it can tell whether a change helped. Needs frame timing (Check my PC sets it up)."
       />
       {on && skip && (

@@ -3,7 +3,8 @@ import { CircleAlert, Info, Loader2, RefreshCw, RotateCcw, ShieldCheck, Store, T
 import { Chip, Collapse, LoadError, PAGE_PAD, Section, Switch, Tabs, tabPanel } from "../../components/ui";
 import { errorText } from "../../lib/api";
 import { debloatApi, type BatchResult, type DebloatApp, type DebloatGroup, type DebloatItem, type DebloatScan, type StartupEntry } from "../../lib/debloatApi";
-import { useStore } from "../../lib/store";
+import { useStore, type DebloatTab } from "../../lib/store";
+import type { FindId } from "../../lib/features";
 
 /**
  * Debloat Windows. Backend: src-tauri/src/modules/debloat/ (catalog.rs lists
@@ -11,7 +12,7 @@ import { useStore } from "../../lib/store";
  * Undo. Changes for the whole PC go through one Windows permission prompt.
  */
 
-type Tab = "settings" | "startup" | "apps" | "skip";
+type Tab = DebloatTab;
 const TABS = [
   { id: "settings", label: "Windows settings" },
   { id: "startup", label: "Startup" },
@@ -19,11 +20,11 @@ const TABS = [
   { id: "skip", label: "What we skip" },
 ] as const;
 
-const GROUPS: { id: DebloatGroup; title: string }[] = [
-  { id: "ads", title: "Ads and suggestions" },
-  { id: "privacy", title: "Privacy and data sent to Microsoft" },
-  { id: "ai", title: "AI features" },
-  { id: "background", title: "Background downloads" },
+const GROUPS: { id: DebloatGroup; title: string; find: FindId }[] = [
+  { id: "ads", title: "Ads and suggestions", find: "debloat-ads" },
+  { id: "privacy", title: "Privacy and data sent to Microsoft", find: "debloat-privacy" },
+  { id: "ai", title: "AI features", find: "debloat-ai" },
+  { id: "background", title: "Background downloads", find: "debloat-background" },
 ];
 
 const STATE_LABEL: Record<DebloatItem["state"], string> = {
@@ -50,7 +51,9 @@ function summary(r: BatchResult, verb: string): { text: string; tone: "success" 
 
 export default function DebloatView() {
   const toast = useStore((s) => s.toast);
-  const [tab, setTab] = useState<Tab>("settings");
+  // Kept in the store so search can open a tab (src/lib/jump.ts).
+  const tab = useStore((s) => s.debloatTab);
+  const setTab = (t: Tab) => useStore.getState().set({ debloatTab: t });
   const [scan, setScan] = useState<DebloatScan | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -302,7 +305,7 @@ function SettingsPanel({ scan, busy, run }: { scan: DebloatScan; busy: boolean; 
         const items = scan.items.filter((i) => i.group === g.id);
         if (!items.length) return null;
         return (
-          <Section key={g.id} title={g.title}>
+          <Section key={g.id} title={g.title} find={g.find}>
             <div className="grid gap-2">
               {items.map((i) => (
                 <ItemRow
@@ -442,7 +445,7 @@ function StartupPanel({ entries, adminOk, busy, run }: { entries: StartupEntry[]
     run(fxMadeThis ? debloatApi.undo([e.undoId!]) : debloatApi.apply([e.applyId]), "Changed");
   };
   return (
-    <Section title="Programs that start with Windows">
+    <Section title="Programs that start with Windows" find="startup-programs">
       <p className="px-1 text-small text-zinc-400">
         Switching one off works like Task Manager's Startup tab: the program stays installed and you can switch it back on any time. Programs for every account
         ask Windows for permission.
@@ -544,7 +547,7 @@ function AppsPanel() {
     );
 
   return (
-    <Section title="Apps that came with Windows">
+    <Section title="Apps that came with Windows" find="windows-apps">
       <p className="px-1 text-small text-zinc-400">
         Removes an app for your account only. Other accounts keep it, and you can put it back here. FX only lists apps that are safe to remove; Xbox, the Store,
         security and system parts are never on this list.
@@ -626,7 +629,7 @@ function AppsPanel() {
 
 function SkipPanel({ scan }: { scan: DebloatScan }) {
   return (
-    <Section title="Tweaks FX won't make, and why">
+    <Section title="Tweaks FX won't make, and why" find="debloat-skip">
       <p className="px-1 text-small text-zinc-400">
         Other debloat tools often include these. They either don't help, break something you'd miss, or can't be cleanly undone.
       </p>

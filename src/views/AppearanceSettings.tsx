@@ -107,7 +107,7 @@ export default function AppearanceSettings() {
         </label>
       </div>
 
-      <Toggle checked={a.showCardTitles} onChange={(v) => update({ showCardTitles: v })} label="Show names and playtime under cards" />
+      <Toggle checked={a.showCardTitles} onChange={(v) => update({ showCardTitles: v })} label="Show names and playtime under cards" find="card-titles" />
 
       <div className="flex items-center gap-3">
         <button className="btn" onClick={() => update({ ...DEFAULT_APPEARANCE }, "aurora")}>

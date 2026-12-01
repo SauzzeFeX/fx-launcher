@@ -8,6 +8,7 @@
 // theme=<preset id>, e.g. marquee. search=<text>: the search dropdown open with that typed. card=<report id>: the card a finished check leaves. category=<item id>: the category dialog.
 // Free up space: tab=games (module:space) shows the Games tab; the admin items sit at the end of tab=clean.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
+// Search finds features: findcheck=1 opens every setting and tool search knows (src/lib/features.ts), as search does, and fails on one that never shows.
 import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -229,6 +230,8 @@ async function main() {
       // Bring what was opened into view (an opened report often sits below the fold).
       b?.scrollIntoView({ block: "start" });
     }
+    // Search finds features
+    if (!DEMO && q.get("findcheck") === "1") await findCheck();
   }
   if (DEMO) demoLabel();
   await sleep(300);
@@ -280,6 +283,46 @@ async function drivePcPage(state: GalleryState) {
     }
   }
   if (tab) (await waitFor(() => tabBtn(tab)))?.click();
+}
+
+// Search finds features: open each setting and tool the way search does and check its data-find element shows.
+// Entries with `missing` text may be absent (they show only in some states); they're listed in the console, not failed.
+async function findCheck() {
+  const [{ FEATURES }, { findSelector, openFeature, targetState }, { useStore }] = await Promise.all([
+    import("../lib/features"),
+    import("../lib/jump"),
+    import("../lib/store"),
+  ]);
+  // The Network tab's body is being rebuilt on wave2/speedui, which adds these four. Remove them here once it's merged.
+  const LATER = new Set<string>(["speed-test", "your-connection", "wifi-scan-hold", "wifi-log"]);
+  // Health cards show only after Check my PC.
+  useStore.getState().set({ view: "module:optimizer", pcTab: "health" });
+  const check = await waitFor(() => button("Check my PC"));
+  if (check && !(check as HTMLButtonElement).disabled) {
+    check.click();
+    await waitFor(() => button("Check again"), 2500);
+  }
+  // One visit per page and tab; the first entry on each waits for the page to load.
+  const groups = new Map<string, (typeof FEATURES)[number][]>();
+  for (const f of FEATURES) {
+    const key = JSON.stringify(targetState(f.id));
+    groups.set(key, [...(groups.get(key) ?? []), f]);
+  }
+  const absent: string[] = [];
+  for (const list of groups.values()) {
+    let first = true;
+    for (const f of list) {
+      if (LATER.has(f.id)) continue;
+      openFeature(f.id);
+      // A card in the closed "Looking good" group needs a moment to open.
+      const found = await waitFor(() => document.querySelector(findSelector(f.id)), first ? 4000 : "card" in f ? 1500 : 600);
+      first = false;
+      if (found) continue;
+      if ("missing" in f) absent.push(f.id);
+      else errors.push(`findcheck: "${f.id}" isn't on ${f.where}`);
+    }
+  }
+  console.info(`[gallery] findcheck: ${FEATURES.length} entries, skipped until merge: ${[...LATER].join(", ")}; absent in this state: ${absent.join(", ") || "none"}`);
 }
 
 main().catch((e) => {

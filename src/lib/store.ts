@@ -2,9 +2,15 @@ import { create } from "zustand";
 import { DEFAULT_APPEARANCE } from "./theme";
 import { DEFAULT_DOCK } from "../dock/paper";
 import { api, errorText, type AppSettings, type Candidate, type Item, type ItemInfo, type HealthReport, type LaunchStateName, type PerfLive } from "./api";
+// Search finds features
+import type { FindId } from "./features";
 
 export type DiscoveryTab = "new" | "ignored";
 export type PcTab = "health" | "sessions" | "changes" | "network" | "boost" | "servers";
+
+// Search finds features: the Debloat and Free up space tabs, kept here like pcTab so search can open them.
+export type DebloatTab = "settings" | "startup" | "apps" | "skip";
+export type SpaceTab = "clean" | "map" | "games";
 
 export type View = "all" | "games" | "apps" | "favorites" | "recent" | "settings" | "appearance" | `module:${string}`;
 
@@ -82,6 +88,11 @@ interface State {
   updatePrompt: Item | null;
   /** FX Launcher's own update, for the title-bar chip (appUpdate.ts). */
   appUpdate: AppUpdateState;
+  // Search finds features
+  debloatTab: DebloatTab;
+  spaceTab: SpaceTab;
+  /** A setting or tool search asked to show; useJump (src/lib/jump.ts) scrolls to it and clears it. `n` makes a repeat pick fire again. */
+  jump: { id: FindId; n: number } | null;
 
   set: (p: Partial<State>) => void;
   upsertItem: (item: Item) => void;
@@ -147,6 +158,10 @@ export const useStore = create<State>((set, get) => ({
   versionMenu: null,
   updatePrompt: null,
   appUpdate: { kind: "idle" },
+  // Search finds features
+  debloatTab: "settings",
+  spaceTab: "clean",
+  jump: null,
 
   set: (p) => set(p),
 

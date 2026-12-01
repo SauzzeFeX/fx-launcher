@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, HardDrive, Loader2, RefreshCw, Trash2 } from 
 import { Chip, Collapse, LoadError, PAGE_PAD_WIDE, Section, Tabs, tabPanel } from "../../components/ui";
 import { api, errorText } from "../../lib/api";
 import { sizeText, spaceApi, type SpaceDrive, type SpaceOutcome, type SpaceReport, type SpaceTarget } from "../../lib/spaceApi";
-import { useStore } from "../../lib/store";
+import { useStore, type SpaceTab } from "../../lib/store";
 import AdminPanel from "./AdminPanel";
 import DiskMap from "./DiskMap";
 import GamesPanel from "./GamesPanel";
@@ -21,11 +21,13 @@ const TABS = [
   { id: "map", label: "What's using space" },
   { id: "games", label: "Games" },
 ] as const;
-type Tab = (typeof TABS)[number]["id"];
+type Tab = SpaceTab;
 
 export default function SpaceView() {
   const toast = useStore((s) => s.toast);
-  const [tab, setTab] = useState<Tab>("clean");
+  // Kept in the store so search can open a tab (src/lib/jump.ts).
+  const tab = useStore((s) => s.spaceTab);
+  const setTab = (t: Tab) => useStore.getState().set({ spaceTab: t });
   const [report, setReport] = useState<SpaceReport | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [measuring, setMeasuring] = useState(false);
@@ -138,7 +140,7 @@ export default function SpaceView() {
           )}
 
           {report && (
-            <Section title="Clean up">
+            <Section title="Clean up" find="space-clean">
               <div className="grid gap-2">
                 {report.targets.map((t) => (
                   <TargetRow

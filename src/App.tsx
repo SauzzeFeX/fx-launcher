@@ -26,12 +26,14 @@ import { moduleForRoute } from "./modules";
 import { PAGE_PAD, PAGE_PAD_WIDE } from "./components/ui";
 import { base } from "./lib/motion";
 import { useCalmMode } from "./lib/calm";
+import { useJump } from "./lib/jump";
 
 export default function App() {
   const view = useStore((s) => s.view);
   const perf = useStore((s) => s.settings.reducedMotion);
   const windowEffect = useStore((s) => s.windowEffect);
   useCalmMode();
+  useJump();
   const [dragging, setDragging] = useState(false);
   const started = useRef(false);
 
