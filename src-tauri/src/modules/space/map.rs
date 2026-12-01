@@ -23,7 +23,7 @@ pub const NO_INSIDE: &str = "There's nothing inside that to show.";
 pub const SIZE: &str = "The map has no room to draw in.";
 const STOPPED: &str = "Stopped.";
 const FAILED: &str = "The scan didn't finish. Try again.";
-pub const HALT_CHECK: &str = "Stopped for the performance check, so it isn't slowed down. Scan again when it's done.";
+pub const HALT_CHECK: &str = "Stopped for the bottleneck check, so it isn't slowed down. Scan again when it's done.";
 pub const HALT_GAME: &str = "Stopped because a game started, so it doesn't slow the game down. Scan again when you're done playing.";
 
 /// What the page shows; also sent as the `space-scan` event. Never holds a path.

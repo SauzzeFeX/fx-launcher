@@ -128,11 +128,11 @@ export default function DebloatView() {
         {scan && tab === "skip" && <SkipPanel scan={scan} />}
 
         <p className="text-small text-zinc-500">
-          Looking for gaming fixes?{" "}
+          Looking for gaming fixes? The{" "}
           <button className="text-accent-300 hover:underline" onClick={() => useStore.getState().set({ view: "module:optimizer" })}>
-            PC Health Check
+            Performance
           </button>{" "}
-          has those.
+          page has those.
         </p>
       </div>
     </div>
@@ -639,7 +639,7 @@ function SkipPanel({ scan }: { scan: DebloatScan }) {
         ))}
       </div>
       <p className="px-1 text-small text-zinc-500">
-        Every change FX makes is listed in PC Health Check, under Changes.
+        Every change FX makes is listed on the Performance page, under Changes.
       </p>
     </Section>
   );

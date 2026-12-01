@@ -14,7 +14,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-const BUSY: &str = "A performance check is running. Changes wait until it finishes so they don't spoil the measurement.";
+const BUSY: &str = "A bottleneck check is running. Changes wait until it finishes so they don't spoil the measurement.";
 
 fn label(id: &str) -> String {
     if let Some(it) = catalog::item(id) {

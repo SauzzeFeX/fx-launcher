@@ -11,7 +11,7 @@ use crate::AppState;
 
 type CmdResult<T> = Result<T, String>;
 
-const BUSY: &str = "A performance check is running. Cleaning waits until it finishes so it doesn't spoil the measurement.";
+const BUSY: &str = "A bottleneck check is running. Cleaning waits until it finishes so it doesn't spoil the measurement.";
 
 fn game_running(state: &AppState) -> bool {
     state.running.lock().map(|r| !r.is_empty()).unwrap_or(true)
@@ -61,7 +61,7 @@ pub async fn space_clean(state: State<'_, AppState>, ids: Vec<String>) -> CmdRes
     .map_err(|e: &str| e.to_string())
 }
 
-const MAP_BUSY: &str = "A performance check is running. Map the drive once it finishes, so the scan doesn't spoil the measurement.";
+const MAP_BUSY: &str = "A bottleneck check is running. Map the drive once it finishes, so the scan doesn't spoil the measurement.";
 const MAP_GAME: &str = "Close your game first: a scan reads the whole drive and would slow the game down.";
 
 /// Why a scan should stop now, checked four times a second while it runs.

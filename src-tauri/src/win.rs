@@ -263,7 +263,7 @@ pub struct StillRunning;
 
 impl std::fmt::Display for StillRunning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the change is taking too long. Run the PC check again in a minute to see if it went through")
+        f.write_str("the change is taking too long. Check again in a minute to see if it went through")
     }
 }
 
