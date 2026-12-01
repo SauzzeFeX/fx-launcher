@@ -125,6 +125,12 @@ impl Page {
                 .filter(|m| m.status != "completed" && touches(m))
                 .map(|m| if m.status == "scheduled" { format!("Planned: {}", m.name) } else { m.name.clone() }),
         );
+        // A part FX can't read is never counted as working.
+        let unread: Vec<&str> = parts.iter().filter(|p| p.level == Level::Unknown).map(|p| p.name.as_str()).collect();
+        if lvl == Level::Ok && !unread.is_empty() {
+            let summary = format!("Working, but FX couldn't read: {}.", unread.join(", "));
+            return Row { level: Level::Notice, summary, parts, notes, ..base };
+        }
         let lvl = if lvl == Level::Ok && !notes.is_empty() { Level::Notice } else { lvl };
         Row { level: lvl, summary: summary_for(lvl, &parts), parts, notes, ..base }
     }
@@ -194,5 +200,17 @@ mod tests {
         assert!(TEST.parse(b"<html>", 0).is_none());
         let odd = r#"{"components":[{"id":"c4","name":"Store","status":"weird"}]}"#;
         assert_eq!(TEST.parse(odd.as_bytes(), 0).unwrap()[1].level, Level::Unknown);
+    }
+
+    #[test]
+    fn unread_part_is_never_all_working() {
+        let mixed = r#"{"components":[
+          {"id":"grp1","name":"Game One","status":"operational","group_id":null,"group":true},
+          {"id":"c1","name":"Login","status":"operational","group_id":"grp1","group":false},
+          {"id":"c2","name":"Matchmaking","status":"weird","group_id":"grp1","group":false}
+        ],"incidents":[],"scheduled_maintenances":[]}"#;
+        let r = &TEST.parse(mixed.as_bytes(), 0).unwrap()[0];
+        assert_eq!(r.level, Level::Notice);
+        assert_eq!(r.summary, "Working, but FX couldn't read: Matchmaking.");
     }
 }

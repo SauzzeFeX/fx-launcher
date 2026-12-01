@@ -104,10 +104,18 @@ pub fn probe(app: u32, sites: &[Site]) -> Row {
 fn row(app: u32, sites: &[Site], times: &[Option<u32>]) -> Row {
     let answered: Vec<(&Site, u32)> = sites.iter().zip(times).filter_map(|(s, t)| t.map(|t| (s, t))).collect();
     let best = answered.iter().min_by_key(|(_, t)| *t);
+    // Fewer than half answering is worth a word, not a green light.
+    let few = answered.len() * 2 < sites.len();
     let (level, summary) = match best {
         Some((site, ms)) => (
-            Level::Ok,
-            format!("Reached {} of {} relay sites. Nearest: {}, {ms} ms.", answered.len(), sites.len(), site.desc),
+            if few { Level::Notice } else { Level::Ok },
+            format!(
+                "Reached {}{} of {} relay sites. Nearest: {}, {ms} ms.",
+                if few { "only " } else { "" },
+                answered.len(),
+                sites.len(),
+                site.desc
+            ),
         ),
         None => (
             Level::Unknown,
@@ -153,5 +161,9 @@ mod tests {
         assert_eq!(r.summary, "Reached 1 of 2 relay sites. Nearest: Example City B, 42 ms.");
         assert!(r.from_pc);
         assert_eq!(row(730, &s, &[None, None]).level, Level::Unknown);
+        let three = [s[0].clone(), s[1].clone(), s[0].clone()];
+        let r = row(730, &three, &[None, Some(42), None]);
+        assert_eq!(r.level, Level::Notice);
+        assert_eq!(r.summary, "Reached only 1 of 3 relay sites. Nearest: Example City B, 42 ms.");
     }
 }

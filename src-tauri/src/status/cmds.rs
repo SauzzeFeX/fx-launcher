@@ -181,10 +181,11 @@ pub fn overview(db: &Db) -> Overview {
     let mut games: Vec<GameRow> = Vec::new();
     let mut dots = Vec::new();
     let mut installed: Vec<String> = Vec::new();
+    // Working out links can read game folders, so do it before taking the cache lock.
+    let links: Vec<_> = items.iter().filter_map(|i| mapping::link(i, &cfg).map(|l| (i, l))).collect();
     let realms = super::with_cache(db, |cache| {
-        for item in &items {
-            let Some(link) = mapping::link(item, &cfg) else { continue };
-            let (row, region) = match &link {
+        for (item, link) in &links {
+            let (row, region) = match link {
                 Link::Row(k) => {
                     let region = k.strip_prefix("riot:").and_then(|rest| {
                         let (g, r) = rest.split_once(':')?;
@@ -347,6 +348,9 @@ pub fn status_star_realm(state: State<'_, AppState>, region: String, flavor: Str
 #[tauri::command]
 pub async fn status_bnet_test(state: State<'_, AppState>, client_id: Option<String>, secret: Option<String>, region: String) -> CmdResult<String> {
     let label = bnet::region_label(&region).ok_or("Pick a region first.")?;
+    if poll::paused() {
+        return Err("Testing waits while a game that needs Strict mode is running. Try again after it closes.".into());
+    }
     let pasted_id = client_id.as_deref().map(bnet::clean).filter(|s| !s.is_empty());
     let pasted_secret = secret.map(|s| bnet::clean(&s)).filter(|s| !s.is_empty());
     let (id, secret, fresh) = match (pasted_id, pasted_secret) {

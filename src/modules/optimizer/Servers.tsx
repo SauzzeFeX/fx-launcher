@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, Loader2, Star } from "lucide-react";
 import { Collapse, Disclosure, Section, Select, Toggle } from "../../components/ui";
 import { errorText } from "../../lib/api";
@@ -40,8 +40,9 @@ export default function Servers() {
       <Section title="Game servers">
         <p className="-mt-1 text-small text-zinc-400">
           Shows whether your games' online services are working, from each company's public status page. Checks run every 5 minutes while
-          this tab is open and every 15 minutes otherwise, and pause while a game that needs Strict mode is running. Requests carry nothing
-          about you; only the Battle.net key below, if you add one, goes to Blizzard.
+          this tab is open and every 15 minutes otherwise, and pause while a game that needs Strict mode is running. Each service sees an
+          ordinary web request from your IP address, with no account details. Only the Battle.net key below, if you add one, goes to
+          Blizzard.
         </p>
         <Toggle
           checked={overview.enabled}
@@ -101,8 +102,8 @@ function RowBody({ row }: { row: StatusRow }) {
       <div className="text-small text-zinc-400">{row.summary}</div>
       {row.notes.length > 0 && (
         <ul className="mt-0.5 list-disc pl-4 text-small text-zinc-400">
-          {row.notes.map((n) => (
-            <li key={n}>{n}</li>
+          {row.notes.map((n, i) => (
+            <li key={i}>{n}</li>
           ))}
         </ul>
       )}
@@ -186,18 +187,22 @@ function Realms({ overview, onOverview }: { overview: Overview; onOverview: (o: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // Only the latest request may fill the list: an older, slower answer is dropped.
+  const latest = useRef(0);
 
   const load = (r = region, f = flavor) => {
+    const n = ++latest.current;
     setBusy(true);
     setError(null);
     statusApi
       .realms(r, f)
-      .then(setList)
+      .then((l) => n === latest.current && setList(l))
       .catch((e) => {
+        if (n !== latest.current) return;
         setList(null);
         setError(errorText(e));
       })
-      .finally(() => setBusy(false));
+      .finally(() => n === latest.current && setBusy(false));
   };
 
   const starred = new Set(overview.realms.map((r) => r.key));
@@ -458,17 +463,18 @@ function BnetKey({ overview, onOverview }: { overview: Overview; onOverview: (o:
             )}
           </div>
           {!pasted && !bnet.hasKey && <p className="text-small text-zinc-500">Paste the Client ID and secret to test them.</p>}
-          {result && (
-            <p role="status" className={`text-small ${result.ok ? "text-emerald-300" : "text-rose-300"}`}>
-              {result.text}
-            </p>
-          )}
           <p className="text-small text-zinc-500">
             To delete the key, click Remove key here, then delete the client on the portal. Blizzard's API terms apply:{" "}
             <Link url={LINKS.terms}>read them</Link>.
           </p>
         </div>
       </Collapse>
+      {/* Outside the fold: a good key closes it, and the answer must stay visible. */}
+      {result && (
+        <p role="status" className={`mt-2 text-small ${result.ok ? "text-emerald-300" : "text-rose-300"}`}>
+          {result.text}
+        </p>
+      )}
     </section>
   );
 }

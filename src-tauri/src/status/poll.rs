@@ -178,7 +178,11 @@ pub fn poll_once(app: &AppHandle, cfg: &Config) {
         !off
     });
     let now = super::now();
-    let Some(client) = super::http() else { return };
+    let Some(client) = super::http() else {
+        // Wait a full interval before trying again, not every tick.
+        *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        return;
+    };
 
     let (fetched, sites) = tauri::async_runtime::block_on(async {
         let mut jobs = Vec::new();
@@ -199,7 +203,11 @@ pub fn poll_once(app: &AppHandle, cfg: &Config) {
             let (client, db) = (client.clone(), db.clone());
             jobs.push(tauri::async_runtime::spawn(async move {
                 let result = match bnet::realms(&client, &db, &region, &flavor).await {
-                    Ok((_, list)) => Ok(bnet::realm_rows(&favs.iter().collect::<Vec<_>>(), &list)),
+                    // The list may be a few minutes old: keep its own time.
+                    Ok((at, list)) => Ok(bnet::realm_rows(&favs.iter().collect::<Vec<_>>(), &list)
+                        .into_iter()
+                        .map(|r| Row { checked_at: Some(at), ..r })
+                        .collect()),
                     Err(bnet::Fail::Fetch(e)) => Err(e),
                     Err(bnet::Fail::NoKey) => Err(FetchErr::Unauthorized),
                 };
@@ -259,13 +267,18 @@ fn favourite_keys(items: &[crate::models::Item], cfg: &Config) -> Vec<String> {
 /// last-known row and says why.
 fn merge(db: &crate::db::Db, outcomes: Vec<Outcome>, now: i64, follow: &[String]) -> Vec<Alert> {
     let mut alerts = Vec::new();
+    // The key may have been removed while this poll ran.
+    let keyless = !bnet::has_key(db);
     super::with_cache(db, |cache| {
         for o in outcomes {
             match o.result {
                 Ok(rows) => {
                     BACKOFF.lock().unwrap_or_else(|e| e.into_inner()).remove(&o.id);
                     for mut row in rows {
-                        row.checked_at = Some(now);
+                        if keyless && row.key.starts_with("realm:") {
+                            continue;
+                        }
+                        row.checked_at.get_or_insert(now);
                         row.error = None;
                         if follow.contains(&row.key) {
                             if let Some(a) = cache.get(&row.key).and_then(|old| alert(old, &row)) {
@@ -282,6 +295,9 @@ fn merge(db: &crate::db::Db, outcomes: Vec<Outcome>, now: i64, follow: &[String]
                         }
                     }
                     for k in o.keys {
+                        if keyless && k.starts_with("realm:") {
+                            continue;
+                        }
                         let row = cache.entry(k.clone()).or_insert_with(|| Row { key: k, ..Row::default() });
                         row.error = Some(e.text(o.who));
                     }
