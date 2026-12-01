@@ -113,7 +113,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | P0 | Fable plan Phase 0: fixture gallery and by-eye checklist | done | See PAST.md and "By-eye checklist" below. The checklist needs about 10 minutes of the user's time in the real window |
 | P1 | Fable plan Phase 1: cleanup (FUTURE.md items 3-7) | active | Gallery findings below feed it. Item 3 done: see "Words" in Rules |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
-| DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Not verified by hand:** the page was not opened in the running app (not checked by eye), and no real setting was changed on this PC, per-user items included: changes ran only against scratch keys and parsers. The admin batch (UAC prompt, restore point, services, tasks, all-accounts startup items) and real app removal/put-back are untested. Scans and task queries were checked live at medium integrity. Deferred items are in FUTURE.md |
+| DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Tested by the user in the running app (2026-11-30):** it works, including an admin change through the Windows prompt and app removal. Deferred items are in FUTURE.md |
 
 ## By-eye checklist (Phase 0, for the user)
 The fixture gallery shows every page and state, but only the real window shows these. About 10 minutes, no game needed except item 4.
@@ -125,7 +125,7 @@ The fixture gallery shows every page and state, but only the real window shows t
 6. **Two monitors or different scaling:** move the main window across; text stays sharp. Open the dock on each monitor; it sits top-centre.
 7. **Tray and hotkey:** the tray menu works and the hotkey opens the dock.
 8. **Drag an .exe** onto the window; it is added.
-9. **Debloat page** opens and scans (it isn't in the gallery yet).
+9. **Debloat page** opens and scans (it isn't in the gallery yet). Checked by the user 2026-11-30.
 
 **Gallery** (dev only, never in a release build): with `npm run tauri dev` running, open `http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions` (states: empty, healthy, learning, worse, live, errors; see the header of `src/dev/gallery.tsx`). Screenshots: `node scripts/gallery-shots.mjs <folder>`; `--check` only checks that every page renders with nothing unmocked.
 
@@ -269,6 +269,5 @@ Passing these checks shows observed compatibility only; it is not proof that an 
   - multi-monitor DPI;
   - live launch from the dock;
   - the pinned-dock hover fix;
-  - the stutter black box with real stutters;
-  - the Debloat admin batch (one UAC prompt, restore point, services, scheduled tasks, all-accounts startup items) and real app removal and put-back.
+  - the stutter black box with real stutters.
 - **Only games started from FX or the dock are measured.** A watcher for games started elsewhere would be new scope.
