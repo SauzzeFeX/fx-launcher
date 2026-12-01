@@ -214,6 +214,9 @@ pub fn run() {
             dock::dock_patch,
             dock::dock_hotkey_error,
             dock::telemetry_sample,
+            // Free up space: games and admin items
+            modules::space::cmds::space_games,
+            modules::space::cmds::space_game_uninstall,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");

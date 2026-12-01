@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod classify;
 pub mod clean;
 pub mod cmds;
+pub mod games;
 pub mod layout;
 pub mod map;
 pub mod scan;
