@@ -1,0 +1,379 @@
+//! PC Health > Network: the internet speed test. `run` does the measuring,
+//! `math` the sums, `server` knows Cloudflare's addresses and headers,
+//! `link` reads Windows' counters, and `cmds` holds the Tauri commands.
+//!
+//! A stored result keeps the numbers, the link kind (cable, Wi-Fi, VPN or
+//! other), the Wi-Fi signal and the server's site code. Never the IP
+//! address, provider, network name or city.
+
+pub mod cmds;
+pub mod link;
+pub mod math;
+pub mod run;
+pub mod server;
+
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::netinfo::LinkKind;
+use math::{Ended, Past, Pattern, PingStats};
+use run::Plan;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    /// About 2 GB at most.
+    Standard,
+    /// About 150 MB at most, for metered or slow lines.
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Phase {
+    /// Looking up the server, timing a connect.
+    Prepare,
+    Ping,
+    /// Download on 1 connection.
+    Down1,
+    /// Download on 6 connections.
+    Down6,
+    /// Upload on 4 connections.
+    Up,
+}
+
+/// A running test, sent about 10 times a second.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Live {
+    pub id: u64,
+    pub mode: Mode,
+    pub phase: Phase,
+    /// The whole run, 0 to 100.
+    pub progress: f64,
+    /// Seconds into this phase.
+    pub phase_s: f64,
+    /// All connections together over the last second, Mbps.
+    pub mbps: f64,
+    /// Each connection over the last second, Mbps.
+    pub lanes: Vec<f64>,
+    /// This phase's 100 ms samples so far, Mbps.
+    pub samples: Vec<f64>,
+    /// The first this many seconds of a phase aren't counted.
+    pub warmup_s: f64,
+    /// Idle pings so far, ms, of `ping_count`.
+    pub idle_pings: Vec<f64>,
+    pub ping_count: u32,
+    /// Idle ping (median) once known, ms.
+    pub idle_ms: Option<f64>,
+    /// Pings while this phase's data moves, ms.
+    pub loaded_pings: Vec<f64>,
+    pub bytes_used: u64,
+    /// The most this run can use.
+    pub bytes_planned: u64,
+    pub link: Option<LinkKind>,
+    /// The server's site code, a three-letter airport code, once known.
+    pub site: Option<String>,
+    /// Phases already finished.
+    pub down1_mbps: Option<f64>,
+    pub down6_mbps: Option<f64>,
+}
+
+impl Live {
+    pub fn new(id: u64, mode: Mode, plan: Plan, link: Option<LinkKind>) -> Live {
+        Live {
+            id,
+            mode,
+            phase: Phase::Prepare,
+            progress: 0.0,
+            phase_s: 0.0,
+            mbps: 0.0,
+            lanes: Vec::new(),
+            samples: Vec::new(),
+            warmup_s: plan.rule.warmup,
+            idle_pings: Vec::new(),
+            ping_count: plan.pings as u32,
+            idle_ms: None,
+            loaded_pings: Vec::new(),
+            bytes_used: 0,
+            bytes_planned: plan.bytes(),
+            link,
+            site: None,
+            down1_mbps: None,
+            down6_mbps: None,
+        }
+    }
+}
+
+/// One phase's result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Throughput {
+    pub conns: u32,
+    /// The result: the mean over the counted span, Mbps.
+    pub mbps: f64,
+    /// Each connection over the counted span, Mbps.
+    pub per_conn: Vec<f64>,
+    /// Bytes counted over the whole phase, warm-up included.
+    pub bytes: u64,
+    /// How long the phase ran.
+    pub seconds: f64,
+    /// The span the result comes from, seconds into the phase.
+    pub from_s: f64,
+    pub to_s: f64,
+    pub warmup_s: f64,
+    /// The 1 s windows agreed within 5%. Otherwise the result reads "varied ±spread_pct%".
+    pub steady: bool,
+    pub spread_pct: f64,
+    pub ended: Ended,
+    /// The mode's data cap ended the phase: the result reads "at least".
+    pub at_least: bool,
+    /// 100 ms samples inside the counted span, Mbps.
+    pub p10: f64,
+    pub p50: f64,
+    pub p90: f64,
+    pub per_second: Vec<f64>,
+    /// Every 100 ms sample, warm-up included, Mbps.
+    pub samples: Vec<f64>,
+    /// What the adapter moved in this direction over the phase, all programs together.
+    pub if_bytes: Option<u64>,
+    /// Other programs' traffic during the phase, Mbps (0 when it's within the guess for headers).
+    pub other_mbps: Option<f64>,
+    /// Ping while this phase's data moved.
+    pub loaded: Option<PingStats>,
+}
+
+/// A finished test, as stored and exported (version 1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeedResult {
+    pub v: u32,
+    pub mode: Mode,
+    /// Unix seconds.
+    pub at: u64,
+    /// Local hour, 0-23.
+    pub hour: u8,
+    pub link: LinkKind,
+    /// The adapter's link speed, Mbps.
+    pub link_mbps: Option<f64>,
+    /// dBm, on Wi-Fi.
+    pub wifi_signal: Option<i32>,
+    /// "Cloudflare"
+    pub server: String,
+    pub site: Option<String>,
+    /// One DNS question to the first DNS server Windows uses, ms.
+    pub dns_ms: Option<f64>,
+    /// A plain TCP connect to the test server, ms.
+    pub connect_ms: Option<f64>,
+    pub idle: PingStats,
+    /// Extra ping while downloading on 6 connections / uploading, ms (medians).
+    pub lag_down: Option<f64>,
+    pub lag_up: Option<f64>,
+    /// The busy-line lag is high enough that a router's SQM / Smart Queue setting would help.
+    pub sqm_hint: bool,
+    pub down1: Throughput,
+    pub down6: Throughput,
+    pub up: Throughput,
+    pub bytes_total: u64,
+    pub seconds_total: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Status {
+    Idle,
+    Running(Live),
+    /// `run_id` is None when saving failed; the result still shows.
+    Done { id: u64, run_id: Option<i64>, result: Box<SpeedResult> },
+    /// Stopped, refused or failed; nothing was saved. `why` is ready to show.
+    Stopped { id: u64, why: String },
+}
+
+/// Seconds between the end of one test and the start of the next.
+pub const COOLDOWN: Duration = Duration::from_secs(60);
+
+struct Inner {
+    next: u64,
+    status: Status,
+    stop: Option<Arc<AtomicBool>>,
+    ended: Option<Instant>,
+}
+
+static STATE: Mutex<Inner> = Mutex::new(Inner { next: 1, status: Status::Idle, stop: None, ended: None });
+
+fn state() -> std::sync::MutexGuard<'static, Inner> {
+    STATE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+pub fn status() -> Status {
+    state().status.clone()
+}
+
+/// Seconds until another test may start.
+pub fn cooldown_left() -> u32 {
+    state().ended.map_or(0, |e| COOLDOWN.saturating_sub(e.elapsed()).as_secs_f64().ceil() as u32)
+}
+
+/// Marks a new run as started; returns its id and its stop flag.
+fn begin(mode: Mode, plan: Plan, link: Option<LinkKind>) -> (u64, Arc<AtomicBool>) {
+    let mut s = state();
+    let id = s.next;
+    s.next += 1;
+    let stop = Arc::new(AtomicBool::new(false));
+    s.stop = Some(stop.clone());
+    s.status = Status::Running(Live::new(id, mode, plan, link));
+    (id, stop)
+}
+
+/// Progress from run `live.id`, ignored once that run has ended.
+fn progress(live: &Live) {
+    let mut s = state();
+    if matches!(&s.status, Status::Running(l) if l.id == live.id) {
+        s.status = Status::Running(live.clone());
+    }
+}
+
+fn end(status: Status) {
+    let mut s = state();
+    s.status = status;
+    s.stop = None;
+    s.ended = Some(Instant::now());
+}
+
+/// Presses Stop on the running test, if any.
+pub fn stop() {
+    if let Some(f) = &state().stop {
+        f.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+// ---------- history ----------
+
+pub const KIND: &str = "net";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    pub id: i64,
+    pub result: SpeedResult,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct History {
+    /// Newest first.
+    pub runs: Vec<Run>,
+    pub patterns: Vec<Pattern>,
+    /// How many results FX keeps.
+    pub keep: i64,
+}
+
+/// Stored runs, newest first. Rows FX can't read are left out.
+pub fn runs(db: &crate::db::Db) -> anyhow::Result<Vec<Run>> {
+    Ok(db
+        .speed_runs(KIND)?
+        .into_iter()
+        .filter_map(|(id, _, _, data)| serde_json::from_str::<SpeedResult>(&data).ok().map(|result| Run { id, result }))
+        .collect())
+}
+
+pub fn history(db: &crate::db::Db) -> anyhow::Result<History> {
+    let runs = runs(db)?;
+    let past: Vec<Past> = runs
+        .iter()
+        .map(|r| Past { link: r.result.link.as_str().into(), hour: Some(r.result.hour), down: Some(r.result.down6.mbps), lag: r.result.lag_down })
+        .collect();
+    Ok(History { patterns: math::patterns(&past), runs, keep: crate::db::SPEED_KEEP })
+}
+
+pub fn save(db: &crate::db::Db, r: &SpeedResult) -> Option<i64> {
+    let json = serde_json::to_string(r).ok()?;
+    db.add_speed_run(KIND, r.at as i64, r.link.as_str(), &json).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn throughput(mbps: f64) -> Throughput {
+        Throughput {
+            conns: 6,
+            mbps,
+            per_conn: vec![mbps / 6.0; 6],
+            bytes: 1,
+            seconds: 7.0,
+            from_s: 4.0,
+            to_s: 7.0,
+            warmup_s: 2.0,
+            steady: true,
+            spread_pct: 2.0,
+            ended: Ended::Stable,
+            at_least: false,
+            p10: mbps,
+            p50: mbps,
+            p90: mbps,
+            per_second: vec![],
+            samples: vec![],
+            if_bytes: None,
+            other_mbps: None,
+            loaded: None,
+        }
+    }
+
+    pub fn result(link: LinkKind, hour: u8, down: f64, lag: f64) -> SpeedResult {
+        SpeedResult {
+            v: 1,
+            mode: Mode::Standard,
+            at: 1_790_000_000,
+            hour,
+            link,
+            link_mbps: Some(1000.0),
+            wifi_signal: None,
+            server: "Cloudflare".into(),
+            site: Some("TST".into()),
+            dns_ms: Some(9.0),
+            connect_ms: Some(10.0),
+            idle: PingStats::of(&[10.0, 11.0]).unwrap(),
+            lag_down: Some(lag),
+            lag_up: None,
+            sqm_hint: lag >= math::SQM_FROM_MS,
+            down1: throughput(down / 3.0),
+            down6: throughput(down),
+            up: throughput(40.0),
+            bytes_total: 3,
+            seconds_total: 30.0,
+        }
+    }
+
+    #[test]
+    fn history_reads_back_what_was_saved_and_finds_patterns() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        for (h, d) in [(10, 920.0), (11, 915.0), (20, 640.0), (21, 650.0)] {
+            assert!(save(&db, &result(LinkKind::Cable, h, d, 5.0)).is_some());
+        }
+        db.add_speed_run(KIND, 1, "cable", "not json").unwrap();
+        db.add_speed_run("pc", 1, "", "{}").unwrap();
+        let h = history(&db).unwrap();
+        assert_eq!(h.runs.len(), 4, "unreadable rows and other kinds are left out");
+        assert_eq!(h.runs[0].result.hour, 21, "newest first");
+        assert_eq!(h.patterns.len(), 1);
+        assert_eq!(h.patterns[0].kind, "evening");
+        let json = serde_json::to_string(&h.runs[0].result).unwrap();
+        assert!(json.contains("\"lagDown\":5.0") && json.contains("\"link\":\"cable\""));
+    }
+
+    #[test]
+    fn status_is_tagged_for_the_page() {
+        let s = serde_json::to_value(Status::Stopped { id: 3, why: "x".into() }).unwrap();
+        assert_eq!(s, serde_json::json!({"state": "stopped", "id": 3, "why": "x"}));
+        let l = Live::new(4, Mode::Light, Plan::of(Mode::Light), Some(LinkKind::Wifi));
+        let s = serde_json::to_value(Status::Running(l)).unwrap();
+        assert_eq!(s["state"], "running");
+        assert_eq!(s["bytesPlanned"], 145_000_000);
+        let d = serde_json::to_value(Status::Done { id: 1, run_id: Some(9), result: Box::new(result(LinkKind::Cable, 1, 1.0, 1.0)) }).unwrap();
+        assert_eq!((d["state"].as_str(), d["runId"].as_i64()), (Some("done"), Some(9)));
+    }
+}
