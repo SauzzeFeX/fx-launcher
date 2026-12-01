@@ -1,7 +1,7 @@
 // Dev-only fixture gallery (never in `vite build`): the real app on a mocked Tauri backend. With the dev server up:
 //   http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions&report=101&expand=details&perf=1
-// state: empty|healthy|learning|worse|live|errors|history  view: all|games|apps|favorites|recent|settings|optimizer|module:space
-// tab: health|sessions|changes|network|boost (view=optimizer), clean|map (view=module:space)  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
+// state: empty|healthy|learning|worse|live|errors|history  view: all|games|apps|favorites|recent|settings|optimizer|module:space|module:debloat
+// tab: health|sessions|changes|network|boost (view=optimizer), clean|map (module:space), settings|startup|apps|skip (module:debloat)  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
 // docklite=1 on the main window: the dock's plain look is saved, so Settings offers the full look again.
 // theme=<preset id>, e.g. marquee. search=<text>: the search dropdown open with that typed. card=<report id>: the card a finished check leaves. category=<item id>: the category dialog.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
@@ -193,7 +193,8 @@ async function main() {
     await waitFor(() => useStore.getState().appName);
     for (const e of fx.events) await emit(e.event, e.payload);
     if (view === "module:optimizer") await drivePcPage(state);
-    if (view === "module:space" && tab) (await waitFor(() => document.getElementById(`space-tab-${tab}`)))?.click();
+    // Other modules' tabs are <Tabs name=<module>>: ids like space-tab-map, debloat-tab-apps.
+    else if (view.startsWith("module:") && tab) (await waitFor(() => document.getElementById(`${view.slice(7)}-tab-${tab}`)))?.click();
     // ?card=<report id> shows the card a finished check leaves.
     const card = q.get("card");
     if (card) useStore.getState().set({ sessionCard: Number(card) });

@@ -136,7 +136,7 @@ The fixture gallery shows every page and state, but only the real window shows t
 6. **Two monitors or different scaling:** move the main window across; text stays sharp. Open the dock on each monitor; it sits top-centre.
 7. **Tray and hotkey:** the tray menu works and the hotkey opens the dock.
 8. **Drag an .exe** onto the window; it is added.
-9. **Debloat page** opens and scans (it isn't in the gallery yet). Checked by the user 2026-11-30.
+9. **Debloat page** opens and scans this PC (the gallery covers its pages with invented data since 2026-12-01; this checks the real scan). Checked by the user 2026-11-30.
 10. **Palette (Ctrl+K), Phase 1:** "Check my PC" opens PC health and runs the check; "Undo last change" names the change and undoes it; after a fix, the toast's "See in Changes" opens Changes.
 11. **Dock self-check, Phase 2, Performance Mode off, no game running:** open and close the dock a few times; on a normal PC it keeps its paper texture and card sheen. It turns plain only after two slow animations in a row, and then stays plain (saved as `fx-dock-lite` in the dock window's local storage; there is no switch back yet).
 

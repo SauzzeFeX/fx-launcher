@@ -22,6 +22,7 @@ import type {
   PerfSight,
 } from "../lib/api";
 import type { BuildStatus } from "../lib/buildChip";
+import type { DebloatApp, DebloatGroup, DebloatItem, DebloatScan } from "../lib/debloatApi";
 import type { SpaceBlock, SpaceMapView, SpaceReport, SpaceScan, SpaceTarget } from "../lib/spaceApi";
 import { DEFAULT_SETTINGS } from "../lib/store";
 
@@ -61,6 +62,8 @@ export interface Responses {
   space_measure: SpaceReport;
   space_scan_status: SpaceScan;
   space_layout: SpaceMapView;
+  debloat_scan: DebloatScan;
+  debloat_apps: DebloatApp[];
 }
 export type Cmd = keyof Responses;
 
@@ -525,6 +528,88 @@ const SCAN_READY: SpaceScan = { state: "ready", id: 1, drive: "C:", used: 867 * 
 
 const SPACE_EMPTY: SpaceReport = { ...SPACE, targets: SPACE.targets.map((t) => ({ ...t, bytes: 0, files: 0, blocked: null })) };
 
+// ---------- debloat ----------
+// Titles match catalog.rs so the page reads like the real one; the rest is invented.
+
+const dItem = (id: string, group: DebloatGroup, title: string, o: Partial<DebloatItem> = {}): DebloatItem => ({
+  id,
+  group,
+  title,
+  what: "Invented gallery text: what turning this off does.",
+  notice: "Invented gallery text: what you notice afterwards.",
+  breaks: null,
+  note: null,
+  admin: false,
+  lossless: true,
+  homePolicy: false,
+  state: "windows",
+  byFx: false,
+  drift: false,
+  updatedSince: false,
+  ...o,
+});
+const OFF = { state: "done", byFx: true } as const;
+const DEBLOAT_ITEMS: DebloatItem[] = [
+  dItem("ads.autoinstall", "ads", "Apps Windows installs by itself", OFF),
+  dItem("ads.tips", "ads", "Tips and suggested apps", OFF),
+  dItem("ads.lockscreen", "ads", "Fun facts and ads on the lock screen"),
+  dItem("ads.start", "ads", "Recommendations in Start", { state: "partial" }),
+  dItem("ads.phone", "ads", "Phone Link suggestions", { breaks: "Phone Link still works if you open it yourself." }),
+  dItem("ads.webpolicy", "ads", "Web results in Start search (policy)", { admin: true, homePolicy: true }),
+  dItem("privacy.adid", "privacy", "Advertising ID", OFF),
+  dItem("privacy.speech", "privacy", "Online speech recognition", { breaks: "Voice typing (Windows key + H) stops working." }),
+  dItem("privacy.telemetry", "privacy", "Telemetry service", { admin: true, lossless: false, breaks: "Some problem reports may not send." }),
+  dItem("ai.snapshots", "ai", "Recall snapshots and Click to Do", { state: "missing" }),
+  dItem("bg.delivery", "background", "Sharing updates with other PCs", { admin: true }),
+];
+const DEBLOAT: DebloatScan = {
+  windows: { build: 26100, ubr: 4321, edition: "Professional", version: "24H2" },
+  windowsName: "Windows 11 Pro 24H2 (build 26100.4321)",
+  items: DEBLOAT_ITEMS,
+  startup: [
+    { loc: "u-run", name: "Gallery Chat", command: '"C:\\Users\\Gallery\\AppData\\Local\\GalleryChat\\chat.exe" --minimized', enabled: true, admin: false, applyId: "startup-off:u-run:Gallery Chat", undoId: null },
+    { loc: "u-run", name: "Cloud Drive", command: '"C:\\Program Files\\Gallery Cloud\\drive.exe" /background', enabled: false, admin: false, applyId: "startup-on:u-run:Cloud Drive", undoId: "startup-off:u-run:Cloud Drive" },
+    { loc: "u-folder", name: "Notes helper", command: "C:\\Users\\Gallery\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Notes helper.lnk", enabled: true, admin: false, applyId: "startup-off:u-folder:Notes helper", undoId: null },
+    { loc: "m-run", name: "Gallery RGB Control", command: '"C:\\Program Files\\Gallery RGB\\rgb.exe" -tray', enabled: true, admin: true, applyId: "startup-off:m-run:Gallery RGB Control", undoId: null },
+  ],
+  newSuggestions: 0,
+  restorePoints: true,
+  adminOk: true,
+  unreadableLists: [],
+  myths: [
+    { title: "Turn off Game Mode", why: "Game Mode on is the Windows default and gives the game priority." },
+    { title: "Turn off hardware-accelerated GPU scheduling", why: "DLSS Frame Generation needs it on, and turning it off needs a restart to test." },
+    { title: "Remove Microsoft Edge or WebView2", why: "Invented gallery text: many apps, FX included, draw their windows with WebView2." },
+  ],
+};
+const dApp = (name: string, label: string, o: Partial<DebloatApp> = {}): DebloatApp => ({
+  name,
+  label,
+  note: null,
+  caution: false,
+  installed: true,
+  removedByFx: false,
+  copyOnPc: false,
+  ...o,
+});
+const DEBLOAT_APPS: DebloatApp[] = [
+  dApp("Microsoft.BingNews", "News"),
+  dApp("Microsoft.BingWeather", "Weather"),
+  dApp("Microsoft.GetHelp", "Get Help", { installed: false, removedByFx: true, copyOnPc: true }),
+  dApp("Microsoft.WindowsFeedbackHub", "Feedback Hub", { installed: false, removedByFx: true }),
+  dApp("Microsoft.YourPhone", "Phone Link", { note: "Texts and calls from your phone on the PC stop.", caution: true }),
+  dApp("Microsoft.ZuneMusic", "Media Player", { installed: false }),
+];
+// Fresh: nothing changed yet. Worse: settings came back on after an update, and an Undo list FX can't read.
+const DEBLOAT_FRESH: DebloatScan = { ...DEBLOAT, items: DEBLOAT_ITEMS.map((i) => (i.byFx ? { ...i, state: "windows", byFx: false } : i)) };
+const DEBLOAT_WORSE: DebloatScan = {
+  ...DEBLOAT,
+  items: DEBLOAT_ITEMS.map((i) => (i.id === "ads.tips" || i.id === "privacy.adid" ? { ...i, state: "windows", drift: true, updatedSince: true } : i)),
+  newSuggestions: 3,
+  adminOk: false,
+  unreadableLists: ["undo"],
+};
+
 // ---------- states ----------
 
 const BASE: Responses = {
@@ -554,6 +639,8 @@ const BASE: Responses = {
   space_measure: SPACE,
   space_scan_status: SCAN_READY,
   space_layout: SPACE_MAP,
+  debloat_scan: DEBLOAT,
+  debloat_apps: DEBLOAT_APPS,
 };
 
 const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({
@@ -573,7 +660,19 @@ export function getFixture(state: GalleryState, perf: boolean): Fixture {
 const FIXTURES: Record<GalleryState, () => Fixture> = {
   empty: () =>
     fixture(
-      { get_items: [], ignored_count: 0, compat_all: {}, proof_results: [], interventions_list: [], perf_reports: [], perf_baselines: [], space_measure: SPACE_EMPTY, space_scan_status: { state: "idle" } },
+      {
+        get_items: [],
+        ignored_count: 0,
+        compat_all: {},
+        proof_results: [],
+        interventions_list: [],
+        perf_reports: [],
+        perf_baselines: [],
+        space_measure: SPACE_EMPTY,
+        space_scan_status: { state: "idle" },
+        debloat_scan: { ...DEBLOAT_FRESH, startup: [] },
+        debloat_apps: DEBLOAT_APPS.filter((a) => !a.removedByFx),
+      },
       { autoCheck: false },
     ),
   healthy: () => fixture({ get_settings: settings({ measureGames: true }) }),
@@ -596,6 +695,7 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
       optimizer_get_config: { ...CONFIG, wifiScanHold: true },
       wow_addon_status: [{ itemId: 1, game: "Starfall Tactics", state: "outdated", older: true }],
       perf_warm_up: [{ itemId: 1, why: "driver" }],
+      debloat_scan: DEBLOAT_WORSE,
     }),
   live: () =>
     fixture(
@@ -615,6 +715,6 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
   errors: () =>
     fixture(
       {},
-      { reject: ["perf_reports", "proof_results", "interventions_list", "optimizer_get_config", "health_scan", "perf_baselines", "ignored_count", "space_measure", "space_scan_status"] },
+      { reject: ["perf_reports", "proof_results", "interventions_list", "optimizer_get_config", "health_scan", "perf_baselines", "ignored_count", "space_measure", "space_scan_status", "debloat_scan", "debloat_apps"] },
     ),
 };
