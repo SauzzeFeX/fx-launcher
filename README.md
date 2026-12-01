@@ -131,73 +131,76 @@ Only games started from FX or the dock are measured. Measuring is opt-in and FX 
 
 ## Roadmap
 
-FX is in active development. The diagram shows where each track stands. The working record is in [`docs/CURRENT.md`](docs/CURRENT.md), with history in [`docs/PAST.md`](docs/PAST.md) and designs in [`docs/FUTURE.md`](docs/FUTURE.md).
+<p align="center">
+  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing done, connection lane being built now, Wi-Fi self-test blocked, three steps planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
+</p>
 
-```mermaid
-flowchart LR
-    subgraph perf["Performance"]
-        direction TB
-        A1["A1 latency and<br/>frame-generation label"]:::done
-        A3["A3 warm-up and drift"]:::done
-        A2["A2 change ledger"]:::done
-        A7["A7 overlay and<br/>background apps"]:::done
-        A4["A4 stutter labels"]:::done
-        A5["A5 workload regimes<br/><sub>shadow</sub>"]:::done
-        A6["A6 smoothness budget"]:::done
-    end
+FX grows in four tracks. Each step is built, tested and reviewed on its own, and anything that changes your PC has to prove it's safe before it ships. Open a track below to see what each step does and why it matters. The full working record is in [`docs/CURRENT.md`](docs/CURRENT.md).
 
-    subgraph netw["Network"]
-        direction TB
-        W1["W1 Wi-Fi sensing"]:::done
-        W2["W2 connection lane<br/><sub>RTT · resends · gaps</sub>"]:::active
-        W0["W0 Wi-Fi self-test"]:::blocked
-        W3["W3 scans vs stalls<br/>per network"]:::pending
-        W4["W4 scan hold<br/><sub>off by default</sub>"]:::pending
-        W5["W5 network judge"]:::pending
-        W1 --> W3
-        W2 --> W3
-        W0 --> W4
-        W3 --> W4 --> W5
-    end
+<details open>
+<summary><b>🧠 Learning from your play</b>: the foundation for everything smart, learning now</summary>
+<br>
 
-    subgraph gui["Interface"]
-        direction TB
-        C1["C1 shared UI pieces"]:::done
-        C2["C2 Health · Sessions ·<br/>Changes · Network"]:::done
-        C3["C3 accessibility"]:::done
-        C4["C4 motion and calm mode"]:::done
-        D1["D1 smoother dock"]:::done
-    end
+PC performance varies from session to session even when nothing changes. FX first learns how much your games normally vary. After that, it only calls something better or worse when the difference is bigger than that normal variation.
 
-    subgraph gated["Waiting on real play"]
-        direction TB
-        NF["Noise floor<br/><sub>3 normal sessions per game</sub>"]:::active
-        P2["Regression alerts"]:::pending
-        P3["Safe actions with<br/>auto-rollback"]:::pending
-        P4["In-session A/B tests"]:::pending
-        NF --> P2
-        NF --> P3 --> P4
-    end
+| | Step | What it does | Why it matters |
+|:-:|---|---|---|
+| 🔵 | **Normal range per game** | Learns each game's usual frame rate, 1% lows and stutter rate from 3 ordinary sessions at the same settings. No test runs. | Without it, any "it got better" could be luck. Everything below depends on it. |
+| ⚪ | **Regression alerts** | Tells you when a game runs measurably worse than its normal range. | Catches a bad driver or patch the day it lands, not weeks later. |
+| ⚪ | **Safe fixes, auto-undo** | Small, reversible tweaks, such as efficiency mode for background apps (never the game). Each is logged with its reason, and rolled back by itself if it measures worse. | FX only keeps a change it can show helped on *your* PC. |
+| ⚪ | **In-session A/B tests** | Switches a setting on and off in short blocks while you play, in random order, and compares the blocks. | Answers "does this tweak actually help?" with evidence instead of tweak-guide folklore. |
+| ⚪ | **Learns what works for you** | Over time, prefers the fixes that keep proving themselves on your PC. | Gets better the more you play. |
 
-    classDef done fill:#14532d,stroke:#22c55e,color:#ffffff
-    classDef active fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
-    classDef blocked fill:#7f1d1d,stroke:#f87171,color:#ffffff
-    classDef pending fill:#27272a,stroke:#a1a1aa,color:#ffffff
-```
+</details>
 
-<sub>🟩 done · 🟦 in progress · 🟥 blocked · ⬜ planned</sub>
+<details open>
+<summary><b>📶 Network</b>: telling "my PC hitched" apart from "the network hitched"</summary>
+<br>
 
-**In progress now**
-- **W2, connection lane.** FX reads round-trip time, resends and pauses in incoming data for the game's own connections from Windows event tracing, without admin. It keeps numbers only: no addresses, ports or packet contents.
-- **Noise floor.** FX learns each game's normal range from everyday play. Regression alerts, safe actions with automatic rollback, and in-session A/B tests all wait on it, so that FX only reports a change that is bigger than normal session-to-session variation.
+| | Step | What it does | Why it matters |
+|:-:|---|---|---|
+| ✅ | **Wi-Fi sensing** | Puts Wi-Fi signal, resends and background network scans on the session timeline. | Windows scans for Wi-Fi networks in the background, and that can cause regular lag spikes. Now you can see whether a spike lined up with a scan. |
+| 🔵 | **Connection lane** | Reads round-trip time, resends and pauses in incoming data for the game's own connections, using Windows' built-in event tracing, without admin. Numbers only: no addresses, ports or packet contents. | Shows whether a stutter came from your PC or from the connection. |
+| 🔴 | **Wi-Fi self-test** | Checks that FX can pause background Wi-Fi scans without admin, and that Windows undoes the pause by itself when FX closes. | No Wi-Fi setting ships until its undo is proven. *Blocked: needs a PC with the Wi-Fi radio on.* |
+| ⚪ | **Scans vs stalls** | Quietly compares scan moments with connection stalls, separately for each network you use. | FX acts only if scans really hurt on *your* network. |
+| ⚪ | **Wi-Fi scan hold** | Holds background scans while you play, with automatic rollback and an off switch. Off by default. | Removes a common cause of lag spikes on Wi-Fi without admin rights. |
+| ⚪ | **Network judge** | Shows "Did it help?" for network changes, before against after. | Every network change has to prove itself, like every other change. |
 
-**Blocked:** W0, the Wi-Fi self-test, needs a PC with the Wi-Fi radio on. Until it passes, Wi-Fi stays advice-only.
+</details>
 
-**Proposed, not yet approved:** a pass over the interface (a fixture gallery for screenshots, one reduced-motion switch, clearer naming, palette commands such as *Check my PC* and *Undo last change*), plus a few small features:
-- a "usual" value under each report number;
-- an "Expect a warm-up" note after driver updates;
-- a dock that checks its own smoothness;
-- a per-frame CPU-vs-GPU reading.
+<details>
+<summary><b>📈 Performance insight</b>: 7 done, turning numbers into answers</summary>
+<br>
+
+| | Step | What it does | Why it matters |
+|:-:|---|---|---|
+| ✅ | **Latency & frame-gen label** | Shows input-to-screen latency when the game reports it, and labels sessions that used driver frame generation. | Generated frames raise the FPS counter but not responsiveness. FX reads the game's own latency markers and never watches your keyboard or mouse. |
+| ✅ | **Warm-up & drift** | Tags the first session after a driver or game update, and spots sessions that get slower as they go. | Shader rebuilds after an update would otherwise look like a regression and spoil your normal range. |
+| ✅ | **Change ledger** | Notices driver, Windows, game, settings and addon changes by itself and judges each under "Did it help?". | You learn which change made things better or worse, without keeping notes. |
+| ✅ | **Background apps** | Records the overlays and background apps running beside each game. | Groundwork for spotting apps that go with worse sessions. |
+| ✅ | **Stutter signs** | Names what stood out at each of the worst stutters, such as disk loading, full video memory or busy drivers. | Turns "it stuttered" into something you can act on. |
+| ✅ | **Workload types** | Sorts moments by the kind of load: graphics-busy or processor-busy. Hidden until there's enough data. | Lets FX compare like with like instead of mixing a busy city with an empty field. |
+| ✅ | **Smoothness budget** | Gives each game an hourly allowance of long frames from its own history, and shows how the last session did. | A clear "smooth or not" for each game, instead of a wall of numbers. |
+| 🟡 | **Per-frame CPU vs GPU** | Uses the game's own per-frame timings to say what limited each moment. | A sharper bottleneck answer, for example "graphics-limited in town, processor-limited in raids". *Proposed.* |
+
+</details>
+
+<details>
+<summary><b>🖥️ Interface</b>: 5 done, calm, fast and accessible</summary>
+<br>
+
+| | Step | What it does | Why it matters |
+|:-:|---|---|---|
+| ✅ | **Shared building blocks** | One set of toggles, sections, menus, motion and type styles, and a visible keyboard focus ring. | Every page looks and behaves the same, and a fix lands everywhere at once. |
+| ✅ | **Four performance tabs** | Health, Sessions, Changes and Network, with long details behind a toggle. | Each question has one place to go: "is my PC OK?", "how did I play?", "what changed?", "is it the network?" |
+| ✅ | **Accessibility & clear states** | Keyboard Play, proper dialog focus, screen-reader announcements, reasons on disabled buttons, delete confirmations, real error and empty states. | Usable without a mouse, and nothing fails silently. |
+| ✅ | **Motion & calm mode** | Animations pause while FX is hidden or your game is running. Each fix shows a rail: applied → measured → verdict → undo. | FX never spends your game's frames on eye candy, and every fix shows its proof. |
+| ✅ | **Smoother dock** | Reworked dock animations to hold 60 fps or more, at lower cost. | A launcher at the edge of your screen should feel instant. |
+| 🟡 | **Interface polish pass** | Screenshots of every page state, one reduced-motion switch, clearer names, and palette commands such as *Check my PC* and *Undo last change*. | Fewer rough edges, and the most common actions one keystroke away. *Proposed.* |
+
+</details>
+
+<sub>✅ done · 🔵 in progress · 🔴 blocked · ⚪ planned · 🟡 proposed, awaiting approval</sub>
 
 ## Safety
 
