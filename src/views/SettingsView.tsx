@@ -4,7 +4,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import Logo from "../components/Logo";
 import { BuildBadge } from "../components/BuildChip";
 import { checkAppUpdate } from "../lib/appUpdate";
-import { Section, Toggle } from "../components/ui";
+import { PAGE_PAD, Section, Toggle } from "../components/ui";
 import DockSettings from "./DockSettings";
 import { api, errorText } from "../lib/api";
 import { useStore } from "../lib/store";
@@ -37,7 +37,7 @@ export default function SettingsView() {
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
+    <div className={`min-h-0 flex-1 overflow-y-auto pb-10 ${PAGE_PAD}`}>
       <h1 className="font-display pt-2 pb-6 text-2xl font-semibold tracking-tight text-zinc-50">Settings</h1>
       <div className="grid max-w-2xl gap-8">
         <Section title="General">

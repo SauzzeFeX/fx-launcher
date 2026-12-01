@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CircleAlert, Info, Loader2, RefreshCw, RotateCcw, ShieldCheck, Store, Trash2, Undo2 } from "lucide-react";
-import { Chip, Collapse, LoadError, Section, Switch, Tabs, tabPanel } from "../../components/ui";
+import { Chip, Collapse, LoadError, PAGE_PAD, Section, Switch, Tabs, tabPanel } from "../../components/ui";
 import { errorText } from "../../lib/api";
 import { debloatApi, type BatchResult, type DebloatApp, type DebloatGroup, type DebloatItem, type DebloatScan, type StartupEntry } from "../../lib/debloatApi";
 import { useStore } from "../../lib/store";
@@ -94,7 +94,7 @@ export default function DebloatView() {
   const titleOf = (id: string) => scan?.items.find((i) => i.id === id)?.title ?? scan?.startup.find((s) => s.applyId === id || s.undoId === id)?.name ?? id;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
+    <div className={`min-h-0 flex-1 overflow-y-auto pb-10 ${PAGE_PAD}`}>
       <div className="pt-2 pb-4">
         <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">Debloat Windows</h1>
         <p className="mt-1 max-w-2xl text-sm text-zinc-400">

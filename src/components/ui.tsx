@@ -57,6 +57,14 @@ export function Toggle({
   );
 }
 
+/**
+ * A page's side padding: at least 2rem, and on wide windows enough to centre a
+ * 48rem column (64rem for WIDE) instead of leaving the right side empty.
+ * Percent padding is of the parent's width, so the scrollbar stays at the edge.
+ */
+export const PAGE_PAD = "px-[max(2rem,(100%_-_48rem)/2)]";
+export const PAGE_PAD_WIDE = "px-[max(2rem,(100%_-_64rem)/2)]";
+
 /** Small all-caps label over a group of things: the one heading style for sections, lists and charts. */
 export const EYEBROW = "text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase";
 const HEADING = `px-1 ${EYEBROW}`;

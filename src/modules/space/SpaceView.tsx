@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CircleAlert, CircleCheck, HardDrive, Loader2, RefreshCw, Trash2 } from "lucide-react";
-import { Chip, Collapse, LoadError, Section, Tabs, tabPanel } from "../../components/ui";
+import { Chip, Collapse, LoadError, PAGE_PAD_WIDE, Section, Tabs, tabPanel } from "../../components/ui";
 import { api, errorText } from "../../lib/api";
 import { sizeText, spaceApi, type SpaceDrive, type SpaceOutcome, type SpaceReport, type SpaceTarget } from "../../lib/spaceApi";
 import { useStore } from "../../lib/store";
@@ -91,7 +91,7 @@ export default function SpaceView() {
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
+    <div className={`min-h-0 flex-1 overflow-y-auto pb-10 ${PAGE_PAD_WIDE}`}>
       <div className="pt-2 pb-4">
         <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">Free up space</h1>
         <p className="mt-1 max-w-2xl text-sm text-zinc-400">

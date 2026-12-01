@@ -23,6 +23,7 @@ import { addPaths, applyInfo, launch, openStore, refreshInfo, storeName } from "
 import { applyTheme } from "./lib/theme";
 import { checkAppUpdate } from "./lib/appUpdate";
 import { moduleForRoute } from "./modules";
+import { PAGE_PAD, PAGE_PAD_WIDE } from "./components/ui";
 import { base } from "./lib/motion";
 import { useCalmMode } from "./lib/calm";
 
@@ -188,12 +189,14 @@ export default function App() {
             >
               {mod && mod.id !== "optimizer" && (
                 // Debloat and Free up space live under PC Health; their pages are their own.
-                <button
-                  className="mx-8 mb-1 flex items-center gap-1 self-start text-small text-zinc-400 hover:text-zinc-100"
-                  onClick={() => useStore.getState().set({ view: "module:optimizer" })}
-                >
-                  <ChevronLeft size={14} /> PC Health
-                </button>
+                <div className={`mb-1 ${mod.wide ? PAGE_PAD_WIDE : PAGE_PAD}`}>
+                  <button
+                    className="flex items-center gap-1 text-small text-zinc-400 hover:text-zinc-100"
+                    onClick={() => useStore.getState().set({ view: "module:optimizer" })}
+                  >
+                    <ChevronLeft size={14} /> PC Health
+                  </button>
+                </div>
               )}
               {view === "settings" ? <SettingsView /> : view === "appearance" ? <AppearanceView /> : ModuleView ? <ModuleView /> : <Library />}
             </motion.div>

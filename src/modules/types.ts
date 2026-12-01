@@ -14,6 +14,8 @@ export interface AppModule {
   icon: LucideIcon;
   route: string;
   uiComponent: ComponentType;
+  /** The page's column is 64rem rather than 48rem (`PAGE_PAD_WIDE`); the back link lines up with it. */
+  wide?: boolean;
   /** id of the `LaunchHook` in src-tauri/src/modules/ */
   backendHookId?: string;
 }

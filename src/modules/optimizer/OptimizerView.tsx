@@ -16,7 +16,7 @@ import {
   Wifi,
   Zap,
 } from "lucide-react";
-import { Collapse, Disclosure, LoadError, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
+import { Collapse, Disclosure, LoadError, PAGE_PAD, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
 import { SightCard } from "./Sight";
 import { api, errorText, type Compat, type CommandOutput, type HealthCheck, type HealthReport, type OptimizerConfig, type PerfReport } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
@@ -200,7 +200,7 @@ export default function OptimizerView() {
   }, [libraryKey]);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
+    <div className={`min-h-0 flex-1 overflow-y-auto pb-10 ${PAGE_PAD}`}>
       <div className="pt-2 pb-4">
         <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">PC Health</h1>
         <p className="mt-1 max-w-2xl text-sm text-zinc-400">

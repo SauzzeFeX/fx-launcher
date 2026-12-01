@@ -31,6 +31,7 @@ export const MODULES: AppModule[] = [
     icon: HardDrive,
     route: "module:space",
     uiComponent: SpaceView,
+    wide: true,
   },
 ];
 
