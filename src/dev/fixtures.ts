@@ -20,7 +20,7 @@ import type {
   WowAddonStatus,
 } from "../lib/api";
 import type { BuildStatus } from "../lib/buildChip";
-import type { SpaceReport, SpaceTarget } from "../lib/spaceApi";
+import type { SpaceBlock, SpaceMapView, SpaceReport, SpaceScan, SpaceTarget } from "../lib/spaceApi";
 import { DEFAULT_SETTINGS } from "../lib/store";
 
 /** The gallery's "now" in Unix seconds; the page clock is pinned near it. */
@@ -55,6 +55,8 @@ export interface Responses {
   dock_hotkey_error: string | null;
   telemetry_sample: Telemetry;
   space_measure: SpaceReport;
+  space_scan_status: SpaceScan;
+  space_layout: SpaceMapView;
 }
 export type Cmd = keyof Responses;
 
@@ -449,6 +451,63 @@ const SPACE: SpaceReport = {
     target("recycle-bin", "Recycle Bin", 0.8 * GiB, 229, { rebuilt: false, caution: true }),
   ],
 };
+// The disk map: invented folders laid out by hand in 1000 x 440 units.
+const blk = (id: number | null, name: string, gib: number, [x, y, w, h]: number[], o: Partial<SpaceBlock> = {}): SpaceBlock => ({
+  id,
+  name,
+  bytes: gib * GiB,
+  x,
+  y,
+  w,
+  h,
+  depth: 1,
+  cat: "other",
+  kind: "folder",
+  hint: null,
+  zoom: false,
+  denied: false,
+  count: 0,
+  ...o,
+});
+const YOURS = "Your own files. FX never deletes these.";
+const APPS = "Installed apps and the data they keep.";
+const GAME = "A game. To free this space, uninstall it from its launcher.";
+const SPACE_MAP: SpaceMapView = {
+  id: 1,
+  node: 0,
+  w: 1000,
+  h: 440,
+  crumbs: [{ id: 0, name: "C:" }],
+  bytes: 777 * GiB,
+  blocks: [
+    blk(1, "Users", 380, [0, 0, 430, 440], { zoom: true, cat: "yours", hint: YOURS }),
+    blk(7, "Documents", 120, [2, 18, 179, 315], { depth: 2, zoom: true, cat: "yours", hint: YOURS }),
+    blk(8, "Downloads", 40, [2, 333, 179, 105], { depth: 2, zoom: true, cat: "yours", hint: YOURS }),
+    blk(9, "AppData", 110, [181, 18, 247, 210], { depth: 2, zoom: true, cat: "apps", hint: "Settings, saves and caches your apps keep for you." }),
+    blk(10, "Videos", 90, [181, 228, 247, 172], { depth: 2, zoom: true, cat: "videos", hint: "Your videos and recordings. FX never deletes these." }),
+    blk(null, "Smaller items", 20, [181, 400, 247, 38], { depth: 2, kind: "more", count: 214, hint: "214 more items, each too small to show." }),
+    blk(2, "Program Files (x86)", 210, [430, 0, 570, 190], { zoom: true, cat: "apps", hint: APPS }),
+    blk(11, "Steam", 160, [432, 18, 431, 170], { depth: 2, zoom: true, cat: "launchers", hint: "A game launcher and its own files." }),
+    blk(null, "Smaller items", 50, [863, 18, 135, 170], { depth: 2, kind: "more", count: 61, cat: "apps", hint: "61 more items, each too small to show." }),
+    blk(null, "Not looked at", 90, [430, 190, 329, 141], {
+      kind: "unseen",
+      hint: "Used space FX couldn't count. Windows wouldn't let FX look inside 412 folders, and there's space Windows keeps for itself, such as restore points and the drive's own records.",
+    }),
+    blk(3, "Games", 70, [430, 331, 329, 109], { zoom: true }),
+    blk(12, "Starfall Tactics", 45, [432, 349, 209, 89], { depth: 2, kind: "game", cat: "games", hint: GAME }),
+    blk(13, "Hollow Signal", 25, [641, 349, 116, 89], { depth: 2, kind: "game", cat: "games", hint: GAME }),
+    blk(4, "Windows", 40, [759, 190, 241, 85], { zoom: true, cat: "windows", denied: true, hint: "Part of Windows. Leave it to Windows." }),
+    blk(null, "Smaller items", 40, [759, 275, 241, 85], { kind: "more", count: 38, hint: "38 more items, each too small to show." }),
+    blk(5, "hiberfil.sys", 25, [759, 360, 241, 53], { kind: "file", cat: "windows", hint: "Where Windows saves memory for Hibernate and Fast Startup." }),
+    blk(6, "pagefile.sys", 12, [759, 413, 241, 27], {
+      kind: "file",
+      cat: "windows",
+      hint: "Windows' page file: extra memory on the drive. Windows sizes it itself.",
+    }),
+  ],
+};
+const SCAN_READY: SpaceScan = { state: "ready", id: 1, drive: "C:", used: 867 * GiB, scanned: 777 * GiB, cloud: 3.2 * GiB };
+
 const SPACE_EMPTY: SpaceReport = { ...SPACE, targets: SPACE.targets.map((t) => ({ ...t, bytes: 0, files: 0, blocked: null })) };
 
 // ---------- states ----------
@@ -476,6 +535,8 @@ const BASE: Responses = {
   dock_hotkey_error: null,
   telemetry_sample: { cpu: 37, gpu: 94, ram: 48, fps: 112, game: null },
   space_measure: SPACE,
+  space_scan_status: SCAN_READY,
+  space_layout: SPACE_MAP,
 };
 
 const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({
@@ -495,7 +556,7 @@ export function getFixture(state: GalleryState, perf: boolean): Fixture {
 const FIXTURES: Record<GalleryState, () => Fixture> = {
   empty: () =>
     fixture(
-      { get_items: [], ignored_count: 0, compat_all: {}, proof_results: [], interventions_list: [], perf_reports: [], perf_baselines: [], space_measure: SPACE_EMPTY },
+      { get_items: [], ignored_count: 0, compat_all: {}, proof_results: [], interventions_list: [], perf_reports: [], perf_baselines: [], space_measure: SPACE_EMPTY, space_scan_status: { state: "idle" } },
       { autoCheck: false },
     ),
   healthy: () => fixture({ get_settings: settings({ measureGames: true }) }),
@@ -526,6 +587,7 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
         health_scan: WORSE_REPORT,
         optimizer_get_config: { ...CONFIG, wifiScanHold: true },
         telemetry_sample: { cpu: 37, gpu: 94, ram: 52, fps: 112, game: "Starfall Tactics" },
+        space_scan_status: { state: "scanning", id: 2, drive: "C:", folders: 184_220, bytes: 402 * GiB },
       },
       { events: [{ event: "perf-live", payload: { ...LIVE, measuredS: 196, fps: 109 } satisfies PerfLive }] },
     ),
@@ -533,6 +595,6 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
   errors: () =>
     fixture(
       {},
-      { reject: ["perf_reports", "proof_results", "interventions_list", "optimizer_get_config", "health_scan", "perf_baselines", "ignored_count", "space_measure"] },
+      { reject: ["perf_reports", "proof_results", "interventions_list", "optimizer_get_config", "health_scan", "perf_baselines", "ignored_count", "space_measure", "space_scan_status"] },
     ),
 };

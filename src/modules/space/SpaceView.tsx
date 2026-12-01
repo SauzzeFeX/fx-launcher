@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { CircleAlert, CircleCheck, HardDrive, Loader2, RefreshCw, Trash2 } from "lucide-react";
-import { Chip, Collapse, LoadError, Section } from "../../components/ui";
+import { Chip, Collapse, LoadError, Section, Tabs, tabPanel } from "../../components/ui";
 import { api, errorText } from "../../lib/api";
 import { sizeText, spaceApi, type SpaceDrive, type SpaceOutcome, type SpaceReport, type SpaceTarget } from "../../lib/spaceApi";
 import { useStore } from "../../lib/store";
+import DiskMap from "./DiskMap";
 
 /**
  * Free up space. Backend: src-tauri/src/modules/space/ (catalog.rs lists
@@ -13,8 +14,15 @@ import { useStore } from "../../lib/store";
 
 const selectable = (t: SpaceTarget) => t.files > 0 && !t.blocked;
 
+const TABS = [
+  { id: "clean", label: "Clean up" },
+  { id: "map", label: "What's using space" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
 export default function SpaceView() {
   const toast = useStore((s) => s.toast);
+  const [tab, setTab] = useState<Tab>("clean");
   const [report, setReport] = useState<SpaceReport | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [measuring, setMeasuring] = useState(false);
@@ -69,7 +77,10 @@ export default function SpaceView() {
       const r = await spaceApi.clean(chosen.map((t) => t.id));
       const freed = r.reduce((n, o) => n + o.bytes, 0);
       const failed = r.filter((o) => !o.ok).length;
-      toast(freed > 0 ? `Freed ${sizeText(freed)}.` : failed ? "Nothing was cleaned." : "Nothing to clean.", failed ? "error" : freed > 0 ? "success" : "info");
+      toast(
+        freed > 0 ? `Freed ${sizeText(freed)}.` : failed ? "Nothing was cleaned." : "Nothing to clean.",
+        failed ? "error" : freed > 0 ? "success" : "info",
+      );
       setResults(r);
     } catch (e) {
       toast(errorText(e), "error");
@@ -84,10 +95,10 @@ export default function SpaceView() {
       <div className="pt-2 pb-4">
         <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">Free up space</h1>
         <p className="mt-1 max-w-2xl text-sm text-zinc-400">
-          Finds leftovers that are safe to delete and explains each one in plain words. Looking never deletes anything. Nothing goes until you
-          click, and FX never touches your games or your own files.
+          Finds leftovers that are safe to delete and explains each one in plain words. Looking never deletes anything. Nothing goes until
+          you click, and FX never touches your games or your own files.
         </p>
-        {report && (
+        {report && tab === "clean" && (
           <button
             className="mt-2 inline-flex items-center gap-1 text-small text-zinc-400 hover:text-zinc-200 disabled:opacity-50"
             onClick={() => measure()}
@@ -98,76 +109,86 @@ export default function SpaceView() {
         )}
       </div>
 
-      <div className="grid max-w-3xl gap-8">
-        {report && report.drives.length > 0 && <Drives drives={report.drives} />}
-        {results && <Results results={results} onClose={() => setResults(null)} />}
-        {loadError && !report && <LoadError what="what can be cleaned" error={loadError} />}
-        {!report && !loadError && (
-          <p className="flex items-center gap-2 text-body text-zinc-400">
-            <Loader2 size={14} className="animate-spin" /> Measuring what can be cleaned…
-          </p>
-        )}
+      <Tabs name="space" tabs={TABS} value={tab} onChange={setTab} label="Free up space sections" className="mb-6" />
 
-        {report && (
-          <Section title="Clean up">
-            <div className="grid gap-2">
-              {report.targets.map((t) => (
-                <TargetRow
-                  key={t.id}
-                  t={t}
-                  picked={picked.has(t.id)}
-                  onPick={(on) => pick(t.id, on)}
-                  open={open === t.id}
-                  onOpen={() => setOpen(open === t.id ? null : t.id)}
-                  busy={busy}
-                />
-              ))}
-            </div>
+      {tab === "map" && (
+        <div {...tabPanel("space", "map")} className="max-w-5xl">
+          <DiskMap drives={report?.drives ?? []} />
+        </div>
+      )}
 
-            <div className="grid gap-2 rounded-xl bg-white/[0.03] p-3 inner-line">
-              {confirming ? (
-                <>
-                  <p className="text-body text-zinc-200">
-                    Delete {sizeText(total)} for good? These files skip the Recycle Bin.
-                    {chosen.some((t) => t.id === "recycle-bin") && " Files in the Recycle Bin can't be brought back afterwards."}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button className="btn !py-1 text-small" onClick={clean} disabled={busy}>
-                      <Trash2 size={14} /> Yes, delete
+      {tab === "clean" && (
+        <div {...tabPanel("space", "clean")} className="grid max-w-3xl gap-8">
+          {report && report.drives.length > 0 && <Drives drives={report.drives} />}
+          {results && <Results results={results} onClose={() => setResults(null)} />}
+          {loadError && !report && <LoadError what="what can be cleaned" error={loadError} />}
+          {!report && !loadError && (
+            <p className="flex items-center gap-2 text-body text-zinc-400">
+              <Loader2 size={14} className="animate-spin" /> Measuring what can be cleaned…
+            </p>
+          )}
+
+          {report && (
+            <Section title="Clean up">
+              <div className="grid gap-2">
+                {report.targets.map((t) => (
+                  <TargetRow
+                    key={t.id}
+                    t={t}
+                    picked={picked.has(t.id)}
+                    onPick={(on) => pick(t.id, on)}
+                    open={open === t.id}
+                    onOpen={() => setOpen(open === t.id ? null : t.id)}
+                    busy={busy}
+                  />
+                ))}
+              </div>
+
+              <div className="grid gap-2 rounded-xl bg-white/[0.03] p-3 inner-line">
+                {confirming ? (
+                  <>
+                    <p className="text-body text-zinc-200">
+                      Delete {sizeText(total)} for good? These files skip the Recycle Bin.
+                      {chosen.some((t) => t.id === "recycle-bin") && " Files in the Recycle Bin can't be brought back afterwards."}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button className="btn !py-1 text-small" onClick={clean} disabled={busy}>
+                        <Trash2 size={14} /> Yes, delete
+                      </button>
+                      <button className="btn !py-1 text-small" onClick={() => setConfirming(false)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button className="btn !py-1 text-small" onClick={() => setConfirming(true)} disabled={busy || chosen.length === 0}>
+                      {cleaning ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                      {cleaning ? "Cleaning…" : chosen.length ? `Clean ${sizeText(total)}` : "Clean"}
                     </button>
-                    <button className="btn !py-1 text-small" onClick={() => setConfirming(false)}>
-                      Cancel
+                    <button className="btn !py-1 text-small" onClick={pickSafe} disabled={busy}>
+                      Pick the safe ones
                     </button>
+                    <span className="text-small text-zinc-500">
+                      {cleaning ? "Big caches can take a minute." : chosen.length ? `${chosen.length} picked` : "Pick what to clean."}
+                    </span>
                   </div>
-                </>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button className="btn !py-1 text-small" onClick={() => setConfirming(true)} disabled={busy || chosen.length === 0}>
-                    {cleaning ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                    {cleaning ? "Cleaning…" : chosen.length ? `Clean ${sizeText(total)}` : "Clean"}
-                  </button>
-                  <button className="btn !py-1 text-small" onClick={pickSafe} disabled={busy}>
-                    Pick the safe ones
-                  </button>
-                  <span className="text-small text-zinc-500">
-                    {cleaning ? "Big caches can take a minute." : chosen.length ? `${chosen.length} picked` : "Pick what to clean."}
-                  </span>
-                </div>
-              )}
-            </div>
-          </Section>
-        )}
+                )}
+              </div>
+            </Section>
+          )}
 
-        <p className="text-small text-zinc-500">
-          Windows can clear old temporary files on its own with Storage Sense.{" "}
-          <button
-            className="text-accent-300 hover:underline"
-            onClick={() => api.healthOpenLink("ms-settings:storagesense").catch((e) => toast(errorText(e), "error"))}
-          >
-            Open Storage Sense
-          </button>
-        </p>
-      </div>
+          <p className="text-small text-zinc-500">
+            Windows can clear old temporary files on its own with Storage Sense.{" "}
+            <button
+              className="text-accent-300 hover:underline"
+              onClick={() => api.healthOpenLink("ms-settings:storagesense").catch((e) => toast(errorText(e), "error"))}
+            >
+              Open Storage Sense
+            </button>
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -262,13 +283,17 @@ function Results({ results, onClose }: { results: SpaceOutcome[]; onClose: () =>
     <div role="status" className="grid gap-2 rounded-xl bg-white/[0.03] p-4 inner-line">
       {results.map((o) => (
         <p key={o.id} className={`flex items-start gap-2 text-body ${o.ok ? "text-zinc-300" : "text-rose-300"}`}>
-          {o.ok ? <CircleCheck size={16} className="mt-0.5 shrink-0 text-emerald-400" /> : <CircleAlert size={16} className="mt-0.5 shrink-0" />}
+          {o.ok ? (
+            <CircleCheck size={16} className="mt-0.5 shrink-0 text-emerald-400" />
+          ) : (
+            <CircleAlert size={16} className="mt-0.5 shrink-0" />
+          )}
           <span>
             <span className="font-medium">{o.title || "Unknown item"}:</span> {o.message}
           </span>
         </p>
       ))}
-      <p className="text-small text-zinc-500">Each one is listed under Changes on the PC Health Check page.</p>
+      <p className="text-small text-zinc-500">Each one is listed under Changes on the Performance page.</p>
       <button className="btn !py-1 text-small justify-self-start" onClick={onClose}>
         OK
       </button>

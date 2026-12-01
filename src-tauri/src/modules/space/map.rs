@@ -77,6 +77,9 @@ pub struct Crumb {
 pub struct View {
     pub id: u64,
     pub node: u32,
+    /// The area the blocks were laid out in, as asked.
+    pub w: f64,
+    pub h: f64,
     /// From the drive down to `node`.
     pub crumbs: Vec<Crumb>,
     pub bytes: u64,
@@ -200,7 +203,7 @@ impl Maps {
         let unseen = (node == 0).then(|| (done.used.saturating_sub(n.bytes), unseen_hint(t)));
         let blocks = layout::layout(t, &done.places, node, w, h, unseen);
         let crumbs = t.path_of(node).into_iter().map(|i| Crumb { id: i, name: t.nodes[i as usize].name.to_string() }).collect();
-        Ok(View { id, node, crumbs, bytes: n.bytes, blocks })
+        Ok(View { id, node, w, h, crumbs, bytes: n.bytes, blocks })
     }
 }
 
