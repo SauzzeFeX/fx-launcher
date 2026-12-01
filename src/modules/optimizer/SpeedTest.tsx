@@ -197,11 +197,12 @@ export default function SpeedTest() {
   }, []);
 
   // The backend keeps the last finished test until the next run, so on opening
-  // the tab it may be old, or deleted since (then History no longer has it).
+  // the tab it may be old, or deleted since (then History no longer has it;
+  // one heard finishing here is kept even before History reloads).
   // It counts as "this test" only when it finished while the page was open or
   // a few minutes ago.
   const done =
-    status.state === "done" && (status.runId == null || !history || history.runs.some((r) => r.id === status.runId)) ? status : null;
+    status.state === "done" && (heardDone || status.runId == null || !history || history.runs.some((r) => r.id === status.runId)) ? status : null;
   const doneFresh = done != null && (heardDone || Date.now() / 1000 - done.result.at < FRESH_S);
 
   // Which result the page shows: one picked in History, else the test just
