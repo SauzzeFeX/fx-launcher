@@ -793,9 +793,26 @@ function FindingCard({ f }: { f: PerfFinding }) {
 const AXIS_COLOR = "#a1a1aa";
 type Pad = { l: number; r: number; t: number; b: number };
 
-/** The two session charts' frame: grid lines labelled on the left, five time labels along the bottom. */
+/** Steps for the time labels, in seconds: the smallest that fits five labels or fewer is used. */
+const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 14400];
+
+/** Time labels on whole steps (0, 2, 4, 6 min), not fractions of the session (0, 2, 5, 7 min). */
+function timeTicks(tMax: number): { ticks: number[]; step: number } {
+  if (!(tMax > 0)) return { ticks: [0], step: 60 };
+  const step = TICK_STEPS.find((s) => tMax / s <= 5) ?? Math.ceil(tMax / 5 / 3600) * 3600;
+  const ticks: number[] = [];
+  for (let t = 0; t <= tMax + 1e-6; t += step) ticks.push(t);
+  return { ticks, step };
+}
+
+function tickLabel(t: number, step: number): string {
+  if (step < 60) return `${Math.floor(t / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}`;
+  return `${Math.round(t / 60)} min`;
+}
+
+/** The two session charts' frame: grid lines labelled on the left, time labels on whole steps along the bottom. */
 function ChartAxes({ W, H, pad, tMax, x, y, grid, unit }: { W: number; H: number; pad: Pad; tMax: number; x: (t: number) => number; y: (v: number) => number; grid: number[]; unit: string }) {
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * tMax);
+  const { ticks, step } = timeTicks(tMax);
   return (
     <>
       {grid.map((v) => (
@@ -808,8 +825,8 @@ function ChartAxes({ W, H, pad, tMax, x, y, grid, unit }: { W: number; H: number
         </g>
       ))}
       {ticks.map((t) => (
-        <text key={t} x={x(t)} y={H - 6} textAnchor={t === 0 ? "start" : t === tMax ? "end" : "middle"} fontSize={10} fill={AXIS_COLOR}>
-          {tMax < 180 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}` : `${Math.round(t / 60)} min`}
+        <text key={t} x={x(t)} y={H - 6} textAnchor={t === 0 ? "start" : x(t) > W - pad.r - 24 ? "end" : "middle"} fontSize={10} fill={AXIS_COLOR}>
+          {tickLabel(t, step)}
         </text>
       ))}
     </>

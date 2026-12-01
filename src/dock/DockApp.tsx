@@ -10,22 +10,13 @@ import { formatPlaytime, formatRelative } from "../lib/format";
 import { DEFAULT_SETTINGS } from "../lib/store";
 import { createDock, type Dock, type DockGame } from "./engine";
 import { applyPaper, dockSettings, paperFor } from "./paper";
+import { LITE_RESET_EVENT, markLite, savedLite } from "./lite";
 import "./dock.css";
 
 declare global {
   interface Window {
     /** Set by the dev gallery: no self-check; `lite` shoots the plain look on purpose. */
     __fxDockGallery?: { lite: boolean };
-  }
-}
-
-/** The dock found itself slow once; it stays plain from then on. */
-const LITE_KEY = "fx-dock-lite";
-function savedLite(): boolean {
-  try {
-    return localStorage.getItem(LITE_KEY) === "1";
-  } catch {
-    return false;
   }
 }
 
@@ -72,11 +63,7 @@ export default function DockApp() {
       slow: window.__fxDockGallery
         ? undefined
         : () => {
-            try {
-              localStorage.setItem(LITE_KEY, "1");
-            } catch {
-              // Still plain for this run.
-            }
+            markLite();
             dock.setLite(true);
           },
       teleVisible(v) {
@@ -131,6 +118,8 @@ export default function DockApp() {
         if (monitorChanged) await loadArea();
         applySettings();
       }),
+      // Settings asked for the full look again; the self-check starts over.
+      listen(LITE_RESET_EVENT, () => dock.setLite(false)),
       listen("dock-toggle", async () => {
         await loadArea();
         dock.toggle();

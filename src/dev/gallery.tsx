@@ -2,6 +2,7 @@
 //   http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions&report=101&expand=details&perf=1
 // state: empty|healthy|learning|worse|live|errors  view: all|games|apps|favorites|recent|settings|optimizer|module:space
 // tab: health|sessions|changes|network  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
+// docklite=1 on the main window: the dock's plain look is saved, so Settings offers the full look again.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
 import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
@@ -138,6 +139,17 @@ async function main() {
   const state = (fixtures.STATES as readonly string[]).includes(q.get("state") ?? "") ? (q.get("state") as GalleryState) : "healthy";
   fx = fixtures.getFixture(state, perf);
   pinClock(fixtures.NOW);
+  // One Edge runs every shot and keeps localStorage: set or clear the saved plain look each time.
+  if (!isDock) {
+    const lite = await import("../dock/lite");
+    if (q.get("docklite") === "1") {
+      lite.markLite();
+      // The row sits in the dock's settings, which show only while the dock is on.
+      const { DEFAULT_DOCK } = await import("../dock/paper");
+      const s = fx.responses.get_settings;
+      s.dock = { ...DEFAULT_DOCK, ...s.dock, enabled: true };
+    } else lite.clearLite();
+  }
 
   // Same imports and order as main.tsx.
   const [{ MotionRoot }, { emit }, { default: App }, { default: DockApp }, { useStore }] = await Promise.all([

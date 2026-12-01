@@ -1051,6 +1051,10 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
     setLite(on: boolean) {
       lite = on;
       root.classList.toggle("lite", on);
+      if (!on) {
+        run = { n: 0, slow: 0, skip: 2 };
+        slowRuns = 0;
+      }
     },
     destroy() {
       cancelAnimationFrame(raf);

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Keyboard, RotateCcw } from "lucide-react";
+import { emit } from "@tauri-apps/api/event";
+import { Check, Keyboard, RotateCcw, Sparkles } from "lucide-react";
 import { Select, Toggle } from "../components/ui";
 import { ColorField, Slider } from "./AppearanceSettings";
 import { api, type DockSettings as Dock, type MonitorInfo } from "../lib/api";
 import { useStore } from "../lib/store";
 import { DEFAULT_DOCK, dockSettings, paperFor } from "../dock/paper";
+import { LITE_RESET_EVENT, clearLite, savedLite } from "../dock/lite";
 
 const EDGES: [Dock["edge"], string][] = [
   ["top", "Top"],
@@ -42,6 +44,7 @@ export default function DockSettings() {
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [hotkeyErr, setHotkeyErr] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  const [lite, setLite] = useState(savedLite);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
@@ -192,6 +195,23 @@ export default function DockSettings() {
           />
           <Toggle checked={d.startHidden} onChange={(v) => update({ startHidden: v }, true)} label="Start with only the dock" detail="The library window stays closed when FX starts." />
           <Toggle checked={d.sounds} onChange={(v) => update({ sounds: v }, true)} label="Paper sounds" detail="Quiet crinkles when it folds and unfolds." />
+          {lite && (
+            <Row
+              label="Plain look is on"
+              detail="The dock found its own animations slow on this PC, so it dropped the paper texture and sheen. After 30 days it tries the full look again by itself, the next time FX starts."
+            >
+              <button
+                className="btn"
+                onClick={() => {
+                  clearLite();
+                  void emit(LITE_RESET_EVENT);
+                  setLite(false);
+                }}
+              >
+                <Sparkles size={15} /> Try the full look again
+              </button>
+            </Row>
+          )}
           <div>
             <button className="btn" onClick={() => update({ ...DEFAULT_DOCK, enabled: true, monitor: d.monitor }, true)}>
               <RotateCcw size={15} /> Reset dock
