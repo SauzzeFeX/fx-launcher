@@ -214,6 +214,13 @@ pub fn run() {
             dock::dock_patch,
             dock::dock_hotkey_error,
             dock::telemetry_sample,
+            // PC speed check
+            modules::pcspeed::cmds::pcspeed_preflight,
+            modules::pcspeed::cmds::pcspeed_start,
+            modules::pcspeed::cmds::pcspeed_stop,
+            modules::pcspeed::cmds::pcspeed_status,
+            modules::pcspeed::cmds::pcspeed_history,
+            modules::pcspeed::cmds::pcspeed_delete,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");
