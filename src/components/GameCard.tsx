@@ -10,6 +10,7 @@ import { useMotionOn } from "../lib/motionOn";
 import { launch, openStore, storeName, toggleFavorite } from "../lib/actions";
 import { currentVariant, hasPicker, pendingUpdate } from "./GameVersions";
 import { glide } from "../lib/motion";
+import StatusDot from "./StatusDot";
 
 const MAX_TILT = 6;
 const WARM: Record<WarmHint["why"], string> = {
@@ -165,6 +166,7 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item; warm?: WarmHint["why"]
               <Zap size={13} fill="currentColor" />
             </span>
           )}
+          <StatusDot itemId={item.id} />
         </div>
 
         <AnimatePresence>

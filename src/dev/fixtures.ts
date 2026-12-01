@@ -37,6 +37,8 @@ import hollowArt from "./art/hollow-signal.jpg";
 import northwindArt from "./art/northwind-rally.jpg";
 import starfallArt from "./art/starfall-tactics.jpg";
 import tidebreakerArt from "./art/tidebreaker-online.jpg";
+// Game status
+import type { Overview as StatusOverview, RealmList, StatusRow } from "../lib/statusApi";
 const art = (src: string): Partial<Item> => ({ heroPath: src, artworkPath: src });
 
 /** The gallery's "now" in Unix seconds; the page clock is pinned near it. */
@@ -84,6 +86,16 @@ export interface Responses {
   pcspeed_preflight: PcSpeedPreflight;
   pcspeed_status: PcSpeedStatus;
   pcspeed_history: PcSpeedPast[];
+  // Game status
+  status_overview: StatusOverview;
+  status_set_enabled: StatusOverview;
+  status_set_watching: null;
+  status_set_region: StatusOverview;
+  status_realms: RealmList;
+  status_star_realm: StatusOverview;
+  status_bnet_test: string;
+  status_bnet_remove: StatusOverview;
+  status_open_link: null;
 }
 export type Cmd = keyof Responses;
 
@@ -709,6 +721,138 @@ const SPACE_ADMIN_LOCKED: SpaceAdminReport = {
   ],
 };
 
+// ---------- game status (invented services, realms and key) ----------
+
+const statusRow = (r: Partial<StatusRow> & Pick<StatusRow, "key" | "title">): StatusRow => ({
+  level: "ok",
+  summary: "All working.",
+  parts: [],
+  notes: [],
+  source: "Example status page",
+  unofficial: false,
+  fromPc: false,
+  link: null,
+  checkedAt: NOW - 4 * 60,
+  error: null,
+  ...r,
+});
+
+const REALMS: StatusRow[] = [
+  statusRow({ key: "realm:us:wow:101", title: "Silverbrook (US, Retail)", summary: "Realm is up.", notes: ["Population: High"], source: "Blizzard's realm list (your key)" }),
+  statusRow({ key: "realm:us:wow:102", title: "Ashen Vale (US, Retail)", summary: "Realm is up.", notes: ["Population: Medium"], source: "Blizzard's realm list (your key)" }),
+];
+
+const STATUS: StatusOverview = {
+  enabled: true,
+  paused: null,
+  games: [
+    {
+      row: statusRow({
+        key: "example:ember",
+        title: "Ember Road",
+        level: "degraded",
+        summary: "Some problems: Matchmaking.",
+        parts: [
+          { name: "Matchmaking", level: "degraded" },
+          { name: "Login", level: "ok" },
+        ],
+        notes: ["Investigating: slow matchmaking in some regions."],
+      }),
+      items: [{ id: 2, name: "Ember Road", favorite: false }],
+      region: null,
+    },
+    {
+      row: statusRow({
+        key: "example:hollow",
+        title: "Hollow Signal (North America)",
+        level: "notice",
+        summary: "Working. Maintenance is planned.",
+        notes: ["Scheduled maintenance tomorrow at 06:00."],
+        source: "Example game feed",
+        unofficial: true,
+        checkedAt: NOW - 3 * H,
+        error: "Couldn't reach the feed. Check your internet connection.",
+      }),
+      items: [{ id: 3, name: "Hollow Signal", favorite: false }],
+      region: { game: "val", value: "na", choices: [{ id: "na", label: "North America" }, { id: "eu", label: "Europe" }] },
+    },
+    {
+      row: statusRow({
+        key: "example:starfall",
+        title: "Starfall Tactics: relay network",
+        summary: "Reached 9 of 10 relay sites. Nearest: Example City, 18 ms.",
+        source: "Ping from your PC",
+        fromPc: true,
+      }),
+      items: [{ id: 1, name: "Starfall Tactics", favorite: true }],
+      region: null,
+    },
+    {
+      row: statusRow({
+        key: "wow:wow",
+        title: "Tidebreaker Online (Retail)",
+        summary: "2 starred realms up.",
+        parts: REALMS.map((r) => ({ name: r.title, level: r.level })),
+        source: "Blizzard's realm list (your key)",
+      }),
+      items: [{ id: 4, name: "Tidebreaker Online", favorite: true }],
+      region: null,
+    },
+  ],
+  dots: [
+    { itemId: 1, level: "ok", title: "Starfall Tactics: relay network", summary: "Reached 9 of 10 relay sites.", checkedAt: NOW - 4 * 60, unofficial: false, fromPc: true },
+    { itemId: 2, level: "degraded", title: "Ember Road", summary: "Some problems: Matchmaking.", checkedAt: NOW - 4 * 60, unofficial: false, fromPc: false },
+    { itemId: 3, level: "notice", title: "Hollow Signal (North America)", summary: "Working. Maintenance is planned.", checkedAt: NOW - 3 * H, unofficial: true, fromPc: false },
+    { itemId: 4, level: "ok", title: "Tidebreaker Online (Retail)", summary: "2 starred realms up.", checkedAt: NOW - 4 * 60, unofficial: false, fromPc: false },
+  ],
+  realms: REALMS,
+  bnet: {
+    hasKey: true,
+    clientId: "ab12…yz89",
+    region: "us",
+    regions: ["us", "eu", "kr", "tw"].map((id) => ({ id, label: id.toUpperCase() })),
+    flavors: [
+      { id: "wow", label: "Retail" },
+      { id: "wow_classic", label: "Classic" },
+      { id: "wow_anniversary", label: "Classic Anniversary" },
+      { id: "wow_classic_era", label: "Classic Era" },
+    ],
+    installed: ["wow"],
+  },
+};
+
+const STATUS_OFF: StatusOverview = {
+  enabled: false,
+  paused: null,
+  games: [],
+  dots: [],
+  realms: [],
+  bnet: { ...STATUS.bnet, hasKey: false, clientId: null, installed: [] },
+};
+
+/** WoW installed, no key yet: the setup steps show. */
+const STATUS_NO_KEY: StatusOverview = {
+  ...STATUS,
+  games: STATUS.games.map((g) =>
+    g.row.key === "wow:wow" ? { ...g, row: { ...g.row, level: "unknown", summary: "Add your Battle.net key below to see realms.", parts: [], checkedAt: null } } : g,
+  ),
+  dots: STATUS.dots.filter((d) => d.itemId !== 4),
+  realms: [],
+  bnet: { ...STATUS.bnet, hasKey: false, clientId: null },
+};
+
+const REALM_LIST: RealmList = {
+  region: "us",
+  flavor: "wow",
+  checkedAt: NOW - 60,
+  realms: [
+    { id: 102, name: "Ashen Vale", level: "ok", status: "Up", population: "Medium", queue: false },
+    { id: 103, name: "Brightwater", level: "outage", status: "Down", population: "Low", queue: false },
+    { id: 104, name: "Copperfen", level: "ok", status: "Up", population: "Full", queue: true },
+    { id: 101, name: "Silverbrook", level: "ok", status: "Up", population: "High", queue: false },
+  ],
+};
+
 // ---------- states ----------
 
 const BASE: Responses = {
@@ -747,6 +891,16 @@ const BASE: Responses = {
   pcspeed_preflight: PCSPEED_PREFLIGHT,
   pcspeed_status: PCSPEED_IDLE,
   pcspeed_history: pcspeedHistory(NOW),
+  // Game status
+  status_overview: STATUS,
+  status_set_enabled: STATUS,
+  status_set_watching: null,
+  status_set_region: STATUS,
+  status_realms: REALM_LIST,
+  status_star_realm: STATUS,
+  status_bnet_test: "Key works. 4 realms found in the Americas.",
+  status_bnet_remove: STATUS_OFF,
+  status_open_link: null,
 };
 
 const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({
@@ -778,6 +932,8 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
         space_scan_status: { state: "idle" },
         debloat_scan: { ...DEBLOAT_FRESH, startup: [] },
         debloat_apps: DEBLOAT_APPS.filter((a) => !a.removedByFx),
+        // Game status
+        status_overview: STATUS_OFF,
       },
       { autoCheck: false },
     ),
@@ -789,6 +945,8 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
       perf_baselines: LEARNING,
       perf_sight: { frameTiming: false, presentmon: true, laneDenied: false, wifi: false },
       proof_results: [{ ...HEALTHY_PROOFS[0], verdict: "not_enough", games: [{ ...HEALTHY_PROOFS[0].games[0], verdict: "not_enough", afterN: 1, text: "1 of 2 sessions measured so far." }] }],
+      // Game status
+      status_overview: STATUS_NO_KEY,
     }),
   worse: () =>
     fixture({

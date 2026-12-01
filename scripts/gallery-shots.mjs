@@ -76,6 +76,10 @@ const matrix = [
   ["empty-space-games", "state=empty&view=module:space&tab=games", ...ONE],
   ["live-space-games", "state=live&view=module:space&tab=games", ...ONE],
   ["errors-space-games", "state=errors&view=module:space&tab=games", ...ONE],
+  // Game status
+  ["healthy-servers", "state=healthy&view=optimizer&tab=servers", [BIG, SMALL], [false]],
+  ["empty-servers", "state=empty&view=optimizer&tab=servers", ...ONE],
+  ["learning-servers", "state=learning&view=optimizer&tab=servers", ...ONE],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

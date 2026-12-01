@@ -19,6 +19,8 @@ mod wifi;
 mod win;
 // Speed test and connection
 mod netinfo;
+// Game status
+mod status;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -114,6 +116,8 @@ pub fn run() {
             });
             tray::init(app.handle())?;
             versions::spawn(app.handle().clone());
+            // Game status
+            status::spawn(app.handle().clone());
             commands::refresh_auto_artwork(app.handle());
 
             // The main window starts hidden (tauri.conf.json) so the Origami
@@ -243,6 +247,16 @@ pub fn run() {
             modules::pcspeed::cmds::pcspeed_status,
             modules::pcspeed::cmds::pcspeed_history,
             modules::pcspeed::cmds::pcspeed_delete,
+            // Game status
+            status::cmds::status_overview,
+            status::cmds::status_set_enabled,
+            status::cmds::status_set_watching,
+            status::cmds::status_set_region,
+            status::cmds::status_realms,
+            status::cmds::status_star_realm,
+            status::cmds::status_bnet_test,
+            status::cmds::status_bnet_remove,
+            status::cmds::status_open_link,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");
