@@ -3,6 +3,7 @@ name = "fx-launcher"
 version = "0.1.1"
 description = "All-in-one Windows game & app launcher"
 edition = "2021"
+license = "MIT"
 
 [lib]
 name = "fx_launcher_lib"

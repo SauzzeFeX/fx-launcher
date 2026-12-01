@@ -43,6 +43,10 @@
     "externalBin": [
       "binaries/presentmon"
     ],
+    "resources": {
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../LICENSE": "LICENSE.txt"
+    },
     "targets": [
       "nsis"
     ],

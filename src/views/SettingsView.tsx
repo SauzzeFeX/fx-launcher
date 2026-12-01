@@ -154,6 +154,7 @@ export default function SettingsView() {
             <div className="min-w-0 flex-1">
               <p className="text-lead font-semibold text-zinc-100">{appName}</p>
               <p className="text-small text-zinc-400">{version ? `Version ${version}` : ""} · Updates install automatically when you accept them.</p>
+              <p className="text-small text-zinc-500">MIT licence. Includes Intel PresentMon (MIT) and other open-source software; see THIRD_PARTY_NOTICES.md in the install folder.</p>
             </div>
             <button
               className="btn"
