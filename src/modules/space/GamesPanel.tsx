@@ -96,7 +96,7 @@ export default function GamesPanel() {
   };
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6" data-find="space-games">
       <div className="grid gap-2">
         <p className="max-w-2xl text-body text-zinc-400">
           How much room each installed game takes. FX never uninstalls a game itself: it opens the game's own launcher, and you confirm there.

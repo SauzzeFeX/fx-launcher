@@ -45,18 +45,21 @@ export default function SettingsView() {
             checked={settings.autoScanOnStartup}
             onChange={(v) => save({ autoScanOnStartup: v })}
             label="Scan for new games on startup"
+            find="scan-on-startup"
             detail="Runs quietly in the background and shows a badge when something new is found."
           />
           <Toggle
             checked={settings.minimizeToTray}
             onChange={(v) => save({ minimizeToTray: v })}
             label="Close to system tray"
+            find="close-to-tray"
             detail="The close button hides the window. Quit from the tray icon."
           />
           <Toggle
             checked={settings.checkForUpdates}
             onChange={(v) => save({ checkForUpdates: v })}
             label="Tell me when a game has an update"
+            find="game-updates"
             detail="Every couple of hours, compares your Battle.net games with Blizzard's public version list (only the game's code name is sent) and reads Steam's own update status. Other stores aren't checked."
           />
         </Section>
@@ -70,12 +73,12 @@ export default function SettingsView() {
           </div>
         </Section>
 
-        <Section title="Origami dock">
+        <Section title="Origami dock" find="origami-dock">
           <DockSettings />
         </Section>
 
         <Section title="Artwork">
-          <label className="grid gap-1.5 rounded-xl bg-white/[0.03] p-4 inner-line">
+          <label className="grid gap-1.5 rounded-xl bg-white/[0.03] p-4 inner-line" data-find="steamgriddb-key">
             <span className="flex items-center gap-2 text-lead font-medium text-zinc-100">
               <KeyRound size={15} className="text-accent-300" /> SteamGridDB API key (optional)
             </span>
@@ -95,6 +98,7 @@ export default function SettingsView() {
           <div className="flex flex-wrap gap-2">
             <button
               className="btn"
+              data-find="fetch-artwork"
               onClick={async () => {
                 try {
                   const n = await api.fillMissingArtwork();
@@ -109,7 +113,7 @@ export default function SettingsView() {
           </div>
         </Section>
 
-        <Section title="Library">
+        <Section title="Library" find="hidden-items">
           <div className="flex flex-wrap gap-2">
             <button
               className="btn"
@@ -159,6 +163,7 @@ export default function SettingsView() {
             </div>
             <button
               className="btn"
+              data-find="fx-updates"
               disabled={checking}
               onClick={async () => {
                 setChecking(true);

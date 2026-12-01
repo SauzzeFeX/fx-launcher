@@ -80,6 +80,8 @@ const matrix = [
   ["healthy-servers", "state=healthy&view=optimizer&tab=servers", [BIG, SMALL], [false]],
   ["empty-servers", "state=empty&view=optimizer&tab=servers", ...ONE],
   ["learning-servers", "state=learning&view=optimizer&tab=servers", ...ONE],
+  // Search finds features: every setting and tool search knows must show where it says (src/dev/gallery.tsx findCheck).
+  ["findcheck", "state=healthy&findcheck=1", ...ONE],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

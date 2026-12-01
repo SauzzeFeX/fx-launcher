@@ -59,7 +59,7 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
     }
   };
   return (
-    <Section title="Did it help?">
+    <Section title="Did it help?" find="did-it-help">
       {err && <LoadError what="the comparisons" error={err} />}
       {proofs.length === 0 && !err && (
         <p className="px-1 text-body text-zinc-500">
@@ -198,7 +198,7 @@ function ChangeLog({ version }: { version: number }) {
     (a.startsWith("fix:") ? (FIX_LABEL[a.slice(4)] ?? "PC health fix") : a.startsWith("debloat-app:") ? "Debloat: app" : a.startsWith("debloat:") ? "Debloat" : a.startsWith("space:") ? "Free up space" : a);
   const shown = all ? rows : rows.slice(0, 15);
   return (
-    <Section title={err ? "What FX changed" : `What FX changed (${rows.length})`}>
+    <Section title={err ? "What FX changed" : `What FX changed (${rows.length})`} find="change-log">
       {err ? (
         <LoadError what="the change log" error={err} />
       ) : rows.length === 0 ? (

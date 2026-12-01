@@ -14,10 +14,12 @@ import {
   RotateCcw,
   Search as SearchIcon,
   Settings,
+  SlidersHorizontal,
   Palette,
   Star,
   Stethoscope,
   Wifi,
+  Wrench,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -30,9 +32,12 @@ import { MODULES } from "../modules";
 import { api, errorText, fileUrl, type Item, type ProofResult } from "../lib/api";
 import { SOURCE_LABELS } from "../lib/format";
 import { glide } from "../lib/motion";
+import { matchFeatures, type Feature } from "../lib/features";
+import { openFeature } from "../lib/jump";
 
 type Entry =
   | { type: "item"; id: string; label: string; item: Item }
+  | { type: "feature"; id: string; label: string; feature: Feature }
   | { type: "action"; id: string; label: string; icon: LucideIcon; run: () => void };
 
 /** Changes search knows how to undo: Windows fixes, per-game boost and fullscreen optimizations.
@@ -44,9 +49,11 @@ const LIBRARY_VIEWS: View[] = ["all", "games", "apps", "favorites", "recent"];
 
 /**
  * One search for the whole app: the toolbar button and Ctrl+K open a dropdown
- * anchored under it. Items come first, then commands. Choosing an item shows
- * it in the library (its card in the Index, the reel's hero otherwise) with
- * focus on it, so a second Enter plays it.
+ * anchored under it. Games and apps come first, then settings and tools
+ * (src/lib/features.ts), then commands. Choosing an item shows it in the
+ * library (its card in the Index, the reel's hero otherwise) with focus on it,
+ * so a second Enter plays it. Choosing a setting or tool opens its page and
+ * tab and shows it (src/lib/jump.ts).
  */
 export default function Search() {
   const open = useStore((s) => s.paletteOpen);
@@ -112,6 +119,7 @@ export default function Search() {
     if (!e) return;
     close(false);
     if (e.type === "item") reveal(e.item);
+    else if (e.type === "feature") openFeature(e.feature.id);
     else e.run();
   };
 
@@ -144,7 +152,7 @@ export default function Search() {
         className="glass flex h-10 w-full items-center gap-2 rounded-xl px-3 text-left text-sm text-zinc-500 hover:text-zinc-400"
       >
         <SearchIcon size={16} />
-        <span className="flex-1 truncate">Find a game, app or command</span>
+        <span className="flex-1 truncate">Find a game, app, setting or tool</span>
         <span className="kbd">Ctrl</span>
         <span className="kbd">K</span>
       </button>
@@ -165,7 +173,7 @@ export default function Search() {
               ref={input}
               type="search"
               role="combobox"
-              aria-label="Find a game, app or command"
+              aria-label="Find a game, app, setting or tool"
               aria-expanded
               aria-controls="search-results"
               aria-activedescendant={entries[sel] ? `search-opt-${sel}` : undefined}
@@ -174,7 +182,7 @@ export default function Search() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={onKey}
-              placeholder="Find a game, app or command"
+              placeholder="Find a game, app, setting or tool"
               className="h-full min-w-0 flex-1 bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-500 [&::-webkit-search-cancel-button]:hidden"
             />
               <span className="kbd">Esc</span>
@@ -194,7 +202,9 @@ export default function Search() {
 
 function Row({ entry: e, idx, active, onHover, onChoose }: { entry: Entry; idx: number; active: boolean; onHover: () => void; onChoose: () => void }) {
   const running = useStore((s) => e.type === "item" && s.launch[e.item.id] === "running");
-  const tag = e.type === "action" ? "Command" : running ? "Running" : e.item.kind === "app" ? "App" : "Game";
+  const tag =
+    e.type === "action" ? "Command" : e.type === "feature" ? (e.feature.kind === "setting" ? "Setting" : "Tool") : running ? "Running" : e.item.kind === "app" ? "App" : "Game";
+  const Icon = e.type === "action" ? e.icon : e.type === "feature" ? (e.feature.kind === "setting" ? SlidersHorizontal : Wrench) : null;
   const wide = e.type === "item" ? fileUrl(e.item.heroPath) : null;
   return (
     <div
@@ -214,10 +224,18 @@ function Row({ entry: e, idx, active, onHover, onChoose }: { entry: Entry; idx: 
         </span>
       ) : (
         <span className="grid h-8 w-12 shrink-0 place-items-center text-zinc-400">
-          <e.icon size={16} />
+          {Icon && <Icon size={16} />}
         </span>
       )}
-      <span className="min-w-0 flex-1 truncate text-body">{e.label}</span>
+      <span className="min-w-0 flex-1 truncate text-body">
+        {e.label}
+        {e.type === "feature" && (
+          <span className="ml-2 text-small text-zinc-500">
+            <span className="sr-only">, in </span>
+            {e.feature.where}
+          </span>
+        )}
+      </span>
       <span className={`shrink-0 font-mono text-cap tracking-wide ${running ? "text-emerald-300" : active ? "text-accent-100" : "text-zinc-500"}`}>{tag}</span>
     </div>
   );
@@ -307,6 +325,8 @@ function useEntries(q: string, lastChange: ProofResult | null): Entry[] {
     const byGroup = library.filter(
       (e) => e.type === "item" && !byName.includes(e) && `${SOURCE_LABELS[e.item.source] ?? e.item.source} ${e.item.kind} ${e.item.category ?? ""}`.toLowerCase().includes(word),
     );
-    return [...[...byName, ...byGroup].slice(0, 6), ...match(actions)];
+    // Settings and tools match whole words or word starts only (see matchFeatures).
+    const features = matchFeatures(q, 5).map<Entry>((f) => ({ type: "feature", id: "f:" + f.id, label: f.label, feature: f }));
+    return [...[...byName, ...byGroup].slice(0, 6), ...features, ...match(actions)];
   }, [items, q, lastChange, set, runScan, toast, updateItem]);
 }

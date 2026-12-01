@@ -76,7 +76,7 @@ export default function AdminPanel() {
   };
 
   return (
-    <Section title="Needs administrator rights">
+    <Section title="Needs administrator rights" find="space-admin">
       <p className="text-body text-zinc-400">These use Windows' own tools. Windows asks for permission once for everything you pick.</p>
       {locked && report.blocked && <p className="text-body text-amber-300">{report.blocked}</p>}
       {result && <RunResult r={result} onClose={() => setResult(null)} />}

@@ -227,7 +227,7 @@ export default function DiskMap({ drives }: { drives: SpaceDrive[] }) {
   const scale = view && size ? { x: size.w / view.w, y: size.h / view.h } : { x: 1, y: 1 };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4" data-find="disk-map">
       <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/[0.03] p-3 inner-line">
         {drives.length > 1 && (
           <Select
