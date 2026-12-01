@@ -17,6 +17,8 @@ mod wow_addon;
 mod wow_config;
 mod wifi;
 mod win;
+// Game status
+mod status;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -108,6 +110,8 @@ pub fn run() {
             });
             tray::init(app.handle())?;
             versions::spawn(app.handle().clone());
+            // Game status
+            status::spawn(app.handle().clone());
             commands::refresh_auto_artwork(app.handle());
 
             // The main window starts hidden (tauri.conf.json) so the Origami
@@ -214,6 +218,15 @@ pub fn run() {
             dock::dock_patch,
             dock::dock_hotkey_error,
             dock::telemetry_sample,
+            // Game status
+            status::cmds::status_overview,
+            status::cmds::status_set_enabled,
+            status::cmds::status_set_watching,
+            status::cmds::status_set_region,
+            status::cmds::status_realms,
+            status::cmds::status_star_realm,
+            status::cmds::status_bnet_test,
+            status::cmds::status_bnet_remove,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");
