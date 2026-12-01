@@ -214,6 +214,10 @@ fn restore_point() -> u32 {
         if ($age.TotalMinutes -lt 10) { exit 1 } elseif ($age.TotalHours -lt 24) { exit 2 } else { exit 3 }";
     Command::new(system32(r"WindowsPowerShell\v1.0\powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT])
+        // Elevated: only Windows' own modules may load, never one from a folder
+        // the user can write. Checked 2026-12-01: PowerShell then adds back only
+        // the admin-only Program Files module folder, not Documents.
+        .env("PSModulePath", system32(r"WindowsPowerShell\v1.0\Modules"))
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
