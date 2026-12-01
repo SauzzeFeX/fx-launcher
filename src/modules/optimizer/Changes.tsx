@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { Chip, LoadError, Section } from "../../components/ui";
 import { api, errorText, type Intervention, type ProofResult } from "../../lib/api";
-import { formatRelative } from "../../lib/format";
+import { formatRelative, formatWhen } from "../../lib/format";
 import { useStore } from "../../lib/store";
 import { glide } from "../../lib/motion";
 
@@ -23,9 +23,17 @@ export default function Changes() {
 
 const PROOF_LABEL = { helped: "It helped", no_change: "No clear change", worse: "Made it worse", not_enough: "Waiting for a check" } as const;
 
+/** The verdict chip; an undone change that was never judged isn't waiting for anything. */
+function proofLabel(p: ProofResult, measuring: boolean): string {
+  if (p.verdict !== "not_enough") return PROOF_LABEL[p.verdict];
+  if (p.experiment.undoneAt != null) return "Not judged";
+  return measuring ? "Waiting for your next game" : PROOF_LABEL.not_enough;
+}
+
 function ProofList({ onChanged }: { onChanged: () => void }) {
   const toast = useStore((s) => s.toast);
   const version = useStore((s) => s.perfVersion);
+  const measuring = useStore((s) => s.settings.measureGames);
   const [proofs, setProofs] = useState<ProofResult[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -64,12 +72,18 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
         <div key={p.experiment.id} className="grid gap-1.5 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
           <div className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-body font-medium text-zinc-100">{p.experiment.label}</span>
-            <Chip tone={p.verdict === "worse" ? "warn" : undefined}>{PROOF_LABEL[p.verdict]}</Chip>
+            <Chip tone={p.verdict === "worse" ? "warn" : undefined}>{proofLabel(p, measuring)}</Chip>
             <span className="text-small text-zinc-500">{formatRelative(p.experiment.appliedAt)}</span>
           </div>
           <ProofRail p={p} />
           {p.games.length === 0 ? (
-            <p className="text-body text-zinc-400">Play a game with a bottleneck check (3 minutes or more) to see whether this made a difference.</p>
+            p.experiment.undoneAt == null && (
+              <p className="text-body text-zinc-400">
+                {measuring
+                  ? "Play a game for 3 minutes or more from FX Launcher or the dock; it's measured in the background."
+                  : "Play a game with Play & check (3 minutes or more), or turn on \"Measure my games while I play\" in Game sessions, to see whether this made a difference."}
+              </p>
+            )
           ) : (
             p.games.map((g) => (
               <div key={g.itemId} className="text-body leading-relaxed text-zinc-400">
@@ -198,7 +212,7 @@ function ChangeLog({ version }: { version: number }) {
                   {EVENT_LABEL[r.event]}
                 </span>
                 {name(r.itemId) && <span className="truncate text-zinc-500">· {name(r.itemId)}</span>}
-                <span className="ml-auto shrink-0 text-cap text-zinc-500">{new Date(r.at * 1000).toLocaleString()}</span>
+                <span className="ml-auto shrink-0 text-cap text-zinc-500">{formatWhen(r.at * 1000)}</span>
               </div>
               {r.outcome && <span className="text-zinc-300 select-text">{r.outcome}</span>}
               <span className="text-zinc-400">

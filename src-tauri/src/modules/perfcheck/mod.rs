@@ -1150,7 +1150,7 @@ pub fn start(app: &AppHandle, id: i64) -> Result<&'static str, String> {
             return Err(if cur.auto.load(Ordering::SeqCst) {
                 format!("{name} is being measured in the background right now. Quit it, or stop that measurement first.")
             } else {
-                format!("A performance check is already running for {name}. Finish it first.")
+                format!("A bottleneck check is already running for {name}. Finish it first.")
             });
         }
         *g = Some(act.clone());
@@ -1198,7 +1198,7 @@ fn run(app: &AppHandle, act: Arc<Active>, item: Item, guard: ClearActive) {
                 item_id: item.id,
                 game: item.name.clone(),
                 report_id: None,
-                message: Some("The performance check stopped unexpectedly. Your game wasn't affected.".into()),
+                message: Some("The bottleneck check stopped unexpectedly. Your game wasn't affected.".into()),
                 auto,
             }
         });

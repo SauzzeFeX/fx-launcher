@@ -24,6 +24,8 @@ Three files:
   - `npx tsc --noEmit -p .`
   - `node scripts/audit-imports.mjs`
 
+- **Words (2026-11-30, Phase 1 item 3):** a **bottleneck check** is what FX runs on a game, from **Play & check** or in the background; a **measured session** is its result. The toggle stays **Measure my games while I play** (README and PRIVACY quote it). Dates: `formatRelative` for "how long ago", `formatWhen` for when something happened. Not changed yet: "PC Health Check" (page), "PC check" (dock) and "Check my PC" (button) name the PC side three ways; the Debloat session's busy message (`debloat/cmds.rs`) still says "performance check".
+
 ## User decisions
 **Ground rules**
 - The whole roadmap is approved without approval between phases, provided each phase passes its gates.
@@ -109,7 +111,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W5 | Network judge | blocked | After W4 |
 | D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | done | See PAST.md. The cause was FX's Performance Mode being on (by design it cuts the animations); turn it off for the full fly-away and hover. Frame-loop costs fixed; not measured by eye here |
 | P0 | Fable plan Phase 0: fixture gallery and by-eye checklist | done | See PAST.md and "By-eye checklist" below. The checklist needs about 10 minutes of the user's time in the real window |
-| P1 | Fable plan Phase 1: cleanup (FUTURE.md items 3-7) | active | Gallery findings below feed it |
+| P1 | Fable plan Phase 1: cleanup (FUTURE.md items 3-7) | active | Gallery findings below feed it. Item 3 done: see "Words" in Rules |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 | DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Not verified by hand:** the page was not opened in the running app (not checked by eye), and no real setting was changed on this PC, per-user items included: changes ran only against scratch keys and parsers. The admin batch (UAC prompt, restore point, services, tasks, all-accounts startup items) and real app removal/put-back are untested. Scans and task queries were checked live at medium integrity. Deferred items are in FUTURE.md |
 

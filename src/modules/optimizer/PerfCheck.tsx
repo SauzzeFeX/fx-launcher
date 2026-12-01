@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Chip, Collapse, Disclosure, Section, Select, Toggle } from "../../components/ui";
 import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
-import { formatRelative } from "../../lib/format";
+import { formatRelative, formatWhen } from "../../lib/format";
 import { useStore } from "../../lib/store";
 import { useMotionOn } from "../../lib/motionOn";
 
@@ -997,13 +997,6 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
   );
 }
 
-/** "3:05 PM" today, otherwise with the date. */
-function skipWhen(at: number) {
-  const d = new Date(at);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
-}
-
 /** Opt-in background measuring, and what's known about each game's normal range. */
 function NormalRange({ baselines }: { baselines: Baseline[] }) {
   const on = useStore((s) => s.settings.measureGames);
@@ -1023,18 +1016,18 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
         checked={on}
         onChange={toggle}
         label="Measure my games while I play"
-        detail="When you start a game from FX Launcher or the dock, it's measured quietly in the background, the same way as Play & check, with nothing added to the game. After 3 sessions of 3 minutes or more, FX knows the game's normal ups and downs, so it can tell whether a change really helped. Measuring uses about 1 to 2% of the processor. It needs frame timing, which Check my PC sets up. Games started from another launcher aren't measured."
+        detail="Checks games you start from FX Launcher or the dock, in the background: nothing is added to the game, and it uses about 1 to 2% of the processor. After 3 sessions of 3 minutes or more, FX knows each game's normal range, so it can tell whether a change helped. Needs frame timing (Check my PC sets it up)."
       />
       {on && skip && (
         <p className="pl-[26px] text-small text-zinc-400">
-          Last time ({skipWhen(skip.at)}): {skip.message}
+          Last time ({formatWhen(skip.at)}): {skip.message}
         </p>
       )}
       {shown.length > 0 && (
         <div className="grid gap-1 rounded-xl bg-white/[0.03] px-4 py-2.5 text-body inner-line">
           {shown.map((b) => (
-            <div key={b.itemId} className="flex flex-wrap items-baseline gap-x-2">
-              <span className="text-zinc-200">{b.game}:</span>
+            <div key={b.itemId}>
+              <span className="text-zinc-200">{b.game}:</span>{" "}
               {b.floor && b.avgFps != null ? (
                 <span className="text-zinc-400">
                   usually about {Math.round(b.avgFps)} FPS, give or take {Math.round(b.floor.fps * 100)}% between sessions

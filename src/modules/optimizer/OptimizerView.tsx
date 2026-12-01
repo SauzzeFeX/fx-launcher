@@ -176,8 +176,8 @@ export default function OptimizerView() {
       <div className="pt-2 pb-4">
         <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">PC Health Check</h1>
         <p className="mt-1 max-w-2xl text-sm text-zinc-400">
-          Finds common things that slow games down and explains them in plain words. Checking never changes anything. Fixes only happen when you
-          click them, and every one can be undone.
+          Finds what slows your games down, in plain words. PC health checks Windows, Game sessions measures games, Changes shows what helped,
+          and Network covers your connection. Checking changes nothing: fixes happen only when you click them, and each can be undone.
         </p>
       </div>
 

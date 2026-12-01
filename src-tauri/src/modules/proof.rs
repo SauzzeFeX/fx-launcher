@@ -739,7 +739,7 @@ pub fn compare_game(e: &Experiment, item_id: i64, reports: &[Report]) -> GameRes
     let (bm, am) = (metrics(&before), metrics(&after));
     let floor = noise_floor(&history);
     let (verdict, text) = match (&bm, &am, &floor) {
-        (None, _, _) => ("not_enough", "No performance check with FPS from before this change.".to_string()),
+        (None, _, _) => ("not_enough", "No measured session with FPS from before this change.".to_string()),
         (_, _, None) => (
             "not_enough",
             format!(
@@ -747,7 +747,7 @@ pub fn compare_game(e: &Experiment, item_id: i64, reports: &[Report]) -> GameRes
                 history.len()
             ),
         ),
-        (_, None, _) => ("not_enough", "Run a performance check of 3 minutes or more to see if it helped.".to_string()),
+        (_, None, _) => ("not_enough", "Needs a measured session of 3 minutes or more to see if it helped.".to_string()),
         _ if after.len() < MIN_AFTER => (
             "not_enough",
             format!(

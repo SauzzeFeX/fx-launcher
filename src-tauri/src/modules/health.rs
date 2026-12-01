@@ -458,13 +458,13 @@ pub fn scan(db: &Db) -> HealthReport {
         let rec = db.get_setting(FRAMETIMING_KEY).ok().flatten().unwrap_or_default();
         let mut check = if super::perfcheck::frames::permission().in_token {
             chk("frametiming", GFX, "Frame timing", "On", "good",
-                "The performance check measures your real FPS, 1% lows and stutters.")
+                "The bottleneck check measures your real FPS, 1% lows and stutters.")
         } else if !rec.is_empty() {
             chk("frametiming", GFX, "Frame timing", "Sign out to finish", "info",
                 "Frame timing is allowed, but Windows only applies it after you sign out and back in (or restart).")
         } else {
             chk("frametiming", GFX, "Frame timing", "Off", "info",
-                "Turn this on to let the performance check measure your real FPS, 1% lows and stutters, not just how busy your processor and graphics card are. It uses Windows' own graphics events and never touches the game. Windows will ask for permission once, to add you to its \"Performance Log Users\" group. Then sign out and back in.")
+                "Turn this on to let the bottleneck check measure your real FPS, 1% lows and stutters, not just how busy your processor and graphics card are. It uses Windows' own graphics events and never touches the game. Windows will ask for permission once, to add you to its \"Performance Log Users\" group. Then sign out and back in.")
                 .fix("Enable frame timing", "frametiming")
         };
         check.undo = (rec == "added").then(|| "frametiming".into());

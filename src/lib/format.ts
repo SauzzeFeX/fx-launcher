@@ -17,6 +17,16 @@ export function formatRelative(unix: number | null): string {
   return new Date(unix * 1000).toLocaleDateString();
 }
 
+/** When something happened: "3:05 PM" today, "Nov 27, 3:05 PM" this year, else with the year. Takes milliseconds. */
+export function formatWhen(ms: number): string {
+  const d = new Date(ms);
+  const now = new Date(Date.now());
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  const day = d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  return `${day}, ${time}`;
+}
+
 /** Stable 32-bit hash for deterministic colors. */
 export function hash(s: string): number {
   let h = 2166136261;
