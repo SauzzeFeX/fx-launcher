@@ -39,6 +39,23 @@ import starfallArt from "./art/starfall-tactics.jpg";
 import tidebreakerArt from "./art/tidebreaker-online.jpg";
 // Game status
 import type { Overview as StatusOverview, RealmList, StatusRow } from "../lib/statusApi";
+// Speed test UI
+import type { Connection as SpeedConnection, ConnectionTimes, PublicInfo, SpeedHistory, SpeedPreflight, SpeedStatus } from "../lib/speedApi";
+import {
+  CONNECTION_TIMES_CGNAT,
+  CONNECTION_WIFI,
+  PUBLIC_INFO_PARTIAL,
+  SPEED_DONE_ROUGH,
+  SPEED_FIXTURES,
+  SPEED_HISTORY_CAPPED,
+  SPEED_HISTORY_EMPTY,
+  SPEED_HISTORY_ROUGH,
+  SPEED_PREFLIGHT_COOLDOWN,
+  SPEED_PREFLIGHT_GAME,
+  SPEED_PREFLIGHT_METERED,
+  SPEED_RUNNING,
+  SPEED_STOPPED,
+} from "./speedFixtures";
 const art = (src: string): Partial<Item> => ({ heroPath: src, artworkPath: src });
 
 /** The gallery's "now" in Unix seconds; the page clock is pinned near it. */
@@ -96,6 +113,17 @@ export interface Responses {
   status_bnet_test: string;
   status_bnet_remove: StatusOverview;
   status_open_link: null;
+  // Speed test UI
+  speed_preflight: SpeedPreflight;
+  speed_status: SpeedStatus;
+  speed_history: SpeedHistory;
+  speed_start: number;
+  speed_stop: null;
+  speed_delete: null;
+  speed_export: string | null;
+  connection_info: SpeedConnection;
+  connection_public: PublicInfo;
+  connection_times: ConnectionTimes;
 }
 export type Cmd = keyof Responses;
 
@@ -901,6 +929,12 @@ const BASE: Responses = {
   status_bnet_test: "Key works. 4 realms found in the Americas.",
   status_bnet_remove: STATUS_OFF,
   status_open_link: null,
+  // Speed test UI
+  ...SPEED_FIXTURES,
+  speed_start: 12,
+  speed_stop: null,
+  speed_delete: null,
+  speed_export: "fx-speed-test.json",
 };
 
 const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({
@@ -997,6 +1031,47 @@ const SPACE_STATES: Partial<Record<GalleryState, (f: Fixture) => void>> = {
   },
 };
 for (const [state, patch] of Object.entries(SPACE_STATES) as [GalleryState, (f: Fixture) => void][]) {
+  const make = FIXTURES[state];
+  FIXTURES[state] = () => {
+    const f = make();
+    patch(f);
+    return f;
+  };
+}
+
+// Speed test UI, per state: empty = idle on a metered line with no history; healthy = a test just done;
+// learning = running; history = stopped by the server, in the cooldown; live = blocked by a game, a capped
+// result last; worse = a rough Wi-Fi result (CGNAT, partial public info); errors = the reads fail.
+const SPEED_STATES: Partial<Record<GalleryState, (f: Fixture) => void>> = {
+  empty: (f) => {
+    f.responses.speed_status = { state: "idle" };
+    f.responses.speed_history = SPEED_HISTORY_EMPTY;
+    f.responses.speed_preflight = SPEED_PREFLIGHT_METERED;
+  },
+  learning: (f) => {
+    f.responses.speed_status = SPEED_RUNNING;
+  },
+  history: (f) => {
+    f.responses.speed_status = SPEED_STOPPED;
+    f.responses.speed_preflight = SPEED_PREFLIGHT_COOLDOWN;
+  },
+  live: (f) => {
+    f.responses.speed_status = { state: "idle" };
+    f.responses.speed_preflight = SPEED_PREFLIGHT_GAME;
+    f.responses.speed_history = SPEED_HISTORY_CAPPED;
+  },
+  worse: (f) => {
+    f.responses.speed_status = SPEED_DONE_ROUGH;
+    f.responses.speed_history = SPEED_HISTORY_ROUGH;
+    f.responses.connection_info = CONNECTION_WIFI;
+    f.responses.connection_public = PUBLIC_INFO_PARTIAL;
+    f.responses.connection_times = CONNECTION_TIMES_CGNAT;
+  },
+  errors: (f) => {
+    f.reject.push("speed_preflight", "speed_history", "connection_info");
+  },
+};
+for (const [state, patch] of Object.entries(SPEED_STATES) as [GalleryState, (f: Fixture) => void][]) {
   const make = FIXTURES[state];
   FIXTURES[state] = () => {
     const f = make();

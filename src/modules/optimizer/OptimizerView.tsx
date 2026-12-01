@@ -30,6 +30,8 @@ import PcSpeed from "./PcSpeed";
 import Servers from "./Servers";
 // Search finds features
 import { findForCheck } from "../../lib/features";
+// Speed test UI
+import SpeedTest from "./SpeedTest";
 
 /**
  * The PC Health page. Backend: src-tauri/src/modules/health.rs
@@ -411,7 +413,7 @@ function NetworkPanel({
         )}
       </Section>
       {config && (
-        <Section title="Wi-Fi scan hold">
+        <Section title="Wi-Fi scan hold" find="wifi-scan-hold">
           <Toggle
             checked={config.wifiScanHold}
             onChange={(v) => persist({ ...config, wifiScanHold: v })}
@@ -421,7 +423,7 @@ function NetworkPanel({
           />
         </Section>
       )}
-      <Section title="Wi-Fi while you played">
+      <Section title="Wi-Fi while you played" find="wifi-log">
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
           <span className="min-w-0 flex-1 text-body text-zinc-400">
             <span className="text-zinc-200">Wi-Fi logging is {measuring ? "on" : "off"}.</span>{" "}
@@ -467,6 +469,8 @@ function NetworkPanel({
           </div>
         )}
       </Section>
+      {/* Speed test UI */}
+      <SpeedTest />
     </>
   );
 }

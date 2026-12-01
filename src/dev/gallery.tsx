@@ -232,6 +232,13 @@ async function main() {
     }
     // Search finds features
     if (!DEMO && q.get("findcheck") === "1") await findCheck();
+    // Speed test UI: ?scroll=<data-find id> (speed-test, your-connection, speed-history) brings that section to the top.
+    const scrollTo = q.get("scroll");
+    if (scrollTo) {
+      const el = await waitFor(() => document.querySelector(`[data-find="${CSS.escape(scrollTo)}"]`));
+      await sleep(400); // let the fixtures' answers render first, so the page is its full height
+      el?.scrollIntoView({ block: "start" });
+    }
   }
   if (DEMO) demoLabel();
   await sleep(300);
@@ -293,8 +300,6 @@ async function findCheck() {
     import("../lib/jump"),
     import("../lib/store"),
   ]);
-  // The Network tab's body is being rebuilt on wave2/speedui, which adds these four. Remove them here once it's merged.
-  const LATER = new Set<string>(["speed-test", "your-connection", "wifi-scan-hold", "wifi-log"]);
   // Health cards show only after Check my PC.
   useStore.getState().set({ view: "module:optimizer", pcTab: "health" });
   const check = await waitFor(() => button("Check my PC"));
@@ -312,7 +317,6 @@ async function findCheck() {
   for (const list of groups.values()) {
     let first = true;
     for (const f of list) {
-      if (LATER.has(f.id)) continue;
       openFeature(f.id);
       // A card in the closed "Looking good" group needs a moment to open.
       const found = await waitFor(() => document.querySelector(findSelector(f.id)), first ? 4000 : "card" in f ? 1500 : 600);
@@ -322,7 +326,7 @@ async function findCheck() {
       else errors.push(`findcheck: "${f.id}" isn't on ${f.where}`);
     }
   }
-  console.info(`[gallery] findcheck: ${FEATURES.length} entries, skipped until merge: ${[...LATER].join(", ")}; absent in this state: ${absent.join(", ") || "none"}`);
+  console.info(`[gallery] findcheck: ${FEATURES.length} entries; absent in this state: ${absent.join(", ") || "none"}`);
 }
 
 main().catch((e) => {

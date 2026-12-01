@@ -206,6 +206,85 @@ export const CONNECTION_TIMES: ConnectionTimes = {
   cgnat: false,
 };
 
+// ---------- variants, so every way a result can read shows up somewhere ----------
+
+const rough = result(NOW - 40 * 60, 21, "wifi", 186, 22.5, 24, 392);
+/** Wi-Fi in the evening: a varied download, loaded pings that ran out at 3 s ("3 s or more"). */
+export const SPEED_RESULT_ROUGH: SpeedResult = {
+  ...rough,
+  wifiSignal: -71,
+  down6: {
+    ...rough.down6,
+    steady: false,
+    spreadPct: 14.2,
+    ended: "time",
+    otherMbps: 3.4,
+    loaded: { ...rough.down6.loaded!, p95: 3000, p99: 3000, max: 3000 },
+  },
+};
+
+const fast = result(NOW - 3 * H, 15, "cable", 1480, 410, 6, 9);
+/** Light mode on a fast line: its data ran out first ("at least"); little lag, so no SQM hint. */
+export const SPEED_RESULT_CAPPED: SpeedResult = {
+  ...fast,
+  mode: "light",
+  linkMbps: 2500,
+  down6: { ...fast.down6, atLeast: true, ended: "cap", otherMbps: 0 },
+  up: { ...fast.up, atLeast: true, ended: "cap" },
+  bytesTotal: 144_000_000,
+  secondsTotal: 9.8,
+};
+
+export const SPEED_DONE_ROUGH: SpeedStatus = { state: "done", id: 11, runId: 11, result: SPEED_RESULT_ROUGH };
+
+export const SPEED_HISTORY_EMPTY: SpeedHistory = { runs: [], patterns: [], keep: 50 };
+export const SPEED_HISTORY_ROUGH: SpeedHistory = { ...SPEED_HISTORY, runs: [{ id: 11, result: SPEED_RESULT_ROUGH }, ...SPEED_HISTORY.runs] };
+export const SPEED_HISTORY_CAPPED: SpeedHistory = { ...SPEED_HISTORY, runs: [{ id: 10, result: SPEED_RESULT_CAPPED }, ...SPEED_HISTORY.runs] };
+
+/** Windows says the connection is metered: Light comes first. */
+export const SPEED_PREFLIGHT_METERED: SpeedPreflight = { ...SPEED_PREFLIGHT, metered: true, suggested: "light" };
+export const SPEED_PREFLIGHT_COOLDOWN: SpeedPreflight = {
+  ...SPEED_PREFLIGHT,
+  cooldownS: 42,
+  canStart: false,
+  whyNot: "You can run another test in 42 seconds, so the test server isn't asked too often.",
+};
+export const SPEED_PREFLIGHT_GAME: SpeedPreflight = {
+  ...SPEED_PREFLIGHT,
+  gameRunning: true,
+  canStart: false,
+  whyNot: "Close your game first: the speed test fills your line and would make the game lag.",
+};
+
+export const CONNECTION_WIFI: Connection = {
+  link: { kind: "wifi", adapter: "Wi-Fi 6 adapter", alias: "Wi-Fi", downMbps: 866.7, upMbps: 866.7, mtu: 1500, wifiSignal: -71 },
+  gateway: "192.168.0.1",
+  dns: [
+    { address: "192.168.0.1", label: "Your router" },
+    { address: "198.51.100.53", label: "Not a public one FX knows; often your provider's" },
+  ],
+  ipv6: false,
+  wifiBand: null,
+};
+
+/** The provider lookup failed: only the address and country. */
+export const PUBLIC_INFO_PARTIAL: PublicInfo = { ipv4: "203.0.113.82", ipv6: null, country: "US", provider: null, asn: null, city: null, site: null, full: false };
+
+/** Behind the provider's shared address range (CGNAT), with a hop that doesn't answer. */
+export const CONNECTION_TIMES_CGNAT: ConnectionTimes = {
+  dnsMs: 31.5,
+  router: "192.168.0.1",
+  routerMs: 3.2,
+  providerMs: 14.6,
+  hops: [
+    { ttl: 1, kind: "home", ms: 3.2 },
+    { ttl: 2, kind: "shared", ms: 9.8 },
+    { ttl: 3, kind: "silent", ms: null },
+    { ttl: 4, kind: "internet", ms: 14.6 },
+  ],
+  cgnat: true,
+};
+
 /** Command name -> fixture answer, ready to merge into the gallery's responses. */
 export const SPEED_FIXTURES = {
   speed_preflight: SPEED_PREFLIGHT,
