@@ -4,6 +4,7 @@
 pub mod catalog;
 pub mod clean;
 pub mod cmds;
+pub mod scan;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
