@@ -129,7 +129,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 ## By-eye checklist (Phase 0, for the user)
 The fixture gallery shows every page and state, but only the real window shows these. About 10 minutes, no game needed except item 4.
 1. **Window look:** the main window is frosted (Mica/blur), not flat black. The title bar drags; minimise, maximise and close work.
-2. **Real covers and icons** load in the library and the dock (the gallery only shows lettered covers).
+2. **Real covers and icons** load in the library and the dock (the gallery shows invented art for six games, served by Vite, not the real cover cache).
 3. **Focus return:** open and close a dialog (Add app, a delete confirmation) with the keyboard; focus lands back on the button that opened it.
 4. **Dock, Performance Mode off:** hover across the covers is smooth; Play shows the full fly-away and the dock closes. Pinned (pin icon), it stays open after a launch.
 5. **Calm mode:** with a game running, switch away from FX; its animations stop, and they resume without a jump when you come back.

@@ -1,125 +1,60 @@
 <p align="center">
-  <img src=".github/assets/banner.svg" alt="FX Launcher: every PC game in one library" width="100%">
+  <img src=".github/assets/banner.png" alt="FX Launcher: every PC game, one fast, beautiful library. Steam, Battle.net, Epic and anything else." width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/SauzzeFeX/fx-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/SauzzeFeX/fx-launcher?style=flat-square&color=8b5cf6&label=release" alt="Latest release"></a>
-  <a href="https://github.com/SauzzeFeX/fx-launcher/releases"><img src="https://img.shields.io/github/downloads/SauzzeFeX/fx-launcher/total?style=flat-square&color=22d3ee" alt="Downloads"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-18181b?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/built%20with-Tauri%202-18181b?style=flat-square&logo=tauri&logoColor=24C8DB" alt="Built with Tauri 2">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18181b?style=flat-square" alt="MIT licence"></a>
+  <a href="https://github.com/SauzzeFeX/fx-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/SauzzeFeX/fx-launcher?style=flat-square&color=edb98b&labelColor=1e1c19&label=release" alt="Latest release"></a>
+  <a href="https://github.com/SauzzeFeX/fx-launcher/releases"><img src="https://img.shields.io/github/downloads/SauzzeFeX/fx-launcher/total?style=flat-square&color=c9814f&labelColor=1e1c19" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-38332d?style=flat-square&logo=windows&logoColor=f7f0e4&labelColor=1e1c19" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/Tauri-2-38332d?style=flat-square&logo=tauri&logoColor=f7f0e4&labelColor=1e1c19" alt="Built with Tauri 2">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-38332d?style=flat-square&labelColor=1e1c19" alt="MIT licence"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/SauzzeFeX/fx-launcher/releases/latest"><b>⬇&nbsp; Download for Windows</b></a>
-  &nbsp;·&nbsp;
-  <a href="#features">Features</a>
-  &nbsp;·&nbsp;
-  <a href="#how-measuring-works">How measuring works</a>
-  &nbsp;·&nbsp;
-  <a href="#roadmap">Roadmap</a>
-  &nbsp;·&nbsp;
-  <a href="#install">Install</a>
-  &nbsp;·&nbsp;
-  <a href="#development">Development</a>
-  &nbsp;·&nbsp;
-  <a href="#legal">Legal</a>
+  <a href="https://github.com/SauzzeFeX/fx-launcher/releases/latest"><b>Download for Windows</b></a>
+  &nbsp;·&nbsp; <a href="#what-it-does">What it does</a>
+  &nbsp;·&nbsp; <a href="#roadmap">Roadmap</a>
+  &nbsp;·&nbsp; <a href="#safety">Safety</a>
+  &nbsp;·&nbsp; <a href="#install">Install</a>
+  &nbsp;·&nbsp; <a href="#development">Development</a>
 </p>
 
----
+FX Launcher puts your **Steam, Battle.net and Epic** games, plus any app you like, in one fast library. It's small, starts quickly, and measures how your games actually run while you play, so you can tell whether a change made things better or worse.
 
-FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app you like, in one fast library. It's small and starts quickly. It also measures how your games actually run while you play, and tells you whether a change made things better or worse.
+<p align="center">
+  <img src=".github/assets/demo.gif" alt="A tour of FX Launcher: the library reel, search, a PC check, a game session report, Debloat, the disk space map and the Appearance page." width="100%">
+  <br><sub>A tour with invented games and data. Recorded by <code>scripts/demo-gif.mjs</code>.</sub>
+</p>
 
-## Features
+## What it does
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🎮 One library for everything</h3>
-      Scans Steam, Battle.net, Epic, the Start menu and installed programs automatically. Add custom folders or single apps whenever you want. Browse as a <b>reel</b>, with wide game art and a filmstrip, or as a dense <b>index</b> grid. Favorites, recently played, custom cover art and <b>app categories</b> (such as Work or Media) are built in.
-    </td>
-    <td width="50%" valign="top">
-      <h3>🔀 Game version switching</h3>
-      Choose the edition you want to play for multi-edition games, such as <b>WoW Retail, Classic and Classic Era</b>, right from the game's card.
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <h3>📈 Measure while you play</h3>
-      Turn on <b>Measure my games while I play</b> and every game started from FX or the dock is measured with frame timing (bundled PresentMon). You get 1% lows, long frames and smoothness, plus input latency when the game reports it. FX learns each game's normal range from ordinary play, so there are no test runs to sit through. A running bar under the library links to the live session, and a report card appears when it ends.
-    </td>
-    <td valign="top">
-      <h3>🧭 Bottleneck check</h3>
-      Watches CPU (per thread), GPU and memory alongside the frames, then tells you what's actually limiting your frame rate. A smoothness budget gives each game an hourly allowance of long frames from its own history and shows how your last session did against it.
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <h3>🛩️ Stutter black box</h3>
-      For a session's worst stutters, FX keeps what the PC was doing in that second and names what stood out: game thread maxed out, loading from disk, video memory full, drivers busy, another program busy, RAM nearly full, Wi-Fi searching or resending. Something is named only when it's well above that session's usual, and it's worded as what was seen, not as the cause.
-    </td>
-    <td valign="top">
-      <h3>🧾 "Did it help?"</h3>
-      FX notices driver, Windows, game-build, game-settings and addon changes by itself. Each one is judged against the game's normal range, before and after. Every change FX makes is listed under <b>What FX changed</b> with a reason, the result and an undo.
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <h3>📶 Network sensing</h3>
-      Wi-Fi signal, resends and background scans go on the session timeline, along with the game's own connection: round trip, longest wait for game data, and resent data. You can see whether a stutter came from your PC or from the network. FX only watches, apart from the opt-in Wi-Fi scan hold below, and it keeps numbers only, with no addresses or packet contents.
-    </td>
-    <td valign="top">
-      <h3>🧩 WoW companion addon (optional)</h3>
-      One click installs FX's own small addon, which uses Blizzard's public addon profiler to show which addons cost frame time. FX reads its results after the game closes. It never talks to the running game.
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <h3>🩺 PC Health</h3>
-      Checks your graphics driver, power plan, Game Mode, memory, monitor refresh rate, background apps and storage. Each problem comes with a plain explanation, and safe problems can be fixed in one click.
-    </td>
-    <td valign="top">
-      <h3>🔔 Update alerts</h3>
-      Get a warning before you launch when a patch is out, so you aren't surprised by a download. It reads Battle.net's public version API and Steam's install state.
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <h3>🗂️ Origami dock (optional)</h3>
-      A folded-paper launcher that tucks into the edge of your screen. Hover or press a shortcut to unfold your recent games, live GPU/CPU/memory stats and shortcuts. Pin the stats strip, slim it down, and pick its edge, size and colours.
-    </td>
-    <td valign="top">
-      <h3>⚡ Built for speed</h3>
-      Press <kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>K</kbd> to search games, apps and commands such as <i>Check my PC</i> or <i>Undo last change</i>. Launch from the system tray and set per-game launch profiles. Calm mode pauses animations while FX is hidden or your game is running.
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <h3>🖼️ Covers that stay current</h3>
-      Cover art comes from Steam's current store art (seasonal covers included), SteamGridDB and Wikipedia, and covers FX picked itself are refreshed weekly. Covers you choose are never replaced.
-    </td>
-    <td valign="top">
-      <h3>🧹 Debloat Windows</h3>
-      Turn off Windows ads, nags, tracking and AI extras, switch off startup programs, and remove apps that came with Windows, each explained in plain words. Every change has an undo, FX tells you when Windows turns something back on, and a <i>What we skip</i> list explains the popular tweaks FX won't make.
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <h3>🎨 Make it yours</h3>
-      An <b>Appearance</b> page with a live preview built from your own library. Pick a theme, including the warm <b>Marquee</b> look, or set your own colours, panel opacity, blur and card size. Performance Mode turns off the effects on older GPUs.
-    </td>
-    <td valign="top">
-      <h3>💽 Free up space</h3>
-      Finds leftovers that are safe to delete and explains each one, and maps what's using space on each drive. Looking never deletes anything, and your games and your own files are never touched.
-    </td>
-  </tr>
-</table>
+**🎮 Your library**
+- **Every launcher in one place.** Finds Steam, Battle.net, Epic, Start menu and installed programs by itself; add folders or single apps any time.
+- **A reel or an index.** Wide game art with a filmstrip, or a dense grid. Favorites, recently played, app categories and custom covers.
+- **Game versions.** Pick the edition to play, such as WoW Retail, Classic or Classic Era, from the game's card.
+- **Fast to reach.** <kbd>Ctrl</kbd>+<kbd>K</kbd> searches games, apps and commands like *Check my PC*. Tray launch, per-game launch profiles, and an optional folded-paper **dock** at the edge of your screen.
+- **Make it yours.** An Appearance page with a live preview: the warm **Marquee** theme, your own colours, blur and card size. Performance Mode for older GPUs.
+- **Covers that stay current** from Steam, SteamGridDB and Wikipedia. Covers you choose are never replaced.
 
-The performance tools live under **PC Health**, in five tabs: **PC health**, **Game sessions**, **Changes**, **Network** and **Game boost**. Debloat and Free up space are linked from the top of the page.
+**📈 How your games run**
+- **Measure while you play.** Games started from FX are measured with frame timing (bundled PresentMon): 1% lows, long frames, smoothness, and input latency when the game reports it. FX learns each game's normal range from ordinary play, with no test runs.
+- **Bottleneck check.** CPU per thread, GPU and memory beside the frames, so you see what's limiting your frame rate, plus an hourly smoothness budget per game.
+- **Stutter black box.** For the worst stutters, what stood out in that second: game thread maxed out, disk loading, video memory full, Wi-Fi searching and more.
+- **"Did it help?"** Driver, Windows, game, settings and addon changes are noticed by themselves and judged against the game's normal range.
+- **Network sensing.** Wi-Fi signal, resends and scans, and the game connection's round trip and waits, on the same timeline. Numbers only, no addresses or packet contents.
+- **Update alerts and a WoW addon profiler** (optional): know about a patch before you launch, and see which addons cost frame time.
+
+**🩺 Your PC**
+- **PC Health.** Checks driver, power plan, Game Mode, memory, refresh rate, background apps and storage, explains each problem, and fixes the safe ones in one click.
+- **Debloat Windows.** Turn off ads, nags, tracking and AI extras, startup programs and built-in apps, each explained and each with an undo. FX tells you when Windows turns something back on.
+- **Free up space.** Finds leftovers that are safe to delete and maps what's using each drive. Looking never deletes anything.
+
+Every change FX makes is listed under **What FX changed** with its reason, its result and an undo.
 
 ## How measuring works
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#1e1c19", "primaryTextColor": "#f7f0e4", "primaryBorderColor": "#edb98b", "lineColor": "#c9814f", "secondaryColor": "#171614", "tertiaryColor": "#171614", "clusterBkg": "#171614", "clusterBorder": "#38332d", "edgeLabelBackground": "#171614"}}}%%
 flowchart LR
     play(["▶ Play from FX<br/>or the dock"]) --> sources
 
@@ -151,7 +86,7 @@ Only games started from FX or the dock are measured. Measuring is opt-in and FX 
 
 FX grows in four tracks. Each step is built, tested and reviewed on its own, and anything that changes your PC has to prove it's safe before it ships. Open a track below to see what each step does and why it matters. The full working record is in [`docs/CURRENT.md`](docs/CURRENT.md).
 
-<details open>
+<details>
 <summary><b>🧠 Learning from your play</b>: the foundation for everything smart, learning now</summary>
 <br>
 
@@ -159,7 +94,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 
 | | Step | What it does | Why it matters |
 |:-:|---|---|---|
-| 🔵 | **Normal range per game** | Learns each game's usual frame rate, 1% lows and stutter rate from 3 ordinary sessions at the same settings. No test runs. | Without it, any "it got better" could be luck. Everything below depends on it. |
+| 🟢 | **Normal range per game** | Learns each game's usual frame rate, 1% lows and stutter rate from 3 ordinary sessions at the same settings. No test runs. | Without it, any "it got better" could be luck. Everything below depends on it. |
 | ⚪ | **Regression alerts** | Tells you when a game runs measurably worse than its normal range. | Catches a bad driver or patch the day it lands, not weeks later. |
 | ⚪ | **Safe fixes, auto-undo** | Small, reversible tweaks, such as efficiency mode for background apps (never the game). Each is logged with its reason, and rolled back by itself if it measures worse. | FX only keeps a change it can show helped on *your* PC. |
 | ⚪ | **In-session A/B tests** | Switches a setting on and off in short blocks while you play, in random order, and compares the blocks. | Answers "does this tweak actually help?" with evidence instead of tweak-guide folklore. |
@@ -167,7 +102,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 
 </details>
 
-<details open>
+<details>
 <summary><b>📶 Network</b>: telling "my PC hitched" apart from "the network hitched"</summary>
 <br>
 
@@ -176,8 +111,8 @@ PC performance varies from session to session even when nothing changes. FX firs
 | ✅ | **Wi-Fi sensing** | Puts Wi-Fi signal, resends and background network scans on the session timeline. | Windows scans for Wi-Fi networks in the background, and that can cause regular lag spikes. Now you can see whether a spike lined up with a scan. |
 | ✅ | **Connection lane** | Reads round-trip time, resends and pauses in incoming data for the game's own connections, using Windows' built-in event tracing, without admin. Numbers only: no addresses, ports or packet contents. | Shows whether a stutter came from your PC or from the connection. |
 | ✅ | **Wi-Fi self-test** | Proved that FX can pause background Wi-Fi scans without admin, that scans really stop, and that Windows undoes the pause by itself when FX closes. | No Wi-Fi setting ships until its undo is proven. That proof is now in, so the scan hold can use it. |
-| 🔵 | **Scans vs stalls** | Quietly records, in each session, how many Wi-Fi scans landed inside waits for game data. Stored only: not shown and not acted on yet. | FX acts only if scans really hurt on *your* PC. *Built; gathering evidence from real play over Wi-Fi.* |
-| 🔵 | **Wi-Fi scan hold** | Pauses background scans while a boosted game plays over Wi-Fi, without admin. Lets go when the game closes, Wi-Fi disconnects or you switch it off; Windows undoes it by itself if FX closes. Off by default. Never used while a Strict (anti-cheat) game started from FX is running. | Can remove a common cause of lag spikes on Wi-Fi. *Built; not proven yet. **Save Wi-Fi log** (PC Health → Network) saves numbers and the Wi-Fi adapter model, with no network or game names, for you to share.* |
+| 🟢 | **Scans vs stalls** | Quietly records, in each session, how many Wi-Fi scans landed inside waits for game data. Stored only: not shown and not acted on yet. | FX acts only if scans really hurt on *your* PC. *Built; gathering evidence from real play over Wi-Fi.* |
+| 🟢 | **Wi-Fi scan hold** | Pauses background scans while a boosted game plays over Wi-Fi, without admin. Lets go when the game closes, Wi-Fi disconnects or you switch it off; Windows undoes it by itself if FX closes. Off by default. Never used while a Strict (anti-cheat) game started from FX is running. | Can remove a common cause of lag spikes on Wi-Fi. *Built; not proven yet. **Save Wi-Fi log** (PC Health → Network) saves numbers and the Wi-Fi adapter model, with no network or game names, for you to share.* |
 | ⚪ | **Network judge** | Shows "Did it help?" for network changes, before against after. | Every network change has to prove itself, like every other change. |
 
 </details>
@@ -215,7 +150,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 
 </details>
 
-<sub>✅ done · 🔵 in progress · 🔴 blocked · ⚪ planned · 🟡 proposed, awaiting approval</sub>
+<sub>✅ done · 🟢 in progress · 🔴 blocked · ⚪ planned · 🟡 proposed, awaiting approval</sub>
 
 ## Safety
 
@@ -256,6 +191,7 @@ npm run tauri dev      # run the app with hot reload
 npm run build          # type-check and build the UI
 cd src-tauri && cargo test
 node scripts/audit-imports.mjs      # compatibility guard: forbidden imports, calls and crates
+node scripts/demo-gif.mjs           # re-record the README demo (dev server running, ffmpeg on PATH)
 ```
 
 **Stack:** [Tauri 2](https://tauri.app) · Rust · React 18 · TypeScript · Vite · Tailwind CSS · SQLite

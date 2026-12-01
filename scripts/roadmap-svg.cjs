@@ -8,6 +8,7 @@ const out = process.argv[2] || path.join(__dirname, '..', '.github', 'assets', '
 const W = 1280, H = 690;
 const X0 = 310, X1 = 1190;
 const FONT = "Segoe UI, Inter, Helvetica, Arial, sans-serif";
+const SERIF = "Georgia, 'Times New Roman', serif";
 const MONO = "Cascadia Code, Consolas, ui-monospace, monospace";
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -32,7 +33,7 @@ const lanes = [
     ['A6', 'done', 'Smoothness', 'budget'],
     ['NEXT', 'proposed', 'Per-frame', 'CPU vs GPU'],
   ]},
-  { title: 'Network', sub: '3 done · 1 gathering data', frac: 3.5 / 6, y: 460, stops: [
+  { title: 'Network', sub: '3 done · 2 gathering data', frac: 3.5 / 6, y: 460, stops: [
     ['W1', 'done', 'Wi-Fi', 'sensing'],
     ['W2', 'done', 'Connection', 'lane'],
     ['W0', 'done', 'Wi-Fi', 'self-test'],
@@ -85,18 +86,18 @@ s += `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox
 s += `<title id="t">FX Launcher roadmap</title>\n`;
 s += `<desc id="d">Four tracks. Interface: 6 steps done, including the Marquee redesign; a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
 s += `<style>${css}\n</style>\n<defs>
-  <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
-  <linearGradient id="gt" gradientUnits="userSpaceOnUse" x1="${X0}" y1="0" x2="${X1}" y2="0"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
-  <linearGradient id="gl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
-  <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#8b5cf6" stop-opacity="0.30"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
-  <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#22d3ee" stop-opacity="0.18"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
+  <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d3b0"/><stop offset="1" stop-color="#c9814f"/></linearGradient>
+  <linearGradient id="gt" gradientUnits="userSpaceOnUse" x1="${X0}" y1="0" x2="${X1}" y2="0"><stop offset="0" stop-color="#edb98b"/><stop offset="1" stop-color="#c9814f"/></linearGradient>
+  <linearGradient id="gl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#edb98b"/><stop offset="1" stop-color="#c9814f"/></linearGradient>
+  <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#edb98b" stop-opacity="0.16"/><stop offset="1" stop-color="#edb98b" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#c9814f" stop-opacity="0.12"/><stop offset="1" stop-color="#c9814f" stop-opacity="0"/></radialGradient>
   <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.035"/></pattern>
   <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
   <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   <clipPath id="frame"><rect width="${W}" height="${H}" rx="24"/></clipPath>
 </defs>
 <g clip-path="url(#frame)">
-  <rect width="${W}" height="${H}" fill="#09090b"/>
+  <rect width="${W}" height="${H}" fill="#111110"/>
   <rect width="${W}" height="${H}" fill="url(#grid)"/>
   <g class="drift"><circle cx="220" cy="120" r="420" fill="url(#glowA)"/></g>
   <circle cx="1120" cy="640" r="380" fill="url(#glowB)"/>
@@ -104,8 +105,8 @@ s += `<style>${css}\n</style>\n<defs>
 
 // header
 s += `  <g class="lane">
-    <text x="48" y="74" font-family="${FONT}" font-size="36" font-weight="700" fill="#fafafa" letter-spacing="-0.8">Roadmap</text>
-    <text x="50" y="104" font-family="${FONT}" font-size="17" fill="#a1a1aa">What's done, what's being built now, and what's next.</text>
+    <text x="48" y="76" font-family="${SERIF}" font-size="40" fill="#f7f0e4" letter-spacing="-0.5">Roadmap</text>
+    <text x="50" y="104" font-family="${FONT}" font-size="17" fill="#bcb1a2">What's done, what's being built now, and what's next.</text>
   </g>\n`;
 
 // legend
@@ -113,7 +114,7 @@ s += `  <g class="lane">
 const used = new Set(lanes.flatMap(L => L.stops.map(st => st[1])));
 const legend = [['done', 'Done'], ['active', 'In progress'], ['blocked', 'Blocked'], ['planned', 'Planned'], ['proposed', 'Awaiting OK']].filter(([st]) => used.has(st));
 let lx = 1232 - legend.reduce((w, [, name]) => w + 40 + name.length * 7.4, 0) + 10;
-s += `  <g class="lane" style="animation-delay:.15s" font-family="${FONT}" font-size="14" fill="#d4d4d8">\n`;
+s += `  <g class="lane" style="animation-delay:.15s" font-family="${FONT}" font-size="14" fill="#e3d9ca">\n`;
 for (const [st, name] of legend) {
   s += `    <g transform="translate(${lx} 84)">${dot(st, 7, false)}<text x="14" y="5">${name}</text></g>\n`;
   lx += 40 + name.length * 7.4;
@@ -128,8 +129,8 @@ for (const [li, L] of lanes.entries()) {
   const laneDelay = 0.2 + li * 0.18;
   s += `  <g class="lane" style="animation-delay:${laneDelay.toFixed(2)}s">\n`;
   s += `    <rect x="24" y="${y - 60}" width="${W - 48}" height="120" rx="18" fill="#ffffff" fill-opacity="0.022" stroke="#ffffff" stroke-opacity="0.06"/>\n`;
-  s += `    <text x="48" y="${y - 6}" font-family="${FONT}" font-size="18" font-weight="650" fill="#fafafa">${esc(L.title)}</text>\n`;
-  s += `    <text x="48" y="${y + 17}" font-family="${FONT}" font-size="13" fill="#a1a1aa">${esc(L.sub)}</text>\n`;
+  s += `    <text x="48" y="${y - 6}" font-family="${FONT}" font-size="18" font-weight="650" fill="#f7f0e4">${esc(L.title)}</text>\n`;
+  s += `    <text x="48" y="${y + 17}" font-family="${FONT}" font-size="13" fill="#bcb1a2">${esc(L.sub)}</text>\n`;
   s += `    <rect x="48" y="${y + 28}" width="180" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.08"/>\n`;
   s += `    <rect class="bar" style="animation-delay:${(laneDelay + 0.3).toFixed(2)}s" x="48" y="${y + 28}" width="${Math.max(6, Math.round(180 * L.frac))}" height="5" rx="2.5" fill="url(#gl)"/>\n`;
 
@@ -143,7 +144,7 @@ for (const [li, L] of lanes.entries()) {
   const from = Math.max(reach, 0);
   if (from < n - 1) {
     const nextProposed = L.stops[from + 1][1] === 'proposed';
-    s += `    <line class="flow" x1="${xs[from]}" y1="${y}" x2="${xs[n - 1]}" y2="${y}" stroke="${nextProposed ? '#f59e0b' : '#52525b'}" stroke-opacity="${nextProposed ? 0.7 : 1}" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>\n`;
+    s += `    <line class="flow" x1="${xs[from]}" y1="${y}" x2="${xs[n - 1]}" y2="${y}" stroke="${nextProposed ? '#d9cbb5' : '#5a5249'}" stroke-opacity="${nextProposed ? 0.7 : 1}" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>\n`;
   }
 
   for (const [i, [code, st, l1, l2]] of L.stops.entries()) {
@@ -151,43 +152,43 @@ for (const [li, L] of lanes.entries()) {
     const d = (delay += 0.07);
     s += `    <g transform="translate(${x} ${y})">\n`;
     if (st === 'active') {
-      s += `      <circle class="pulse" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#60a5fa" stroke-width="2"/>\n`;
+      s += `      <circle class="pulse" r="12" fill="none" stroke="#6ee7b7" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#6ee7b7" stroke-width="2"/>\n`;
     }
     if (st === 'blocked') s += `      <circle class="breathe" r="19" fill="#ef4444" fill-opacity="0.25" filter="url(#soft)"/>\n`;
-    if (st === 'proposed') s += `      <circle class="spin" r="17" fill="none" stroke="#f59e0b" stroke-opacity="0.8" stroke-width="1.5" stroke-dasharray="4 5"/>\n`;
+    if (st === 'proposed') s += `      <circle class="spin" r="17" fill="none" stroke="#d9cbb5" stroke-opacity="0.8" stroke-width="1.5" stroke-dasharray="4 5"/>\n`;
     s += `      <g class="pop" style="animation-delay:${d.toFixed(2)}s">${dot(st, 12, true)}</g>\n`;
     s += `    </g>\n`;
     // code label / NOW pill
     if (st === 'active') {
       const label = `${code} · NOW`;
       const w = 18 + label.length * 7.2;
-      s += `    <g transform="translate(${x} ${y - 36})"><g class="bob"><rect x="${-w / 2}" y="-12" width="${w}" height="20" rx="10" fill="#1d4ed8" stroke="#93c5fd" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="${FONT}" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">${label}</text></g></g>\n`;
+      s += `    <g transform="translate(${x} ${y - 36})"><g class="bob"><rect x="${-w / 2}" y="-12" width="${w}" height="20" rx="10" fill="#065f46" stroke="#6ee7b7" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="${FONT}" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">${label}</text></g></g>\n`;
     } else {
-      const col = st === 'blocked' ? '#fca5a5' : st === 'proposed' ? '#fcd34d' : '#71717a';
+      const col = st === 'blocked' ? '#fca5a5' : st === 'proposed' ? '#f7f0e4' : '#7d7266';
       s += `    <text class="lbl" style="animation-delay:${d.toFixed(2)}s" x="${x}" y="${y - 26}" text-anchor="middle" font-family="${MONO}" font-size="11.5" fill="${col}" letter-spacing="0.5">${code}</text>\n`;
     }
-    const nameCol = st === 'planned' ? '#a1a1aa' : '#e4e4e7';
+    const nameCol = st === 'planned' ? '#bcb1a2' : '#ede4d6';
     s += `    <text class="lbl" style="animation-delay:${(d + 0.1).toFixed(2)}s" x="${x}" y="${y + 33}" text-anchor="middle" font-family="${FONT}" font-size="13.5" fill="${nameCol}"><tspan x="${x}">${esc(l1)}</tspan><tspan x="${x}" dy="17">${esc(l2)}</tspan></text>\n`;
   }
   s += `  </g>\n`;
 }
 
-s += `  <text x="${W - 40}" y="${H - 18}" text-anchor="end" font-family="${FONT}" font-size="12" fill="#52525b">Updated ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · details below</text>\n`;
+s += `  <text x="${W - 40}" y="${H - 18}" text-anchor="end" font-family="${FONT}" font-size="12" fill="#5a5249">Updated ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · details below</text>\n`;
 s += `</g>\n<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="23.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>\n</svg>\n`;
 
 function dot(st, r, big) {
   const k = r / 12;
   switch (st) {
     case 'done':
-      return `<circle r="${r}" fill="url(#g)"/><path d="M${-5 * k} ${0.5 * k}l${3.5 * k} ${3.5 * k}l${6.5 * k} ${-7 * k}" fill="none" stroke="#09090b" stroke-width="${2.6 * k}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      return `<circle r="${r}" fill="url(#g)"/><path d="M${-5 * k} ${0.5 * k}l${3.5 * k} ${3.5 * k}l${6.5 * k} ${-7 * k}" fill="none" stroke="#111110" stroke-width="${2.6 * k}" stroke-linecap="round" stroke-linejoin="round"/>`;
     case 'active':
-      return `<circle r="${r}" fill="#1e40af" stroke="#60a5fa" stroke-width="${2.5 * k}"/><circle r="${4 * k}" fill="#bfdbfe"/>`;
+      return `<circle r="${r}" fill="#064e3b" stroke="#6ee7b7" stroke-width="${2.5 * k}"/><circle r="${4 * k}" fill="#a7f3d0"/>`;
     case 'blocked':
       return `<circle r="${r}" fill="#450a0a" stroke="#f87171" stroke-width="${2.5 * k}"/><path d="M0 ${-5 * k}V${1 * k}" stroke="#fecaca" stroke-width="${2.6 * k}" stroke-linecap="round"/><circle cy="${5 * k}" r="${1.5 * k}" fill="#fecaca"/>`;
     case 'planned':
-      return `<circle r="${r}" fill="#18181b" stroke="#71717a" stroke-width="${2.2 * k}"/>`;
+      return `<circle r="${r}" fill="#1e1c19" stroke="#7d7266" stroke-width="${2.2 * k}"/>`;
     case 'proposed':
-      return `<circle r="${r}" fill="#1c1408" stroke="#f59e0b" stroke-width="${2.2 * k}"/><circle r="${3 * k}" fill="#fcd34d"/>`;
+      return `<circle r="${r}" fill="#2a2620" stroke="#d9cbb5" stroke-width="${2.2 * k}"/><circle r="${3 * k}" fill="#f7f0e4"/>`;
   }
 }
 
