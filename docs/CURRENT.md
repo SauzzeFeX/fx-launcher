@@ -117,6 +117,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | done | See PAST.md. The cause was FX's Performance Mode being on (by design it cuts the animations); turn it off for the full fly-away and hover. Frame-loop costs fixed; not measured by eye here |
 | P0 | Fable plan Phase 0: fixture gallery and by-eye checklist | done | See PAST.md and "By-eye checklist" below. The checklist needs about 10 minutes of the user's time in the real window |
 | P1 | Fable plan Phase 1: cleanup (FUTURE.md items 3-7) | done | See PAST.md. Sonnet review: 1 bug and 6 minors fixed; leftovers under Open issues |
+| P2 | Fable plan Phase 2: latency tile and "usually" lines, live warm-up line, dock self-check (FUTURE.md items 8-10) | done | See PAST.md. Item 9's hint before Play waits on the user. Dock self-check: by eye only (checklist item 11) |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 | DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Tested by the user in the running app (2026-11-30):** it works, including an admin change through the Windows prompt and app removal. Deferred items are in FUTURE.md |
 | DB2 | Rest of Debloat (Fable plan 2026-11-30): admin-gap design documented (gate before the next tag); startup-on asks for admin only when needed; per-game fullscreen optimizations off; windowed-games switch read-only after a hand check; background apps skipped | done except the windowed-games row (waiting on the user's hand check) | Asked 2026-11-30: Fable plans, then build. Built 2026-11-30 (3b3ae28) |
@@ -135,6 +136,7 @@ The fixture gallery shows every page and state, but only the real window shows t
 8. **Drag an .exe** onto the window; it is added.
 9. **Debloat page** opens and scans (it isn't in the gallery yet). Checked by the user 2026-11-30.
 10. **Palette (Ctrl+K), Phase 1:** "Check my PC" opens PC health and runs the check; "Undo last change" names the change and undoes it; after a fix, the toast's "See in Changes" opens Changes.
+11. **Dock self-check, Phase 2, Performance Mode off, no game running:** open and close the dock a few times; on a normal PC it keeps its paper texture and card sheen. It turns plain only after two slow animations in a row, and then stays plain (saved as `fx-dock-lite` in the dock window's local storage; there is no switch back yet).
 
 **Gallery** (dev only, never in a release build): with `npm run tauri dev` running, open `http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions` (states: empty, healthy, learning, worse, live, errors; see the header of `src/dev/gallery.tsx`). Screenshots: `node scripts/gallery-shots.mjs <folder>`; `--check` only checks that every page renders with nothing unmocked.
 
@@ -276,6 +278,10 @@ Passing these checks shows observed compatibility only; it is not proof that an 
   - live launch from the dock;
   - the pinned-dock hover fix;
   - the stutter black box with real stutters.
+- **Phase 2 leftovers (2026-11-30):**
+  - The dock's plain look is for good, as planned, with no way back except clearing `fx-dock-lite`. Raise at completion: a reset in Settings, or re-checking after a while.
+  - "Usually" lines compare a report with the game's normal range now, not as it was when the report was made.
+  - A report with five tiles shows 3 + 2 at medium widths.
 - **Phase 1 leftovers (2026-11-30):**
   - The palette's "Undo last change" covers Windows fixes, per-game boost and per-game fullscreen optimizations. A new per-game change kind must be added to `canUndoHere` in `CommandPalette.tsx`, or the entry hides when it is the newest change.
   - On the PC page, the optimizer settings and compatibility loads still report failures only as toasts.

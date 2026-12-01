@@ -191,6 +191,8 @@ export interface PerfLive {
   wifi: boolean;
   /** The Wi-Fi scan hold is on right now. */
   scanHold: boolean;
+  /** First full session since a graphics driver or game update: it won't count toward the normal range. */
+  warmUp?: "driver" | "game" | "driver_game" | null;
 }
 
 export interface PerfDone {
@@ -227,6 +229,9 @@ export interface Baseline {
   sessions: number;
   needed: number;
   avgFps: number | null;
+  /** Medians of recent sessions' 1% low and frames over 50 ms a minute. Shown only. */
+  low1Fps?: number | null;
+  hitchesPerMin?: number | null;
   floor: NoiseFloor | null;
   /** Learning restarted because the game's graphics settings changed. */
   settingsChanged: boolean;

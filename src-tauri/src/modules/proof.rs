@@ -231,6 +231,12 @@ fn build_changed(a: &str, b: &str) -> bool {
 /// "driver", "game" or "driver_game"; None when nothing changed or unknown.
 pub fn warm_up(prev: &Report, r: &Report) -> Option<String> {
     let (Some(a), Some(b)) = (&prev.fingerprint, &r.fingerprint) else { return None };
+    warm_up_fp(a, b)
+}
+
+/// `warm_up` for two fingerprints, so the live card gives the same answer
+/// before the report exists.
+pub fn warm_up_fp(a: &Fingerprint, b: &Fingerprint) -> Option<String> {
     let driver = !new_drivers(&a.gpu_driver, &b.gpu_driver).is_empty();
     let game = build_changed(&a.game_build, &b.game_build);
     match (driver, game) {
@@ -467,6 +473,11 @@ pub struct Baseline {
     pub needed: usize,
     /// Median of the recent sessions' average FPS.
     pub avg_fps: Option<f32>,
+    /// Median of the recent sessions' 1% low. Shown only.
+    pub low1_fps: Option<f32>,
+    /// Median of the recent sessions' frames of 50 ms or more a minute, from
+    /// sessions that counted them. Shown only.
+    pub hitches_per_min: Option<f32>,
     pub floor: Option<Floor>,
     /// Older sessions were left out because the game's graphics settings
     /// changed since; learning restarted at the current settings.
@@ -543,6 +554,13 @@ fn like_for_like(recent: &[&Report]) -> Option<LikeForLike> {
 
 /// Median of the recent sessions' typical latency, once enough have it.
 /// Frame generation changes latency, so those sessions are left out.
+/// `metrics` counts a missing hitch rate as none; for showing a usual rate,
+/// only sessions that counted hitches are used.
+fn normal_hitches(recent: &[&Report]) -> Option<f32> {
+    let h: Vec<f32> = recent.iter().filter_map(|r| r.stats.frames.as_ref()?.over50_per_min).collect();
+    (!h.is_empty()).then(|| median(h))
+}
+
 fn normal_latency(recent: &[&Report]) -> Option<f32> {
     let l: Vec<f32> = recent
         .iter()
@@ -613,12 +631,15 @@ pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
             let mine = same_settings(&all);
             let game = reports.iter().filter(|r| r.item_id == id).max_by_key(|r| r.created_at).map(|r| r.game.clone()).unwrap_or_default();
             let recent: Vec<&Report> = mine.iter().rev().take(LEARN_WINDOW).copied().collect();
+            let m = metrics(&recent);
             Baseline {
                 item_id: id,
                 game,
                 sessions: mine.len(),
                 needed: LEARN_SESSIONS,
-                avg_fps: metrics(&recent).map(|m| m.avg_fps),
+                avg_fps: m.as_ref().map(|m| m.avg_fps),
+                low1_fps: m.as_ref().map(|m| m.low1_fps),
+                hitches_per_min: normal_hitches(&recent),
                 floor: noise_floor(&mine),
                 settings_changed: mine.len() < all.len(),
                 latency_ms: normal_latency(&recent),
@@ -1249,6 +1270,19 @@ mod tests {
         assert_eq!(baselines(&rs)[0].latency_ms, Some(25.0));
         rs[3].stats.presentation.as_mut().unwrap().frame_gen = Some("AMD AFMF".into());
         assert_eq!(baselines(&rs)[0].latency_ms, None);
+    }
+
+    #[test]
+    fn usual_low_and_hitches_skip_sessions_without_a_hitch_count() {
+        let mut rs: Vec<Report> = [(100.0, 70.0, 1.0), (110.0, 60.0, 3.0), (90.0, 80.0, 2.0)]
+            .iter()
+            .enumerate()
+            .map(|(k, &(f, l, h))| rep(k as i64, 7, 10 + k as i64, f, l, h))
+            .collect();
+        let b = &baselines(&rs)[0];
+        assert_eq!((b.low1_fps, b.hitches_per_min), (Some(70.0), Some(2.0)));
+        rs[0].stats.frames.as_mut().unwrap().over50_per_min = None;
+        assert_eq!(baselines(&rs)[0].hitches_per_min, Some(2.5));
     }
 
     #[test]

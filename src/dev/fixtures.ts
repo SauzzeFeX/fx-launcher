@@ -247,7 +247,8 @@ function report(id: number, itemId: number, game: string, createdAt: number, ext
 }
 
 const HEALTHY_REPORTS: PerfReport[] = [
-  report(101, 1, "Starfall Tactics", NOW - 2 * H),
+  // Reports its own input-to-screen latency; the others don't.
+  report(101, 1, "Starfall Tactics", NOW - 2 * H, { stats: { ...STATS_BASE, presentation: { ...STATS_BASE.presentation, latencyMs: 29, latencyP95Ms: 44 } } }),
   report(102, 4, "Tidebreaker Online", NOW - 6 * H, {
     verdict: "cpu",
     headline: "Your processor is the limit",
@@ -261,7 +262,7 @@ const HEALTHY_REPORTS: PerfReport[] = [
 ];
 
 const NORMAL: Baseline[] = [
-  { itemId: 1, game: "Starfall Tactics", sessions: 7, needed: 3, avgFps: 118, floor: { fps: 0.05, low: 0.08, hitch: 1.5, wide: false }, settingsChanged: false, latencyMs: 31, smoothness: { allowancePerHour: 12, lastPerHour: 6, slower: [] } },
+  { itemId: 1, game: "Starfall Tactics", sessions: 7, needed: 3, avgFps: 118, low1Fps: 86, hitchesPerMin: 0.2, floor: { fps: 0.05, low: 0.08, hitch: 1.5, wide: false }, settingsChanged: false, latencyMs: 31, smoothness: { allowancePerHour: 12, lastPerHour: 6, slower: [] } },
   { itemId: 4, game: "Tidebreaker Online", sessions: 12, needed: 3, avgFps: 74, floor: { fps: 0.14, low: 0.2, hitch: 4, wide: true }, settingsChanged: false },
   { itemId: 2, game: "Ember Road", sessions: 4, needed: 3, avgFps: 60, floor: { fps: 0.02, low: 0.05, hitch: 1, wide: false }, settingsChanged: false },
 ];
@@ -374,6 +375,7 @@ const LIVE: PerfLive = {
   auto: false,
   wifi: true,
   scanHold: true,
+  warmUp: "game",
 };
 
 const WIFI_REPORTS: PerfReport[] = HEALTHY_REPORTS.map((r, i) => ({

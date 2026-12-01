@@ -1047,6 +1047,9 @@ pub struct LiveStatus {
     pub wifi: bool,
     /// The Wi-Fi scan hold is on.
     pub scan_hold: bool,
+    /// First full session since a graphics driver or game update
+    /// (`proof::warm_up`): "driver" | "game" | "driver_game".
+    pub warm_up: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1323,6 +1326,12 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         created_at: now_unix(),
         ..Default::default()
     };
+    // The last full session's fingerprint, chosen as the end of the session
+    // does, so the live card's warm-up line matches the report's tag.
+    let prev_fp = reports(&st)
+        .ok()
+        .and_then(|rs| rs.into_iter().filter(|r| r.item_id == item.id && super::proof::played(r)).max_by_key(|r| r.created_at))
+        .and_then(|r| r.fingerprint);
     let mut counters = sys::Counters::open(drive);
     let mut counters_at = Instant::now();
     ctx.has_gpu = counters.as_ref().is_some_and(|c| c.has_gpu());
@@ -1595,7 +1604,11 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         }
 
         let measured = samples.iter().filter(|x| x.t >= WARMUP_S && x.rendering && x.in_front && !x.idle).count();
+        // The game build is filled in once its program is found, so this can
+        // change from none to "game" during the session.
+        let warm_up = prev_fp.as_ref().zip(ctx.fingerprint.as_ref()).and_then(|(a, b)| super::proof::warm_up_fp(a, b));
         set_live(act, |l| {
+            l.warm_up = warm_up;
             l.phase = if warm { "measuring".into() } else { "warming".into() };
             l.measured_s = measured as u32;
             l.gpu = s.gpu;

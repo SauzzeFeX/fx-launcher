@@ -112,3 +112,8 @@ html.dock-window #root {
   100% { opacity: 0; transform: translateY(-12px); }
 }
 .ori button:focus-visible, .ori .ocard:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; }
+
+/* Lite: the dock timed its own animations and they were slow (DockApp keeps
+   it on for good). Drops the texture blend, card sheen and blurred shadows. */
+.ori.lite .paper::before, .ori.lite .ocard .gloss, .ori.lite .o-psh { display: none; }
+.ori.lite .o-tab { filter: none; }

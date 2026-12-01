@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Chip, Collapse, Disclosure, EYEBROW, LoadError, Section, Select, Toggle } from "../../components/ui";
-import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
+import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type Presentation, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
 import { formatRelative, formatWhen } from "../../lib/format";
 import { useStore } from "../../lib/store";
 import { useMotionOn } from "../../lib/motionOn";
@@ -165,6 +165,7 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
               r={r}
               proofs={proofs}
               wow={wow.find((w) => w.itemId === r.itemId)}
+              usual={baselines.find((b) => b.itemId === r.itemId && b.floor != null && b.avgFps != null)}
               reloadWow={loadWow}
               open={open === r.id}
               onToggle={() => setOpen(open === r.id ? null : r.id)}
@@ -176,6 +177,12 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
     </Section>
   );
 }
+
+const WARM_UP_WHAT: Record<string, string> = {
+  driver: "your graphics driver was updated",
+  game: "the game was updated",
+  driver_game: "your graphics driver and the game were updated",
+};
 
 function LiveCard({ live }: { live: PerfLive }) {
   const toast = useStore((s) => s.toast);
@@ -221,6 +228,12 @@ function LiveCard({ live }: { live: PerfLive }) {
             {live.auto ? "Measuring" : "Checking"} {live.game}
           </div>
           <div className="text-body text-zinc-400">{status}</div>
+          {live.warmUp && (
+            <div className="mt-1 text-small text-zinc-400">
+              First session since {WARM_UP_WHAT[live.warmUp] ?? WARM_UP_WHAT.driver_game}. Games often rebuild their shader caches then, so expect more
+              stutter than usual. This session won't count toward the game's normal range.
+            </div>
+          )}
           {live.wifi && (
             <div className="mt-1 flex flex-wrap gap-1.5">
               <Chip>Wi-Fi logging on</Chip>
@@ -299,6 +312,7 @@ function ReportRow({
   r,
   proofs,
   wow,
+  usual,
   reloadWow,
   open,
   onToggle,
@@ -307,6 +321,7 @@ function ReportRow({
   r: PerfReport;
   proofs: ProofResult[];
   wow?: WowAddonStatus;
+  usual?: Baseline;
   reloadWow: () => void;
   open: boolean;
   onToggle: () => void;
@@ -324,7 +339,7 @@ function ReportRow({
         <ChevronDown size={14} className={`text-zinc-500 transition-transform ${open ? "" : "-rotate-90"}`} />
       </button>
       <Collapse open={open}>
-        <ReportView r={r} proofs={proofs} wow={wow} reloadWow={reloadWow} onDelete={onDelete} />
+        <ReportView r={r} proofs={proofs} wow={wow} usual={usual} reloadWow={reloadWow} onDelete={onDelete} />
       </Collapse>
     </div>
   );
@@ -334,12 +349,15 @@ function ReportView({
   r,
   proofs,
   wow,
+  usual,
   reloadWow,
   onDelete,
 }: {
   r: PerfReport;
   proofs: ProofResult[];
   wow?: WowAddonStatus;
+  /** The game's normal range, once it's known. */
+  usual?: Baseline;
   reloadWow: () => void;
   onDelete: () => void;
 }) {
@@ -395,7 +413,7 @@ function ReportView({
         </ul>
       )}
 
-      {s.frames && <FrameRow f={s.frames} />}
+      {s.frames && <FrameRow f={s.frames} p={p} usual={usual} />}
       {r.drift && <DriftLine d={r.drift} />}
       {p?.frameGen && p.frameGenShare != null && (
         <p className="rounded-lg bg-amber-400/10 px-3 py-2 text-small text-amber-200 inner-line">
@@ -480,11 +498,6 @@ function ReportView({
               {p?.animErrorMs != null && (
                 <Stat label="Motion smoothness (timing error)">
                   {p.animErrorMs.toFixed(2)} ms typical{p.animErrorP95Ms != null ? `, ${p.animErrorP95Ms.toFixed(2)} ms worst 5%` : ""}
-                </Stat>
-              )}
-              {p?.latencyMs != null && (
-                <Stat label="Input to screen (reported by the game)">
-                  {Math.round(p.latencyMs)} ms typical{p.latencyP95Ms != null ? `, ${Math.round(p.latencyP95Ms)} ms slowest 5%` : ""}
                 </Stat>
               )}
               {p?.presentMode && (
@@ -898,24 +911,36 @@ function Timeline({ points }: { points: PerfPoint[] }) {
   );
 }
 
-/** The headline frame numbers: average FPS, the lows, and stutters. */
-function FrameRow({ f }: { f: FrameStats }) {
+/** The headline frame numbers: average FPS, the lows, stutters and, when the game reports it, input to screen.
+ *  `usual` (the game's normal range) adds what's usual under each number it covers. */
+function FrameRow({ f, p, usual }: { f: FrameStats; p?: Presentation | null; usual?: Baseline }) {
+  const was = (v: number | null | undefined, fmt: (n: number) => string) => (v != null ? `Usually ${fmt(v)}` : undefined);
+  const fps = (n: number) => `${Math.round(n)}`;
   const tiles: [string, string, string, string?][] = [
-    ["Average FPS", `${Math.round(f.avgFps)}`, `Typical frame ${f.medianMs.toFixed(1)} ms`],
-    ["1% low", `${Math.round(f.low1Fps)}`, "FPS in the slowest 1% of frames"],
-    ["0.1% low", `${Math.round(f.low01Fps)}`, "FPS in the slowest 0.1%"],
+    ["Average FPS", fps(f.avgFps), `Typical frame ${f.medianMs.toFixed(1)} ms`, was(usual?.avgFps, fps)],
+    ["1% low", fps(f.low1Fps), "FPS in the slowest 1% of frames", was(usual?.low1Fps, fps)],
+    ["0.1% low", fps(f.low01Fps), "FPS in the slowest 0.1%"],
     [
       "Stutters",
       `${f.stutters}`,
       `${f.stuttersPerMin.toFixed(1)} a minute`,
       f.over50PerMin != null && f.over100PerMin != null
-        ? `Over 50 ms: ${f.over50PerMin.toFixed(1)} a minute
+        ? `Over 50 ms: ${f.over50PerMin.toFixed(1)} a minute${usual?.hitchesPerMin != null ? ` (usually ${usual.hitchesPerMin.toFixed(1)})` : ""}
 Over 100 ms: ${f.over100PerMin.toFixed(1)} a minute`
         : undefined,
     ],
   ];
+  if (p?.latencyMs != null) {
+    const ms = (n: number) => `${Math.round(n)} ms`;
+    tiles.push([
+      "Input to screen",
+      ms(p.latencyMs),
+      "Reported by the game. FX doesn't watch your keyboard or mouse.",
+      [p.latencyP95Ms != null ? `Slowest 5%: ${ms(p.latencyP95Ms)}` : "", was(p.frameGen ? null : usual?.latencyMs, ms) ?? ""].filter(Boolean).join("\n") || undefined,
+    ]);
+  }
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div className={`grid grid-cols-2 gap-2 ${tiles.length > 4 ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4"}`}>
       {tiles.map(([label, value, sub, more]) => (
         <div key={label} className="rounded-lg bg-black/20 px-3 py-2">
           <div className="text-cap text-zinc-500">{label}</div>

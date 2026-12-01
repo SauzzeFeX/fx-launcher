@@ -51,6 +51,7 @@ const matrix = [
   ["errors-network", "state=errors&view=optimizer&tab=network", ...ONE],
   ["dock-open", "state=healthy&window=dock", ...ONE],
   ["dock-live", "state=live&window=dock", ...ONE],
+  ["dock-lite", "state=healthy&window=dock&docklite=1", ...ONE],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

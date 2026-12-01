@@ -1,7 +1,7 @@
 // Dev-only fixture gallery (never in `vite build`): the real app on a mocked Tauri backend. With the dev server up:
 //   http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions&report=101&expand=details&perf=1
 // state: empty|healthy|learning|worse|live|errors  view: all|games|apps|favorites|recent|settings|optimizer
-// tab: health|sessions|changes|network  expand: good,details  window=dock (dock=closed)  perf=1: Performance Mode.
+// tab: health|sessions|changes|network  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
 import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
@@ -96,6 +96,8 @@ function special(cmd: string, args: Record<string, unknown>): { value: unknown }
   return null;
 }
 
+// The dock's self-check would trip on headless Edge's slow software frames; docklite=1 shows its plain look.
+if (isDock) window.__fxDockGallery = { lite: q.get("docklite") === "1" };
 mockWindows(isDock ? "dock" : "main");
 mockConvertFileSrc("windows");
 mockIPC(

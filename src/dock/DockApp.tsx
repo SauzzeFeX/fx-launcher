@@ -12,6 +12,23 @@ import { createDock, type Dock, type DockGame } from "./engine";
 import { applyPaper, dockSettings, paperFor } from "./paper";
 import "./dock.css";
 
+declare global {
+  interface Window {
+    /** Set by the dev gallery: no self-check; `lite` shoots the plain look on purpose. */
+    __fxDockGallery?: { lite: boolean };
+  }
+}
+
+/** The dock found itself slow once; it stays plain from then on. */
+const LITE_KEY = "fx-dock-lite";
+function savedLite(): boolean {
+  try {
+    return localStorage.getItem(LITE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function pickGames(items: Item[], running: Set<number>, count: number, source: "recent" | "favorites"): DockGame[] {
   const visible = items.filter((i) => !i.hidden);
   const recent = [...visible].sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || b.addedAt - a.addedAt);
@@ -52,6 +69,16 @@ export default function DockApp() {
       action: (a) => void emit("dock-nav", a === "library" ? "all" : a === "pc" ? "module:optimizer" : "settings"),
       patch: (p) => void api.dockPatch(p).catch((e) => console.warn("dock patch", e)),
       focus: (on) => void api.dockFocus(on).catch(() => {}),
+      slow: window.__fxDockGallery
+        ? undefined
+        : () => {
+            try {
+              localStorage.setItem(LITE_KEY, "1");
+            } catch {
+              // Still plain for this run.
+            }
+            dock.setLite(true);
+          },
       teleVisible(v) {
         clearInterval(teleTimer);
         if (!v) return;
@@ -60,6 +87,8 @@ export default function DockApp() {
         teleTimer = window.setInterval(tick, 1000);
       },
     });
+
+    dock.setLite(window.__fxDockGallery ? window.__fxDockGallery.lite : savedLite());
 
     const nowPlaying = (perfGame: string | null) => {
       const r = items.find((i) => running.has(i.id));
@@ -82,6 +111,7 @@ export default function DockApp() {
         sounds: d.sounds,
         reduced: settings.reducedMotion || motionQuery.matches,
         inGame: d.hideInGame && running.size > 0,
+        gameRunning: running.size > 0,
       });
       dock.repaint();
       refreshGames();

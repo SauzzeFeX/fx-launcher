@@ -31,6 +31,8 @@ export interface DockConfig {
   reduced: boolean;
   /** Hide everything but a pinned strip (a game is running). */
   inGame: boolean;
+  /** A game from FX is running: the dock's self-check pauses, so a busy game can't make it plain for good. */
+  gameRunning: boolean;
 }
 
 export interface Tele {
@@ -60,7 +62,14 @@ export interface Callbacks {
   focus(on: boolean): void;
   /** Telemetry strip visible or not, to start/stop polling. */
   teleVisible(v: boolean): void;
+  /** Two animations in a row ran slow. Without it the dock doesn't time itself. */
+  slow?(): void;
 }
+
+/** A frame slower than this (about 30 FPS) counts as slow, at any refresh rate. */
+const SLOW_MS = 34;
+/** An animation is slow when more than this share of its frames were. */
+const SLOW_SHARE = 0.25;
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -242,7 +251,7 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   const snd = new Crinkle();
   const crinkle = (v?: number, f?: number, l?: number) => snd.play(v, f, l);
 
-  let cfg: DockConfig = { edge: "top", pos: 0.5, pinned: false, minimal: false, size: 1, sounds: true, reduced: false, inGame: false };
+  let cfg: DockConfig = { edge: "top", pos: 0.5, pinned: false, minimal: false, size: 1, sounds: true, reduced: false, inGame: false, gameRunning: false };
   let games: DockGame[] = [];
   let covers: string[] = [];
   /** Work area in CSS px. */
@@ -315,7 +324,7 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   function build() {
     const e = cfg.edge;
     const d = dims();
-    root.className = `ori e-${e}${cfg.pinned && cfg.minimal ? " min" : ""}`;
+    root.className = `ori e-${e}${cfg.pinned && cfg.minimal ? " min" : ""}${lite ? " lite" : ""}`;
     const face = (cls: string, inner: string) =>
       `<div class="face front paper ${cls}">${inner}<div class="crease"></div><div class="shade"></div></div><div class="face back paper"><div class="shade"></div></div>`;
     const sideW = side();
@@ -741,6 +750,10 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
   let inFrame = false;
   let frames = 0;
   let watchdog = 0;
+  /** Self-check: frames timed in this animation, how many were slow, slow animations in a row. */
+  let run = { n: 0, slow: 0, skip: 2 };
+  let slowRuns = 0;
+  let lite = false;
   /** Asks for a frame. From inside the loop `last` is kept, so the next step
    * covers the whole frame interval, not just the time after this frame's work. */
   function kick() {
@@ -755,20 +768,47 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
         if (raf && frames === at) {
           cancelAnimationFrame(raf);
           raf = 0;
-          frame(performance.now());
+          // A forced frame's gap is the watchdog's delay; the run starts
+          // over, so the check errs toward keeping the full look.
+          run = { n: 0, slow: 0, skip: 2 };
+          frame(performance.now(), true);
         }
       }, 120);
     }
   }
-  function frame(now: number) {
+  function frame(now: number, forced = false) {
     raf = 0;
     frames++;
+    const gap = now - last;
     inFrame = true;
     try {
       step(now);
     } finally {
       inFrame = false;
     }
+    selfCheck(gap, forced);
+  }
+  /** Times the dock's own animations. The first frames of each one and frames
+   * while hidden don't count; when two animations in a row are slow, `cb.slow`. */
+  function selfCheck(gap: number, forced: boolean) {
+    if (!cb.slow || lite || cfg.reduced) return;
+    if (cfg.gameRunning) {
+      run = { n: 0, slow: 0, skip: 2 };
+      slowRuns = 0;
+      return;
+    }
+    if (forced || document.hidden) run = { n: 0, slow: 0, skip: 2 };
+    else if (run.skip > 0) run.skip--;
+    else {
+      run.n++;
+      if (gap > SLOW_MS) run.slow++;
+    }
+    if (raf) return; // still animating
+    if (run.n >= 20) {
+      slowRuns = run.slow / run.n > SLOW_SHARE ? slowRuns + 1 : 0;
+      if (slowRuns >= 2) cb.slow();
+    }
+    run = { n: 0, slow: 0, skip: 2 };
   }
   function step(now: number) {
     const dt = clamp((now - last) / 1000, 0, 0.033);
@@ -1006,6 +1046,11 @@ export function createDock(host: HTMLElement, cb: Callbacks) {
     repaint() {
       drawTele();
       kick();
+    },
+    /** Without the costly touches: paper texture, card sheen, blurred cast shadow. */
+    setLite(on: boolean) {
+      lite = on;
+      root.classList.toggle("lite", on);
     },
     destroy() {
       cancelAnimationFrame(raf);
