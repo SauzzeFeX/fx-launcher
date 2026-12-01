@@ -2,6 +2,10 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## User decisions applied (2026-12-01)
+- **Epic:** the scanner's `bIsIncompleteInstall` field now has its exact name (PascalCase had made it `BIsIncompleteInstall`, so it never matched), so the library skips incomplete Epic installs. New test `skips_incomplete_installs`; 366 Rust tests pass.
+- **Speed test placement:** moved from the end of the Network tab to just under Connection; gallery `--check` clean, screenshot looked at.
+
 ## Speed test and Your connection UI (2026-12-01)
 - **What:** the approved mockup on the merged backend: `SpeedTest.tsx` (a dial that follows each phase, a live graph with the warm-up band shaded, verdicts in plain words, Details and raw numbers, Standard and Light cards with the data each uses, cooldown and game refusals inline), `Connection.tsx` (link, Wi-Fi signal, router, DNS, IPv6; the public address only on Show, router and provider times only on click), history with patterns (evening slowdowns), save as JSON and delete. `SpeedDial.tsx`, `speedText.ts` and `speed.css` hold the dial, the wording and the look. Search ids `speed-test`, `your-connection`, `speed-history`, plus `wifi-scan-hold` and `wifi-log` added at merge.
 - **Checks:** `tsc`, import audit, gallery `--check` with 11 new rows (idle, metered, running, done, details, history, stopped by the server, blocked by a game, rough Wi-Fi, failed reads, Your connection); screenshots looked at after the merge. No live run (see the speed test engine entry).

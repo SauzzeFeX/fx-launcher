@@ -15,7 +15,8 @@ struct Manifest {
     catalog_item_id: Option<String>,
     #[serde(default)]
     app_categories: Vec<String>,
-    #[serde(default)]
+    // PascalCase would make this "BIsIncompleteInstall"; Epic writes a lower-case b.
+    #[serde(default, rename = "bIsIncompleteInstall")]
     b_is_incomplete_install: bool,
 }
 
@@ -129,6 +130,14 @@ mod tests {
         assert_eq!(s.app_name.as_deref(), Some("Gull"));
         assert!(parse_size(r#"{"AppName":"Gull"}"#).is_none(), "no size recorded");
         assert!(parse_size(r#"{"AppName":"Gull","InstallSize":5,"bIsIncompleteInstall":true}"#).is_none());
+    }
+
+    #[test]
+    fn skips_incomplete_installs() {
+        let src = r#"{"DisplayName":"Northwind Rally","AppName":"Gull","bIsIncompleteInstall":true}"#;
+        assert!(parse_item(src).is_none());
+        let done = r#"{"DisplayName":"Northwind Rally","AppName":"Gull","bIsIncompleteInstall":false}"#;
+        assert!(parse_item(done).is_some());
     }
 
     #[test]

@@ -412,6 +412,8 @@ function NetworkPanel({
           </div>
         )}
       </Section>
+      {/* Speed test UI (with Your connection and History), near the top of the tab */}
+      <SpeedTest />
       {config && (
         <Section title="Wi-Fi scan hold" find="wifi-scan-hold">
           <Toggle
@@ -469,8 +471,6 @@ function NetworkPanel({
           </div>
         )}
       </Section>
-      {/* Speed test UI */}
-      <SpeedTest />
     </>
   );
 }
