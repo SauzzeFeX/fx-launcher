@@ -491,7 +491,30 @@ pub struct Baseline {
     pub like_for_like: Option<LikeForLike>,
     /// Shown only: the last session's hitches against the game's usual.
     pub smoothness: Option<Smoothness>,
+    /// Shown only: apps that ran in clearly worse sessions. A pattern, not a cause.
+    pub app_patterns: Vec<AppPattern>,
 }
+
+/// An app that ran beside the game in sessions that were clearly worse than
+/// the sessions without it. Nothing was changed on purpose, so it's a
+/// pattern only: other things can differ between those sessions too.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppPattern {
+    pub app: String,
+    pub with_n: usize,
+    pub without_n: usize,
+    pub with: Metrics,
+    pub without: Metrics,
+}
+
+/// Sessions needed on each side, with the app and without it. More than a
+/// change's `PER_SIDE`: here nothing was changed on purpose, so chance has
+/// more room.
+const PATTERN_PER_SIDE: usize = 5;
+/// Recent sessions looked at: enough for both sides, few enough that an old
+/// driver or patch fades out.
+const PATTERN_WINDOW: usize = 20;
 
 /// A game's hitch allowance and how its last session did against it. Shown
 /// only; `judge` is unchanged.
@@ -550,6 +573,31 @@ fn like_for_like(recent: &[&Report]) -> Option<LikeForLike> {
         })
         .max_by_key(|(l, secs)| (l.sessions, *secs))
         .map(|(l, _)| l)
+}
+
+/// `sorted`: one game's usable sessions at the current settings, oldest
+/// first. Only sessions where FX looked for apps count. "Worse" is `judge`
+/// with the sessions without the app as "before", against their own normal
+/// wobble (as a change is judged against the sessions before it).
+fn app_patterns(sorted: &[&Report]) -> Vec<AppPattern> {
+    let mut recent: Vec<&Report> = sorted.iter().rev().filter(|r| r.apps.is_some()).take(PATTERN_WINDOW).copied().collect();
+    recent.reverse();
+    let has = |r: &Report, a: &str| r.apps.as_ref().is_some_and(|v| v.iter().any(|x| x == a));
+    let mut names: Vec<&str> = recent.iter().flat_map(|r| r.apps.iter().flatten().map(String::as_str)).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+        .into_iter()
+        .filter_map(|app| {
+            let (with, without): (Vec<&Report>, Vec<&Report>) = recent.iter().partition(|r| has(r, app));
+            if with.len() < PATTERN_PER_SIDE || without.len() < PATTERN_PER_SIDE {
+                return None;
+            }
+            let floor = noise_floor(&without)?;
+            let (w, wo) = (metrics(&with)?, metrics(&without)?);
+            (judge(&wo, &w, &floor) == "worse").then(|| AppPattern { app: app.to_string(), with_n: with.len(), without_n: without.len(), with: w, without: wo })
+        })
+        .collect()
 }
 
 /// Median of the recent sessions' typical latency, once enough have it.
@@ -646,6 +694,7 @@ pub fn baselines(reports: &[Report]) -> Vec<Baseline> {
                 last_warm_up: reports.iter().filter(|r| r.item_id == id && played(r)).max_by_key(|r| r.created_at).is_some_and(|r| r.warm_up.is_some()),
                 like_for_like: like_for_like(&recent),
                 smoothness: smoothness(&mine),
+                app_patterns: app_patterns(&mine),
             }
         })
         .collect();
@@ -1042,6 +1091,42 @@ mod tests {
         let mut r = rep(id, 7, id * 10, 100.0, 70.0, 1.0);
         r.apps = Some(names.iter().map(|s| s.to_string()).collect());
         r
+    }
+
+    /// Discord in five slow sessions, not in five normal ones: a pattern.
+    /// OBS in all ten has no "without" side. Too few on a side, the same
+    /// numbers on both sides, or sessions FX didn't look in: nothing.
+    #[test]
+    fn app_patterns_need_enough_sessions_and_a_real_gap() {
+        let s = |id: i64, fps: f32, names: &[&str]| {
+            let mut r = rep(id, 7, id * 10, fps, fps * 0.6, 1.0);
+            r.apps = Some(names.iter().map(|s| s.to_string()).collect());
+            r
+        };
+        let mut rs: Vec<Report> = Vec::new();
+        for (i, fps) in [100.0, 102.0, 98.0, 101.0, 99.0].into_iter().enumerate() {
+            rs.push(s(i as i64 * 2, fps, &["OBS"]));
+            rs.push(s(i as i64 * 2 + 1, fps - 20.0, &["OBS", "Discord"]));
+        }
+        let refs: Vec<&Report> = rs.iter().collect();
+        let got = app_patterns(&refs);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!((got[0].app.as_str(), got[0].with_n, got[0].without_n), ("Discord", 5, 5));
+        assert_eq!((got[0].with.avg_fps, got[0].without.avg_fps), (80.0, 100.0));
+        // Four with Discord: not enough.
+        assert!(app_patterns(&refs[..9]).is_empty());
+        // Sessions without an apps list don't count as "without".
+        let mut unknown = rs.clone();
+        for r in unknown.iter_mut().filter(|r| r.id % 2 == 0) {
+            r.apps = None;
+        }
+        assert!(app_patterns(&unknown.iter().collect::<Vec<_>>()).is_empty());
+        // No gap between the sides: nothing.
+        let same: Vec<Report> = (0..10).map(|i| s(i, 100.0 + (i % 3) as f32, if i % 2 == 0 { &["OBS"] } else { &["OBS", "Discord"] })).collect();
+        assert!(app_patterns(&same.iter().collect::<Vec<_>>()).is_empty());
+        // Better with the app: not shown (only worse sessions are the point).
+        let better: Vec<Report> = rs.iter().map(|r| { let mut r = r.clone(); if r.id % 2 == 1 { r.stats.frames.as_mut().unwrap().avg_fps += 40.0; r.stats.frames.as_mut().unwrap().low1_fps += 24.0; } r }).collect();
+        assert!(app_patterns(&better.iter().collect::<Vec<_>>()).is_empty());
     }
 
     #[test]

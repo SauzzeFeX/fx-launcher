@@ -588,6 +588,21 @@ function LikeForLikeLine({ l }: { l: NonNullable<Baseline["likeForLike"]> }) {
   );
 }
 
+/** Display only: an app that ran in clearly worse sessions. Worded as a pattern, never a cause. */
+function AppPatternLine({ a }: { a: NonNullable<Baseline["appPatterns"]>[number] }) {
+  const fps = (m: typeof a.with) => `${Math.round(m.avgFps)} FPS (1% low ${Math.round(m.low1Fps)})`;
+  // Only a gap worth reading: "0.3 against 0.2 hitches" says nothing.
+  const hitches = a.with.hitchesPerMin - a.without.hitchesPerMin >= 0.5;
+  return (
+    <span className="block text-small text-zinc-500">
+      Sessions with {a.app} running averaged {fps(a.with)}
+      {hitches ? ` and ${a.with.hitchesPerMin.toFixed(1)} hitches a minute` : ""}, against {fps(a.without)}
+      {hitches ? ` and ${a.without.hitchesPerMin.toFixed(1)}` : ""} without it ({a.withN} and {a.withoutN} sessions). That's a pattern,
+      not proof {a.app} was the cause: other things can differ between those sessions.
+    </span>
+  );
+}
+
 /** The sign seen at the most stutter moments, when it's at least two of them. */
 function commonSign(moments: BlackBox["moments"]): { sign: string; n: number } | null {
   const count = new Map<string, number>();
@@ -1095,6 +1110,7 @@ function NormalRange({ baselines }: { baselines: Baseline[] }) {
                   {b.latencyMs != null ? ` Input to screen usually about ${Math.round(b.latencyMs)} ms.` : ""}
                   {b.smoothness && <SmoothnessLine s={b.smoothness} />}
                   {b.likeForLike && <LikeForLikeLine l={b.likeForLike} />}
+                  {b.appPatterns?.map((a) => <AppPatternLine key={a.app} a={a} />)}
                 </span>
               ) : (
                 <span className="text-zinc-400">

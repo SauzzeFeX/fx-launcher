@@ -263,7 +263,8 @@ const HEALTHY_REPORTS: PerfReport[] = [
 
 const NORMAL: Baseline[] = [
   { itemId: 1, game: "Starfall Tactics", sessions: 7, needed: 3, avgFps: 118, low1Fps: 86, hitchesPerMin: 0.2, floor: { fps: 0.05, low: 0.08, hitch: 1.5, wide: false }, settingsChanged: false, latencyMs: 31, smoothness: { allowancePerHour: 12, lastPerHour: 6, slower: [] } },
-  { itemId: 4, game: "Tidebreaker Online", sessions: 12, needed: 3, avgFps: 74, floor: { fps: 0.14, low: 0.2, hitch: 4, wide: true }, settingsChanged: false },
+  { itemId: 4, game: "Tidebreaker Online", sessions: 12, needed: 3, avgFps: 74, floor: { fps: 0.14, low: 0.2, hitch: 4, wide: true }, settingsChanged: false,
+    appPatterns: [{ app: "Gallery Chat Overlay", withN: 6, withoutN: 6, with: { avgFps: 64, low1Fps: 38, hitchesPerMin: 2.4 }, without: { avgFps: 79, low1Fps: 51, hitchesPerMin: 0.8 } }] },
   { itemId: 2, game: "Ember Road", sessions: 4, needed: 3, avgFps: 60, floor: { fps: 0.02, low: 0.05, hitch: 1, wide: false }, settingsChanged: false },
 ];
 

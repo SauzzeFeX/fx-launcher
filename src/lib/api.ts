@@ -243,6 +243,8 @@ export interface Baseline {
   likeForLike?: { kind: "gpu" | "cpu" | "balanced"; sessions: number; fps: number; allFps: number } | null;
   /** Display only: the last session's hitches an hour against the game's usual allowance, and which frame times were slower than usual. */
   smoothness?: { allowancePerHour: number; lastPerHour: number; slower: ("typical" | "low1" | "low01")[] } | null;
+  /** Apps that ran in clearly worse sessions. A pattern, not a cause. */
+  appPatterns?: { app: string; withN: number; withoutN: number; with: SessionMetrics; without: SessionMetrics }[];
 }
 
 export interface PerfFinding {
@@ -266,6 +268,13 @@ export interface PerfPoint {
   stutters?: number;
   /** Wi-Fi background scans that finished in this stretch. */
   scans?: number;
+}
+
+/** Medians over a group of sessions. */
+export interface SessionMetrics {
+  avgFps: number;
+  low1Fps: number;
+  hitchesPerMin: number;
 }
 
 export interface FrameStats {

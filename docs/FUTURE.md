@@ -52,7 +52,7 @@ Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a revie
 
 **Phase 3, shadow data (needs real play).**
 11. Done 2026-11-30 (PAST.md; thresholds unchecked against real play). Per-frame CPU vs GPU (M): fold `MsCPUBusy`, `MsCPUWait`, `MsGPUWait` like `gpu_busy`; a separate display-only reading beside the verdict; never "processor-limited" from `MsCPUBusy` alone (it includes limiter sleep).
-12. Apps that go with worse sessions (M): a pattern line per game only beyond the noise floor with enough sessions on each side. Needs weeks of play.
+12. Done 2026-11-30 (PAST.md). Apps that go with worse sessions (M): a pattern line per game only beyond the noise floor with enough sessions on each side. Needs weeks of play.
 
 **Phase 4, gated.**
 13. Moments labelled by the game (M, needs the user's OK to change the addon Lua): a closed list (city, world, dungeon, raid, pvp) with timestamps; no zone, character, realm or account names.

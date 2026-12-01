@@ -118,6 +118,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | P0 | Fable plan Phase 0: fixture gallery and by-eye checklist | done | See PAST.md and "By-eye checklist" below. The checklist needs about 10 minutes of the user's time in the real window |
 | P1 | Fable plan Phase 1: cleanup (FUTURE.md items 3-7) | done | See PAST.md. Sonnet review: 1 bug and 6 minors fixed; leftovers under Open issues |
 | P3a | Fable plan Phase 3 item 11: per-frame CPU vs GPU shares in Details | done | See PAST.md. Thresholds (25% idle, 25% in Present) are first guesses, not yet checked against real play |
+| P3b | Fable plan Phase 3 item 12: apps that go with worse sessions, on each game's normal range | done | See PAST.md. Needs weeks of play (5 sessions with and 5 without an app) before any line shows |
 | P2 | Fable plan Phase 2: latency tile and "usually" lines, live warm-up line, dock self-check (FUTURE.md items 8-10) | done | See PAST.md. Item 9's hint before Play waits on the user. Dock self-check: by eye only (checklist item 11) |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 | DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Tested by the user in the running app (2026-11-30):** it works, including an admin change through the Windows prompt and app removal. Deferred items are in FUTURE.md |
@@ -279,7 +280,7 @@ Passing these checks shows observed compatibility only; it is not proof that an 
   - live launch from the dock;
   - the pinned-dock hover fix;
   - the stutter black box with real stutters.
-- **Phase 3 leftovers (2026-11-30):** the frame-timing shares (item 11) are checked by unit tests and the gallery only. Their 25% thresholds and live values are unchecked against real games; look at a few WoW sessions before trusting them.
+- **Phase 3 leftovers (2026-11-30):** the frame-timing shares (item 11) are checked by unit tests and the gallery only. Their 25% thresholds and live values are unchecked against real games; look at a few WoW sessions before trusting them. The app-pattern lines (item 12) are proven by unit tests and a fixture only; no real data has enough sessions yet.
 - **Phase 2 leftovers (2026-11-30):**
   - The dock's plain look is for good, as planned, with no way back except clearing `fx-dock-lite`. Raise at completion: a reset in Settings, or re-checking after a while.
   - "Usually" lines compare a report with the game's normal range now, not as it was when the report was made.
