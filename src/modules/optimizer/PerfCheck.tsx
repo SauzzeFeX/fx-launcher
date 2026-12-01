@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Chip, Collapse, Disclosure, EYEBROW, LoadError, Section, Select, Toggle } from "../../components/ui";
-import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type Place, type PlaceKind, type Presentation, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
+import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type Place, type PlaceKind, type Presentation, type ProofResult, type Readings, type WarmHint, type WowAddonStatus } from "../../lib/api";
 import { formatRelative, formatWhen } from "../../lib/format";
 import { useStore } from "../../lib/store";
 import { useMotionOn } from "../../lib/motionOn";
@@ -64,6 +64,7 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
   const [proofs, setProofs] = useState<ProofResult[]>([]);
   const [baselines, setBaselines] = useState<Baseline[]>([]);
   const [wow, setWow] = useState<WowAddonStatus[]>([]);
+  const [warm, setWarm] = useState<WarmHint[]>([]);
   // What failed to load, shown where it would have been.
   const [errs, setErrs] = useState<Partial<Record<"reports" | "proofs" | "baselines" | "wow", string>>>({});
   const load = <T,>(key: keyof typeof errs, p: Promise<T>, put: (v: T) => void) =>
@@ -88,6 +89,8 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
     loadProofs();
     load("baselines", api.perfBaselines(), setBaselines);
     loadWow();
+    // A quiet hint: if it can't be read, nothing is shown.
+    api.perfWarmUp().then(setWarm, () => setWarm([]));
   }, [version]);
 
   useEffect(() => {
@@ -155,6 +158,17 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
             {starting ? <Loader2 size={15} className="animate-spin" /> : <MonitorPlay size={15} />} Play & check
           </button>
           {healthBusy && <p className="basis-full text-small text-zinc-400">Wait for Check my PC to finish first, so it doesn't disturb the readings.</p>}
+          {(() => {
+            const w = warm.find((h) => h.itemId === chosen);
+            return (
+              w && (
+                <p className="basis-full text-small text-zinc-400">
+                  First session since {WARM_UP_WHAT[w.why] ?? WARM_UP_WHAT.driver_game}. Games often rebuild their shader caches then, so it may stutter more,
+                  and it won't count toward the normal range.
+                </p>
+              )
+            );
+          })()}
           <p className="basis-full text-small text-zinc-500">Already playing? Pick the game anyway: it's measured without starting it again.</p>
         </div>
       )}

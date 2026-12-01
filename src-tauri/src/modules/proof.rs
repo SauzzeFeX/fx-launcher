@@ -885,8 +885,9 @@ pub fn evaluate(e: &Experiment, reports: &[Report], in_effect: bool) -> Experime
 
 // ---------- fingerprint ----------
 
-/// Driver version(s), main display mode, power plan and Windows build, read-only.
-pub fn fingerprint() -> Fingerprint {
+/// The graphics driver version(s) from the registry, sorted and joined with
+/// commas, as a fingerprint stores them. Read-only.
+pub fn gpu_drivers() -> String {
     use winreg::enums::HKEY_LOCAL_MACHINE;
     use winreg::RegKey;
     const DISPLAY_CLASS: &str = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
@@ -902,6 +903,13 @@ pub fn fingerprint() -> Fingerprint {
         .unwrap_or_default();
     drivers.sort();
     drivers.dedup();
+    drivers.join(",")
+}
+
+/// Driver version(s), main display mode, power plan and Windows build, read-only.
+pub fn fingerprint() -> Fingerprint {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
     let display = crate::win::displays().first().map(|d| format!("{}x{}@{}", d.width, d.height, d.current_hz)).unwrap_or_default();
     let power_plan = super::optimizer::powercfg(&["/getactivescheme"])
         .ok()
@@ -913,7 +921,80 @@ pub fn fingerprint() -> Fingerprint {
         .ok()
         .and_then(|k| Some(format!("{}.{}", k.get_value::<String, _>("CurrentBuild").ok()?, k.get_value::<u32, _>("UBR").ok()?)))
         .unwrap_or_default();
-    Fingerprint { gpu_driver: drivers.join(","), display, power_plan, game_build: String::new(), windows }
+    Fingerprint { gpu_driver: gpu_drivers(), display, power_plan, game_build: String::new(), windows }
+}
+
+// ---------- warm-up hint ----------
+
+/// A game whose next session will likely be a warm-up, said before Play.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarmHint {
+    pub item_id: i64,
+    /// "driver" | "game" | "driver_game", as `warm_up`.
+    pub why: String,
+}
+
+/// What changed since each game's last measured session: the graphics
+/// driver (`drivers`, from `gpu_drivers`) or the game's program. Read-only
+/// (file metadata); never on the launch path.
+pub fn warm_up_hints(reports: &[Report], items: &[crate::models::Item], drivers: &str) -> Vec<WarmHint> {
+    let mut last: std::collections::HashMap<i64, &Report> = std::collections::HashMap::new();
+    for r in reports.iter().filter(|r| played(r)) {
+        let e = last.entry(r.item_id).or_insert(r);
+        if r.created_at > e.created_at {
+            *e = r;
+        }
+    }
+    items
+        .iter()
+        .filter(|i| !i.hidden)
+        .filter_map(|i| {
+            let before = last.get(&i.id)?.fingerprint.as_ref()?;
+            let now = Fingerprint { gpu_driver: drivers.to_string(), game_build: game_build_now(i, &before.game_build), ..Default::default() };
+            Some(WarmHint { item_id: i.id, why: warm_up_fp(before, &now)? })
+        })
+        .collect()
+}
+
+/// The programs named in `before` as they are now, looked for beside the
+/// item's own program and in its install folder (or one folder below it, as
+/// WoW's `_retail_`). Only file metadata is read. A program that isn't found
+/// is left out, so it doesn't count as changed.
+fn game_build_now(item: &crate::models::Item, before: &str) -> String {
+    use std::path::{Path, PathBuf};
+    if before.is_empty() {
+        return String::new();
+    }
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(p) = item.path.as_deref().and_then(|p| Path::new(p).parent()) {
+        dirs.push(p.to_path_buf());
+    }
+    let install = item.install_dir.as_deref().map(PathBuf::from);
+    dirs.extend(install.clone());
+    // The folders below the install folder are listed only if needed.
+    let mut below: Option<Vec<PathBuf>> = None;
+    let find = |n: &str, below: &mut Option<Vec<PathBuf>>| {
+        let token = |d: &PathBuf| exe_token(&d.join(n).to_string_lossy());
+        dirs.iter().find_map(token).or_else(|| {
+            let d = install.as_ref()?;
+            below
+                .get_or_insert_with(|| {
+                    std::fs::read_dir(d).map(|rd| rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).take(64).map(|e| e.path()).collect()).unwrap_or_default()
+                })
+                .iter()
+                .find_map(token)
+        })
+    };
+    before
+        .split(';')
+        .filter_map(|p| p.split_once('=').map(|(n, _)| n))
+        // A plain file name only: never a path from the saved report.
+        .filter(|n| !n.is_empty() && !n.contains(['/', '\\', ':']) && *n != "..")
+        .filter_map(|n| find(n, &mut below))
+        .map(|(n, t)| format!("{n}={t}"))
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 #[cfg(test)]
@@ -1207,6 +1288,51 @@ mod tests {
         assert_eq!(v.len(), 20);
         assert!(v.iter().any(|e| e.fix == "gamedvr"));
         assert_eq!(v.iter().filter(|e| e.fix == "noticed_game").filter_map(|e| e.item_id).min(), Some(11));
+    }
+
+    #[test]
+    fn warm_up_hint_before_play() {
+        let dir = std::env::temp_dir().join(format!("fx-warm-{}", std::process::id()));
+        let sub = dir.join("_retail_");
+        std::fs::create_dir_all(&sub).unwrap();
+        let exe = sub.join("Game.exe");
+        std::fs::write(&exe, b"one").unwrap();
+        let (name, token) = exe_token(&exe.to_string_lossy()).unwrap();
+        let item = |id: i64| crate::models::Item {
+            id,
+            name: "G".into(),
+            kind: "game".into(),
+            source: "folder".into(),
+            path: None,
+            launch_uri: None,
+            args: None,
+            working_dir: None,
+            install_dir: Some(dir.to_string_lossy().into()),
+            steam_appid: None,
+            artwork_path: None,
+            icon_path: None,
+            favorite: false,
+            hidden: false,
+            optimize_on_launch: false,
+            total_playtime_seconds: 0,
+            last_played: None,
+            added_at: 0,
+        };
+        let mut a = rep(1, 7, 10, 100.0, 70.0, 1.0);
+        a.fingerprint = fp("1", &format!("{name}={token}"));
+        // Nothing changed; a game without a measured session gets no hint.
+        assert!(warm_up_hints(&[a.clone()], &[item(7), item(8)], "1").is_empty());
+        assert_eq!(warm_up_hints(&[a.clone()], &[item(7)], "2"), [WarmHint { item_id: 7, why: "driver".into() }]);
+        // The newest measured session is the one compared.
+        let mut old = rep(0, 7, 5, 100.0, 70.0, 1.0);
+        old.fingerprint = fp("0", "game.exe=1-1");
+        assert!(warm_up_hints(&[old, a.clone()], &[item(7)], "1").is_empty());
+        std::fs::write(&exe, b"one two").unwrap();
+        assert_eq!(warm_up_hints(&[a.clone()], &[item(7)], "2")[0].why, "driver_game");
+        // A program FX can't find, or a name that's a path, doesn't count.
+        a.fingerprint = fp("1", "other.exe=1-1;..\\Game.exe=1-1");
+        assert!(warm_up_hints(&[a], &[item(7)], "1").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

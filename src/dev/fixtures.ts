@@ -17,6 +17,7 @@ import type {
   PerfReport,
   ProofResult,
   Telemetry,
+  WarmHint,
   WowAddonStatus,
   PerfSight,
 } from "../lib/api";
@@ -51,6 +52,7 @@ export interface Responses {
   interventions_list: Intervention[];
   perf_reports: PerfReport[];
   perf_baselines: Baseline[];
+  perf_warm_up: WarmHint[];
   wow_addon_status: WowAddonStatus[];
   perf_sight: PerfSight;
   dock_monitors: MonitorInfo[];
@@ -539,6 +541,7 @@ const BASE: Responses = {
   interventions_list: HEALTHY_CHANGES,
   perf_reports: HEALTHY_REPORTS,
   perf_baselines: NORMAL,
+  perf_warm_up: [],
   wow_addon_status: [],
   perf_sight: { frameTiming: true, presentmon: true, laneDenied: false, wifi: true },
   dock_monitors: [{ name: "GALLERY-1", primary: true, width: 2560, height: 1440 }],
@@ -588,6 +591,7 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
       interventions_list: WORSE_CHANGES,
       optimizer_get_config: { ...CONFIG, wifiScanHold: true },
       wow_addon_status: [{ itemId: 1, game: "Starfall Tactics", state: "outdated", older: true }],
+      perf_warm_up: [{ itemId: 1, why: "driver" }],
     }),
   live: () =>
     fixture(

@@ -784,6 +784,18 @@ pub fn perf_baselines(state: State<'_, AppState>) -> CmdResult<Vec<crate::module
     Ok(crate::modules::proof::baselines(&perfcheck::reports(&state).map_err(err)?))
 }
 
+/// Games whose next session will likely be a warm-up (a new graphics driver
+/// or game update since the last measured one), for a quiet line before
+/// Play. Read-only: the registry and file metadata. Never on the launch path.
+#[tauri::command]
+pub async fn perf_warm_up(state: State<'_, AppState>) -> CmdResult<Vec<crate::modules::proof::WarmHint>> {
+    let reports = perfcheck::reports(&state).map_err(err)?;
+    let items = state.db.list_items().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || crate::modules::proof::warm_up_hints(&reports, &items, &crate::modules::proof::gpu_drivers()))
+        .await
+        .map_err(err)
+}
+
 /// Which of the bottleneck check's readings work on this PC (PC health's
 /// "What FX can see" card). Read-only: starts no trace, asks for nothing.
 #[tauri::command]

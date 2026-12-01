@@ -487,6 +487,12 @@ export interface WowAddonStatus {
   older?: boolean;
 }
 
+/** A game whose next session will likely be a warm-up (proof.rs). */
+export interface WarmHint {
+  itemId: number;
+  why: "driver" | "game" | "driver_game";
+}
+
 export type PlaceKind = "city" | "world" | "dungeon" | "raid" | "pvp";
 
 /** A stretch of a WoW session in one kind of place (wow_addon.rs). Seconds since the game started. */
@@ -613,6 +619,7 @@ export const api = {
   wifiLogSave: () => invoke<number | null>("wifi_log_save"),
   perfDeleteReport: (id: number) => invoke<void>("perf_delete_report", { id }),
   perfBaselines: () => invoke<Baseline[]>("perf_baselines"),
+  perfWarmUp: () => invoke<WarmHint[]>("perf_warm_up"),
   perfSight: () => invoke<PerfSight>("perf_sight"),
   wowAddonStatus: () => invoke<WowAddonStatus[]>("wow_addon_status"),
   /** Installs or updates (install: true) or removes the FX addon. */

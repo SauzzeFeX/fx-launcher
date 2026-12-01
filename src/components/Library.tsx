@@ -1,11 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Clock, FolderSearch, Plus, Radar, Star } from "lucide-react";
 import GameCard from "./GameCard";
 import { useStore, type View } from "../lib/store";
 import { fuzzyFilter } from "../lib/fuzzy";
 import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
-import type { Item } from "../lib/api";
+import { api, type Item, type WarmHint } from "../lib/api";
 
 const TITLES: Record<string, string> = {
   all: "All Items",
@@ -37,6 +37,21 @@ export default function Library() {
   const query = useStore((s) => s.query);
   const runScan = useStore((s) => s.runScan);
   const scanning = useStore((s) => s.scanning);
+  const perfVersion = useStore((s) => s.perfVersion);
+  const [warm, setWarm] = useState<Map<number, WarmHint["why"]>>(new Map());
+
+  // Read after the library shows and after each measured session, never on
+  // the launch path. A quiet hint: if it can't be read, nothing is shown.
+  useEffect(() => {
+    let live = true;
+    api.perfWarmUp().then(
+      (hs) => live && setWarm(new Map(hs.map((h) => [h.itemId, h.why]))),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [perfVersion]);
 
   const shown = useMemo(() => {
     const base = itemsForView(items, view);
@@ -62,7 +77,7 @@ export default function Library() {
           <motion.div layout className="grid grid-cols-[repeat(auto-fill,minmax(var(--card-min),1fr))] relative gap-x-5 gap-y-6 [overflow:clip] [overflow-clip-margin:28px]">
             <AnimatePresence mode="popLayout">
               {shown.map((item) => (
-                <GameCard key={item.id} item={item} />
+                <GameCard key={item.id} item={item} warm={warm.get(item.id)} />
               ))}
             </AnimatePresence>
           </motion.div>

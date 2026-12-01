@@ -2,7 +2,7 @@ import { forwardRef, memo, useRef } from "react";
 import { AnimatePresence, motion, useMotionTemplate, useMotionValue, useSpring, useTransform } from "motion/react";
 import { ChevronDown, CircleArrowDown, Layers, Loader2, Play, Star, Zap } from "lucide-react";
 import Cover from "./Cover";
-import { fileUrl, type Item } from "../lib/api";
+import { fileUrl, type Item, type WarmHint } from "../lib/api";
 import { formatPlaytime } from "../lib/format";
 import { accentFor } from "../lib/color";
 import { useStore } from "../lib/store";
@@ -12,10 +12,15 @@ import { currentVariant, hasPicker, pendingUpdate } from "./GameVersions";
 import { glide } from "../lib/motion";
 
 const MAX_TILT = 6;
+const WARM: Record<WarmHint["why"], string> = {
+  driver: "new driver",
+  game: "game updated",
+  driver_game: "driver and game updated",
+};
 const tiltSpring = { stiffness: 260, damping: 22, mass: 0.6 };
 
 // forwardRef: AnimatePresence mode="popLayout" measures the exiting card via its ref.
-const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ item }, outerRef) {
+const GameCard = forwardRef<HTMLDivElement, { item: Item; warm?: WarmHint["why"] }>(function GameCard({ item, warm }, outerRef) {
   const perf = !useMotionOn();
   const state = useStore((s) => s.launch[item.id]);
   const set = useStore((s) => s.set);
@@ -216,6 +221,14 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ 
           {item.totalPlaytimeSeconds > 0 ? formatPlaytime(item.totalPlaytimeSeconds) + " played" : item.kind === "app" ? "App" : "Not played yet"}
         </p>
         {version && !hasPicker(info) && <p className="truncate text-cap text-zinc-500" title={`Installed version ${version}`}>Version {version}</p>}
+        {warm && (
+          <p
+            className="truncate text-cap text-zinc-400"
+            title="The first session after an update often stutters more while the game rebuilds its shader caches. It won't count toward the game's normal range."
+          >
+            Warm-up: {WARM[warm]}
+          </p>
+        )}
       </div>
       )}
     </motion.div>
