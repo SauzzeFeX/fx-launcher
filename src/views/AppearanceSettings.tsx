@@ -27,6 +27,9 @@ export default function AppearanceSettings() {
   };
 
   const presets = [...THEME_PRESETS, { id: "custom", label: "Custom", a: a.accent, b: a.accent2 }];
+  // The color fields show the colors in use: a preset's own (an unknown id falls back to Aurora, as in applyTheme),
+  // or your saved custom pair. Editing one starts Custom from what is shown.
+  const shown = presets.find((p) => p.id === settings.theme) ?? THEME_PRESETS[0];
   // A preset with its own background brings it, and leaving it puts the
   // default back; a background you picked yourself stays either way.
   const presetBgs = [DEFAULT_APPEARANCE.background, ...THEME_PRESETS.flatMap((p) => (p.bg ? [p.bg] : []))];
@@ -61,8 +64,8 @@ export default function AppearanceSettings() {
 
       <div className="grid gap-4 rounded-xl bg-white/[0.03] p-4 inner-line">
         <div className="grid grid-cols-3 gap-3">
-          <ColorField label="Accent" value={a.accent} onChange={(v) => update({ accent: v }, "custom")} />
-          <ColorField label="Secondary" value={a.accent2} onChange={(v) => update({ accent2: v }, "custom")} />
+          <ColorField label="Accent" value={shown.a} onChange={(v) => update({ accent: v, accent2: shown.b }, "custom")} />
+          <ColorField label="Secondary" value={shown.b} onChange={(v) => update({ accent: shown.a, accent2: v }, "custom")} />
           <ColorField label="Background" value={a.background} onChange={(v) => update({ background: v })} />
         </div>
         <p className="-mt-1 text-small text-zinc-500">Picking an accent or secondary color switches to the Custom theme.</p>

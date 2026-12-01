@@ -1,4 +1,6 @@
-// Dev-only fixture gallery (never in `vite build`): the real app on a mocked Tauri backend. With the dev server up:
+// Fixture gallery: the real app on a mocked Tauri backend. Never in the app's `vite build`; `vite build --mode demo`
+// builds it alone as the public web demo (Marquee and invented data by default, no debug banner, and anything that
+// would change a PC fails with a plain "not in the web demo" message). With the dev server up:
 //   http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions&report=101&expand=details&perf=1
 // state: empty|healthy|learning|worse|live|errors|history  view: all|games|apps|favorites|recent|settings|optimizer|module:space|module:debloat
 // tab: health|sessions|changes|network|boost (view=optimizer), clean|map (module:space), settings|startup|apps|skip (module:debloat)  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
@@ -18,6 +20,8 @@ declare global {
 }
 
 const MARKER = "FX_GALLERY_MARKER";
+const DEMO = import.meta.env.MODE === "demo";
+const DEMO_REFUSAL = "Not in the web demo. Download FX Launcher to try it.";
 const q = new URLSearchParams(location.search);
 const isDock = q.get("window") === "dock";
 const perf = q.get("perf") === "1";
@@ -37,7 +41,7 @@ let banner: HTMLDivElement | null = null;
 function refreshBanner() {
   html.dataset.unmocked = unmocked.join(",");
   html.dataset.galleryErrors = errors.join(" | ");
-  if (!unmocked.length && !errors.length) return;
+  if (DEMO || (!unmocked.length && !errors.length)) return;
   if (!banner) {
     // Inline styles only: Tailwind would pull classes used here into the app's CSS.
     banner = document.createElement("div");
@@ -103,9 +107,10 @@ if (isDock) window.__fxDockGallery = { lite: q.get("docklite") === "1" };
 mockWindows(isDock ? "dock" : "main");
 mockConvertFileSrc("windows");
 // Fixture art is served by Vite ("/src/dev/art/..."): pass those through; real paths still become asset URLs.
+// (The demo build serves them as "./assets/..." resolved to full https URLs.)
 const tauri = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (path: string, protocol?: string) => string } }).__TAURI_INTERNALS__;
 const assetUrl = tauri.convertFileSrc;
-tauri.convertFileSrc = (path, protocol) => (path.startsWith("/") ? path : assetUrl(path, protocol));
+tauri.convertFileSrc = (path, protocol) => (/^(\/|https?:|data:|blob:)/.test(path) ? path : assetUrl(path, protocol));
 mockIPC(
   (cmd, payload) => {
     const args = (payload ?? {}) as Record<string, unknown>;
@@ -116,6 +121,8 @@ mockIPC(
     console.error("[gallery] unmocked command:", cmd, args);
     if (!unmocked.includes(cmd)) unmocked.push(cmd);
     refreshBanner();
+    // The demo refuses real actions through the app's own error message; window plugins (minimize...) just no-op.
+    if (DEMO && !cmd.startsWith("plugin:")) throw new Error(DEMO_REFUSAL);
     return null;
   },
   { shouldMockEvents: true },
@@ -144,7 +151,7 @@ async function main() {
   const state = (fixtures.STATES as readonly string[]).includes(q.get("state") ?? "") ? (q.get("state") as GalleryState) : "healthy";
   fx = fixtures.getFixture(state, perf);
   // ?theme=<preset id>, as if picked on the Appearance page (a preset's own background comes with it).
-  const theme = q.get("theme");
+  const theme = q.get("theme") ?? (DEMO ? "marquee" : null);
   if (theme) {
     const { DEFAULT_APPEARANCE, THEME_PRESETS } = await import("../lib/theme");
     const s = fx.responses.get_settings;
@@ -222,10 +229,41 @@ async function main() {
       b?.scrollIntoView({ block: "start" });
     }
   }
+  if (DEMO) demoLabel();
   await sleep(300);
   html.dataset.gallery = "ready";
   refreshBanner();
   console.info(`[gallery] status ${JSON.stringify({ marker: MARKER, state, unmocked, errors })}`);
+}
+
+/** The demo's label in the empty middle of the title bar. Inline styles, like the banner. */
+function demoLabel() {
+  document.title = "FX Launcher web demo";
+  const label = document.createElement("div");
+  Object.assign(label.style, {
+    position: "fixed",
+    top: "7px",
+    left: "50%",
+    transform: "translateX(-50%)",
+    zIndex: "2147483647",
+    padding: "3px 10px",
+    borderRadius: "999px",
+    background: "rgba(30, 28, 25, 0.92)",
+    boxShadow: "inset 0 0 0 1px #38332d",
+    color: "#bcb1a2",
+    font: '11px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
+    whiteSpace: "nowrap",
+  });
+  // Narrow windows get the short form, so the label stays clear of the app's name.
+  label.append(innerWidth < 640 ? "Web demo · " : "Web demo · invented games and data · ");
+  const link = document.createElement("a");
+  link.href = "https://github.com/SauzzeFeX/fx-launcher/releases/latest";
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "Get FX Launcher";
+  Object.assign(link.style, { color: "#edb98b", textDecoration: "none", fontWeight: "600" });
+  label.append(link);
+  document.body.appendChild(label);
 }
 
 /** Reach the PC page's tab and health check by clicking through it, the way a person would. */

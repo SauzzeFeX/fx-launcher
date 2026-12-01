@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/SauzzeFeX/fx-launcher/releases/latest"><b>Download for Windows</b></a>
+  &nbsp;·&nbsp; <a href="https://sauzzefex.github.io/fx-launcher/"><b>Try the live demo</b></a>
   &nbsp;·&nbsp; <a href="#what-it-does">What it does</a>
   &nbsp;·&nbsp; <a href="#roadmap">Roadmap</a>
   &nbsp;·&nbsp; <a href="#safety">Safety</a>
@@ -22,8 +23,8 @@
 FX Launcher puts your **Steam, Battle.net and Epic** games, plus any app you like, in one fast library. It's small, starts quickly, and measures how your games actually run while you play, so you can tell whether a change made things better or worse.
 
 <p align="center">
-  <img src=".github/assets/demo.gif" alt="A tour of FX Launcher: the library reel, search, a PC check, a game session report, Debloat, the disk space map and the Appearance page." width="100%">
-  <br><sub>A tour with invented games and data. Recorded by <code>scripts/demo-gif.mjs</code>.</sub>
+  <a href="https://sauzzefex.github.io/fx-launcher/"><img src=".github/assets/demo.gif" alt="A tour of FX Launcher: the library reel, search, a PC check, a game session report, Debloat, the disk space map and the Appearance page." width="100%"></a>
+  <br><sub>Invented games and data. <a href="https://sauzzefex.github.io/fx-launcher/"><b>Try it in your browser</b></a>: the real interface, nothing installed.</sub>
 </p>
 
 ## What it does
@@ -192,6 +193,7 @@ npm run build          # type-check and build the UI
 cd src-tauri && cargo test
 node scripts/audit-imports.mjs      # compatibility guard: forbidden imports, calls and crates
 node scripts/demo-gif.mjs           # re-record the README demo (dev server running, ffmpeg on PATH)
+npx vite build --mode demo          # the web demo in dist-demo; .github/workflows/pages.yml publishes it
 ```
 
 **Stack:** [Tauri 2](https://tauri.app) · Rust · React 18 · TypeScript · Vite · Tailwind CSS · SQLite
