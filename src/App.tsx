@@ -16,6 +16,7 @@ import LaunchProfileModal from "./components/LaunchProfileModal";
 import Toasts from "./components/Toasts";
 import { UpdatePrompt, VersionMenu } from "./components/GameVersions";
 import SettingsView from "./views/SettingsView";
+import AppearanceView from "./views/AppearanceView";
 import { api, errorText, type AppSettings, type Item, type ItemInfo, type LaunchEvent, type PerfDone, type PerfLive, type UpdateAlert } from "./lib/api";
 import { useStore, type View } from "./lib/store";
 import { addPaths, applyInfo, launch, openStore, refreshInfo, storeName } from "./lib/actions";
@@ -167,7 +168,7 @@ export default function App() {
 
   const mod = view.startsWith("module:") ? moduleForRoute(view) : undefined;
   const ModuleView = mod?.uiComponent;
-  const pageKey = view === "settings" ? "settings" : mod ? mod.id : "library";
+  const pageKey = view === "settings" || view === "appearance" ? view : mod ? mod.id : "library";
 
   return (
     <div className={`relative flex h-full flex-col overflow-hidden ${perf ? "perf" : ""}`}>
@@ -186,7 +187,7 @@ export default function App() {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: base, ease: "easeOut" }}
             >
-              {view === "settings" ? <SettingsView /> : ModuleView ? <ModuleView /> : <Library />}
+              {view === "settings" ? <SettingsView /> : view === "appearance" ? <AppearanceView /> : ModuleView ? <ModuleView /> : <Library />}
             </motion.div>
           </AnimatePresence>
         </main>

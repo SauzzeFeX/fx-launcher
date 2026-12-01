@@ -6,7 +6,7 @@ import { api, errorText, type AppSettings, type Candidate, type Item, type ItemI
 export type DiscoveryTab = "new" | "ignored";
 export type PcTab = "health" | "sessions" | "changes" | "network" | "boost";
 
-export type View = "all" | "games" | "apps" | "favorites" | "recent" | "settings" | `module:${string}`;
+export type View = "all" | "games" | "apps" | "favorites" | "recent" | "settings" | "appearance" | `module:${string}`;
 
 export interface Toast {
   id: number;

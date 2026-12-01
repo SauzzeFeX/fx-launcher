@@ -49,6 +49,18 @@
   --color-accent-100: #f4f4f5; --color-accent-200: #e4e4e7; --color-accent-300: #d4d4d8; --color-accent-400: #a1a1aa; --color-accent-500: #71717a;
   --color-accent2-200: #fafafa; --color-accent2-300: #f4f4f5; --color-accent2-400: #e4e4e7;
 }
+/* Marquee: warm neutrals. Every grey in the app is a zinc step, so warming the
+   zinc ramp warms text, panels and lines together. 500 stays at 4.8:1 or more
+   on the panels (WCAG AA), like the default. The backdrop glow holds still
+   (AmbientBackdrop.tsx). */
+[data-theme="marquee"] {
+  --color-accent-100: #fbeee2; --color-accent-200: #f6dcc4; --color-accent-300: #f1caa7; --color-accent-400: #edb98b; --color-accent-500: #d99a63;
+  --color-accent2-200: #efe3cf; --color-accent2-300: #e3cfae; --color-accent2-400: #d6b98c;
+  --color-zinc-50: #fbf7f0; --color-zinc-100: #f7f0e4; --color-zinc-200: #ebe2d4; --color-zinc-300: #d8ccbb; --color-zinc-400: #bcb1a2;
+  --color-zinc-500: #9a9083; --color-zinc-600: #5e564d; --color-zinc-700: #45403a; --color-zinc-800: #2a2622; --color-zinc-900: #1e1c19;
+  --color-zinc-950: #111110;
+  --color-base: #111110;
+}
 
 :root {
   color-scheme: dark;
@@ -72,7 +84,7 @@ body,
 
 body {
   background: var(--app-bg);
-  color: #e4e4e7;
+  color: var(--color-zinc-200);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -97,8 +109,8 @@ textarea {
 .glass {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, #27272a var(--glass-alpha), transparent),
-    color-mix(in srgb, #18181b var(--glass-alpha), transparent)
+    color-mix(in srgb, var(--color-zinc-800) var(--glass-alpha), transparent),
+    color-mix(in srgb, var(--color-zinc-900) var(--glass-alpha), transparent)
   );
   box-shadow:
     inset 0 1px 0 0 rgb(255 255 255 / 0.06),
@@ -109,7 +121,7 @@ textarea {
 /* Performance Mode (App.tsx): solid panels instead of blur. */
 .perf .glass {
   backdrop-filter: none;
-  background: rgb(24 24 27 / 0.96);
+  background: color-mix(in srgb, var(--color-zinc-900) 96%, transparent);
 }
 
 .inner-line {
@@ -151,7 +163,7 @@ textarea {
   padding: 0.45rem 0.8rem;
   font-size: 0.8125rem;
   font-weight: 500;
-  color: #e4e4e7;
+  color: var(--color-zinc-200);
   background: rgb(255 255 255 / 0.06);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   transition:
@@ -189,7 +201,7 @@ textarea {
   border-radius: 0.3rem;
   background: rgb(255 255 255 / 0.07);
   box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08);
-  color: #a1a1aa;
+  color: var(--color-zinc-400);
 }
 
 @keyframes shimmer {

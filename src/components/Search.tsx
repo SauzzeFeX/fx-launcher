@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Search as SearchIcon,
   Settings,
+  Palette,
   Star,
   Stethoscope,
   Wifi,
@@ -286,6 +287,7 @@ function useEntries(q: string, lastChange: ProofResult | null): Entry[] {
         ? [{ type: "action", id: "pc:undo", label: `Undo last change: ${lastChange.experiment.label}`, icon: RotateCcw, run: () => void undoLastChange(lastChange) } as Entry]
         : []),
       { type: "action", id: "v:settings", label: "Open Settings", icon: Settings, run: go("settings") },
+      { type: "action", id: "v:appearance", label: "Open Appearance (theme, colors)", icon: Palette, run: go("appearance") },
     ];
     const library = items.filter((i) => !i.hidden).map<Entry>((i) => ({ type: "item", id: "i:" + i.id, label: i.name, item: i }));
 

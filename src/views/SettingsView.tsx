@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, ImageDown, KeyRound, RefreshCw, RotateCcw } from "lucide-react";
+import { Eye, EyeOff, ImageDown, KeyRound, Palette, RefreshCw, RotateCcw } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
 import Logo from "../components/Logo";
 import { BuildBadge } from "../components/BuildChip";
 import { checkAppUpdate } from "../lib/appUpdate";
 import { Section, Toggle } from "../components/ui";
-import AppearanceSettings from "./AppearanceSettings";
 import DockSettings from "./DockSettings";
 import { api, errorText } from "../lib/api";
 import { useStore } from "../lib/store";
@@ -63,13 +62,12 @@ export default function SettingsView() {
         </Section>
 
         <Section title="Appearance">
-          <Toggle
-            checked={settings.reducedMotion}
-            onChange={(v) => save({ reducedMotion: v })}
-            label="Reduced Motion / Performance Mode"
-            detail="Turns off card tilt, ambient glow and background blur. Useful on older GPUs or while a game is running."
-          />
-          <AppearanceSettings />
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] p-4 inner-line">
+            <p className="text-body text-zinc-300">Theme, colors, cards and Performance Mode have their own page, with a preview.</p>
+            <button className="btn shrink-0" onClick={() => set({ view: "appearance" })}>
+              <Palette size={15} /> Open Appearance
+            </button>
+          </div>
         </Section>
 
         <Section title="Origami dock">

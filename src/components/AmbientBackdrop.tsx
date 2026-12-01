@@ -6,8 +6,11 @@ import { useStore } from "../lib/store";
  * crossfaded by opacity (cheap) rather than animating blur.
  */
 export default function AmbientBackdrop() {
-  const ambient = useStore((s) => s.ambient);
+  const hovered = useStore((s) => s.ambient);
   const perf = useStore((s) => s.settings.reducedMotion);
+  // Marquee keeps the glow but holds it still, in its own accent.
+  const still = useStore((s) => s.settings.theme === "marquee");
+  const ambient = still ? "var(--color-accent-400)" : hovered;
   if (perf) return null;
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-[var(--ambient-strength)]" aria-hidden>

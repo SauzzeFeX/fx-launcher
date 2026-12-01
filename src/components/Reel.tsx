@@ -96,7 +96,7 @@ export default function Reel({ items, warm }: { items: Item[]; warm: Map<number,
 }
 
 /** Wide art if the item has one, else its tall cover on a blurred fill of itself. */
-function HeroArt({ item }: { item: Item }) {
+export function HeroArt({ item }: { item: Item }) {
   const [broken, setBroken] = useState<string | null>(null);
   const wide = fileUrl(item.heroPath);
   const tall = fileUrl(item.artworkPath);

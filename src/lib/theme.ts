@@ -1,14 +1,16 @@
 // Applies the theme preset + user appearance settings as CSS variables on <html>.
 import type { AppSettings, Appearance } from "./api";
 
-export const THEME_PRESETS = [
+/** `bg`: the preset's own window background (others use the default). */
+export const THEME_PRESETS: readonly { id: string; label: string; a: string; b: string; bg?: string }[] = [
   { id: "aurora", label: "Aurora", a: "#a78bfa", b: "#22d3ee" },
+  { id: "marquee", label: "Marquee", a: "#edb98b", b: "#bcb1a2", bg: "#111110" },
   { id: "ember", label: "Ember", a: "#fb923c", b: "#fb7185" },
   { id: "verdant", label: "Verdant", a: "#34d399", b: "#a3e635" },
   { id: "ocean", label: "Ocean", a: "#38bdf8", b: "#818cf8" },
   { id: "sakura", label: "Sakura", a: "#f472b6", b: "#a78bfa" },
   { id: "mono", label: "Mono", a: "#a1a1aa", b: "#e4e4e7" },
-] as const;
+];
 
 export const DEFAULT_APPEARANCE: Appearance = {
   accent: "#a78bfa",

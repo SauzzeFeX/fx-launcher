@@ -3,7 +3,7 @@
 // state: empty|healthy|learning|worse|live|errors|history  view: all|games|apps|favorites|recent|settings|optimizer|module:space
 // tab: health|sessions|changes|network|boost (view=optimizer), clean|map (view=module:space)  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
 // docklite=1 on the main window: the dock's plain look is saved, so Settings offers the full look again.
-// search=<text>: the search dropdown open with that typed. card=<report id>: the card a finished check leaves.
+// theme=<preset id>, e.g. marquee. search=<text>: the search dropdown open with that typed. card=<report id>: the card a finished check leaves.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
 import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
@@ -139,6 +139,15 @@ async function main() {
   const fixtures = await import("./fixtures");
   const state = (fixtures.STATES as readonly string[]).includes(q.get("state") ?? "") ? (q.get("state") as GalleryState) : "healthy";
   fx = fixtures.getFixture(state, perf);
+  // ?theme=<preset id>, as if picked on the Appearance page (a preset's own background comes with it).
+  const theme = q.get("theme");
+  if (theme) {
+    const { DEFAULT_APPEARANCE, THEME_PRESETS } = await import("../lib/theme");
+    const s = fx.responses.get_settings;
+    const bg = THEME_PRESETS.find((p) => p.id === theme)?.bg;
+    s.theme = theme;
+    s.appearance = { ...DEFAULT_APPEARANCE, ...s.appearance, ...(bg ? { background: bg } : {}) };
+  }
   pinClock(fixtures.NOW);
   // One Edge runs every shot and keeps localStorage: set or clear the saved plain look each time.
   if (!isDock) {

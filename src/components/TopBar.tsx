@@ -15,7 +15,7 @@ export default function TopBar() {
   const view = useStore((s) => s.view);
   const [menuOpen, setMenuOpen] = useState(false);
   // Scan PC and Add act on the library, so they show only there; search works from anywhere.
-  const onLibrary = view !== "settings" && !view.startsWith("module:");
+  const onLibrary = view !== "settings" && view !== "appearance" && !view.startsWith("module:");
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

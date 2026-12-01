@@ -27,6 +27,11 @@ export default function AppearanceSettings() {
   };
 
   const presets = [...THEME_PRESETS, { id: "custom", label: "Custom", a: a.accent, b: a.accent2 }];
+  // A preset with its own background brings it, and leaving it puts the
+  // default back; a background you picked yourself stays either way.
+  const presetBgs = [DEFAULT_APPEARANCE.background, ...THEME_PRESETS.flatMap((p) => (p.bg ? [p.bg] : []))];
+  const pick = (p: (typeof presets)[number]) =>
+    update(presetBgs.includes(a.background.toLowerCase()) && p.id !== "custom" ? { background: ("bg" in p && p.bg) || DEFAULT_APPEARANCE.background } : {}, p.id);
 
   return (
     <>
@@ -37,7 +42,7 @@ export default function AppearanceSettings() {
             <motion.button
               key={p.id}
               whileTap={{ scale: 0.96 }}
-              onClick={() => update({}, p.id)}
+              onClick={() => pick(p)}
               className={`relative flex flex-col items-center gap-2 rounded-xl p-3 text-small transition-colors inner-line ${
                 active ? "bg-white/[0.08] text-zinc-50" : "bg-white/[0.03] text-zinc-400 hover:bg-white/[0.05]"
               }`}

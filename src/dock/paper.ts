@@ -1,6 +1,6 @@
 // Colours for the Origami dock's three paper strips.
 //   classic: cream / charcoal / coral, the original look.
-//   theme:   follows the app's accent and background (Settings → Appearance).
+//   theme:   follows the app's accent and background (the Appearance page).
 //   custom:  three colours the user picks; text colour is chosen for contrast.
 import type { AppSettings, DockSettings } from "../lib/api";
 import { THEME_PRESETS } from "../lib/theme";

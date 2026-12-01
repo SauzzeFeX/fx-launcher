@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { Clock, Gamepad2, LayoutGrid, AppWindow, Settings, Star, type LucideIcon } from "lucide-react";
+import { Clock, Gamepad2, LayoutGrid, AppWindow, Palette, Settings, Star, type LucideIcon } from "lucide-react";
 import { useStore, type View } from "../lib/store";
 import { MODULES } from "../modules";
 import { snap } from "../lib/motion";
@@ -69,7 +69,8 @@ export default function Sidebar() {
           <NavButton key={m.id} entry={{ view: m.route as View, label: m.name, icon: m.icon }} active={view === m.route} />
         ))}
       </nav>
-      <div className="mt-auto">
+      <div className="mt-auto flex flex-col gap-0.5">
+        <NavButton entry={{ view: "appearance", label: "Appearance", icon: Palette }} active={view === "appearance"} />
         <NavButton entry={{ view: "settings", label: "Settings", icon: Settings }} active={view === "settings"} />
       </div>
     </aside>
