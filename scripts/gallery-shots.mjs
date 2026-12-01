@@ -41,6 +41,7 @@ const matrix = [
   ["healthy-settings", "state=healthy&view=settings", [BIG, SMALL], [false]],
   ["settings-dock-plain", "state=healthy&view=settings&docklite=1&expand=Try the full look again", [SMALL], [false]],
   ["learning-sessions", "state=learning&view=optimizer&tab=sessions", ...ONE],
+  ["history-sessions", "state=history&view=optimizer&tab=sessions", [BIG, SMALL], [false]],
   ["worse-pc-health", "state=worse&view=optimizer&tab=health", ...ONE],
   ["worse-sessions-report", "state=worse&view=optimizer&tab=sessions&report=201&expand=details", [BIG, SMALL], [false]],
   ["worse-changes", "state=worse&view=optimizer&tab=changes", [BIG, SMALL], [false, true]],

@@ -1,6 +1,6 @@
 // Dev-only fixture gallery (never in `vite build`): the real app on a mocked Tauri backend. With the dev server up:
 //   http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions&report=101&expand=details&perf=1
-// state: empty|healthy|learning|worse|live|errors  view: all|games|apps|favorites|recent|settings|optimizer|module:space
+// state: empty|healthy|learning|worse|live|errors|history  view: all|games|apps|favorites|recent|settings|optimizer|module:space
 // tab: health|sessions|changes|network|boost  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
 // docklite=1 on the main window: the dock's plain look is saved, so Settings offers the full look again.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.

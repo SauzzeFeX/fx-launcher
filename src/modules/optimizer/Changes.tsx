@@ -21,7 +21,7 @@ export default function Changes() {
   );
 }
 
-const PROOF_LABEL = { helped: "It helped", no_change: "No clear change", worse: "Made it worse", not_enough: "Waiting for a check" } as const;
+export const PROOF_LABEL = { helped: "It helped", no_change: "No clear change", worse: "Made it worse", not_enough: "Waiting for a check" } as const;
 
 /** The verdict chip; an undone change that was never judged isn't waiting for anything. */
 function proofLabel(p: ProofResult, measuring: boolean): string {

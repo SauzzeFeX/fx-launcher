@@ -6,6 +6,7 @@ import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Dri
 import { formatRelative, formatWhen } from "../../lib/format";
 import { useStore } from "../../lib/store";
 import { useMotionOn } from "../../lib/motionOn";
+import { PROOF_LABEL } from "./Changes";
 
 /**
  * Bottleneck check: measures CPU vs graphics card load while a game runs.
@@ -153,6 +154,8 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
 
       {errs.baselines && <LoadError what="each game's normal range" error={errs.baselines} />}
       <NormalRange baselines={baselines} />
+
+      {(live?.itemId ?? chosen) != null && <OverTime itemId={(live?.itemId ?? chosen)!} reports={reports} proofs={proofs} />}
 
       {errs.reports && <LoadError what="your measured sessions" error={errs.reports} />}
       {errs.proofs && <LoadError what="whether your changes helped" error={errs.proofs} />}
@@ -1085,6 +1088,165 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
           </ChartTip>
         )}
       </div>
+    </div>
+  );
+}
+
+const OVER_TIME_MAX = 30;
+const AVG_COLOR = "#e4e4e7";
+const LOW_COLOR = "#a1a1aa";
+const shortDay = (unix: number) => new Date(unix * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
+
+/** One game's measured sessions side by side: average FPS and 1% low, with your changes marked where they happened. */
+function OverTime({ itemId, reports, proofs }: { itemId: number; reports: PerfReport[]; proofs: ProofResult[] }) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const runs = reports
+    .filter((r) => r.itemId === itemId && !r.partial && r.verdict !== "too_short" && r.stats.frames)
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(-OVER_TIME_MAX);
+  if (runs.length === 0) return null;
+  const game = runs[runs.length - 1].game;
+  const head = <span className={EYEBROW}>Over time: {game}</span>;
+  if (runs.length < 3)
+    return (
+      <div className="grid gap-1 px-1">
+        {head}
+        <p className="text-small text-zinc-400">
+          {runs.length} measured session{runs.length === 1 ? "" : "s"} so far. Play a few more measured sessions to see how it changes over time.
+        </p>
+      </div>
+    );
+
+  const W = 640;
+  const H = 150;
+  const pad = { l: 40, r: 14, t: 18, b: 22 };
+  const n = runs.length;
+  const x = (i: number) => pad.l + (i / (n - 1)) * (W - pad.l - pad.r);
+  const top = Math.max(...runs.map((r) => r.stats.frames!.avgFps));
+  const step = top > 200 ? 100 : top > 100 ? 50 : 20;
+  const yMax = Math.max(step, Math.ceil((top * 1.1) / step) * step);
+  const y = (v: number) => pad.t + (1 - Math.min(v, yMax) / yMax) * (H - pad.t - pad.b);
+  const line = (get: (r: PerfReport) => number) => runs.map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(get(r)).toFixed(1)}`).join("");
+
+  // Your changes for this game (or the whole PC), placed between the sessions before and after them.
+  // Ones made before the first session shown are left out; ones since the last are listed without a line.
+  const mine = proofs
+    .map((p) => ({ p, g: p.games.find((g) => g.itemId === itemId) }))
+    .filter(({ p, g }) => g || p.experiment.itemId === itemId)
+    .map(({ p, g }) => ({ p, g, after: runs.findIndex((r) => r.createdAt >= p.experiment.appliedAt) }))
+    .sort((a, b) => a.p.experiment.appliedAt - b.p.experiment.appliedAt);
+  const marks: { p: ProofResult; g: (typeof mine)[number]["g"]; pos: number }[] = [];
+  for (const m of mine.filter((m) => m.after > 0)) {
+    // Two changes between the same sessions sit side by side, not on top of each other.
+    const same = marks.filter((k) => k.p !== m.p && runs.findIndex((r) => r.createdAt >= k.p.experiment.appliedAt) === m.after).length;
+    marks.push({ p: m.p, g: m.g, pos: (x(m.after - 1) + x(m.after)) / 2 + same * 12 });
+  }
+  const since = mine.filter((m) => m.after === -1);
+  const [first, last] = [runs[0].stats.frames!, runs[n - 1].stats.frames!];
+
+  // Dates under the first, middle and last session, without repeating a day.
+  const picks = [0, Math.floor((n - 1) / 2), n - 1];
+  const labels = picks.filter((i, k) => picks.indexOf(i) === k && (k === 0 || shortDay(runs[i].createdAt) !== shortDay(runs[picks[k - 1]].createdAt)));
+  const grid = [0, yMax / 2, yMax];
+  const hr = hover != null ? runs[hover] : null;
+  const warm = runs.some((r) => r.warmUp);
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const b = ref.current?.getBoundingClientRect();
+    if (!b) return;
+    const px = ((e.clientX - b.left) / b.width) * W;
+    setHover(Math.max(0, Math.min(n - 1, Math.round(((px - pad.l) / (W - pad.l - pad.r)) * (n - 1)))));
+  };
+
+  return (
+    <div className="grid gap-1.5 px-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-zinc-400">
+        {head}
+        <span className="flex items-center gap-1.5">
+          <span className="h-0.5 w-3 rounded-full" style={{ background: AVG_COLOR }} /> Average FPS
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-0 w-3 border-t-2 border-dashed" style={{ borderColor: LOW_COLOR }} /> 1% low
+        </span>
+        {warm && (
+          <span className="flex items-center gap-1.5">
+            <span className="size-2 rounded-full border-[1.5px]" style={{ borderColor: AVG_COLOR }} /> Right after an update
+          </span>
+        )}
+      </div>
+      <div className="relative">
+        <svg
+          ref={ref}
+          onPointerMove={onPointerMove}
+          onPointerLeave={() => setHover(null)}
+          viewBox={`0 0 ${W} ${H}`}
+          className="block w-full touch-none select-none"
+          role="img"
+          aria-label={`Average FPS and 1% low over the last ${n} measured sessions of ${game}${marks.length ? `, with ${marks.length} change${marks.length === 1 ? "" : "s"} marked` : ""}`}
+        >
+          {grid.map((v) => (
+            <g key={v}>
+              <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
+              <text x={pad.l - 6} y={y(v) + 3.5} textAnchor="end" fontSize={10} fill={AXIS_COLOR}>
+                {v}
+              </text>
+            </g>
+          ))}
+          {labels.map((i) => (
+            <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"} fontSize={10} fill={AXIS_COLOR}>
+              {shortDay(runs[i].createdAt)}
+            </text>
+          ))}
+          {marks.map((m, k) => (
+            <g key={m.p.experiment.id} opacity={m.p.experiment.undoneAt != null ? 0.5 : 1}>
+              <line x1={m.pos} x2={m.pos} y1={pad.t} y2={H - pad.b} stroke="rgba(255,255,255,0.3)" strokeWidth={1} strokeDasharray="3 3" />
+              <text x={m.pos} y={pad.t - 6} textAnchor="middle" fontSize={10} fontWeight={600} fill={AVG_COLOR}>
+                {k + 1}
+              </text>
+            </g>
+          ))}
+          <path d={line((r) => r.stats.frames!.low1Fps)} fill="none" stroke={LOW_COLOR} strokeWidth={1.5} strokeDasharray="4 3" strokeLinejoin="round" />
+          <path d={line((r) => r.stats.frames!.avgFps)} fill="none" stroke={AVG_COLOR} strokeWidth={2} strokeLinejoin="round" />
+          {runs.map((r, i) => (
+            <circle key={r.id} cx={x(i)} cy={y(r.stats.frames!.avgFps)} r={3.5} fill={r.warmUp ? "#141417" : AVG_COLOR} stroke={r.warmUp ? AVG_COLOR : "#141417"} strokeWidth={1.5} />
+          ))}
+          {hover != null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} stroke="rgba(255,255,255,0.35)" strokeWidth={1} />}
+        </svg>
+        <p className="sr-only">
+          Average FPS went from {Math.round(first.avgFps)} in the first session shown to {Math.round(last.avgFps)} in the latest, and the 1% low from{" "}
+          {Math.round(first.low1Fps)} to {Math.round(last.low1Fps)}.
+        </p>
+        {hr && (
+          <ChartTip at={x(hover!) / W}>
+            <div className="text-zinc-400">{formatWhen(hr.createdAt * 1000)}</div>
+            <div className="text-zinc-100">{Math.round(hr.stats.frames!.avgFps)} FPS average</div>
+            <div className="text-zinc-100">{Math.round(hr.stats.frames!.low1Fps)} FPS 1% low</div>
+            {hr.warmUp && <div className="text-zinc-500">Right after an update, so not part of the normal range</div>}
+          </ChartTip>
+        )}
+      </div>
+      {(marks.length > 0 || since.length > 0) && (
+        <div className="grid gap-0.5 text-small text-zinc-400">
+          {marks.length > 0 && (
+            <ol className="grid gap-0.5">
+              {marks.map((m, k) => (
+                <li key={m.p.experiment.id}>
+                  <span className="font-semibold text-zinc-200">{k + 1}</span> {m.p.experiment.label} ({shortDay(m.p.experiment.appliedAt)})
+                  {m.g ? `: ${PROOF_LABEL[m.g.verdict]}` : ""}
+                  {m.p.experiment.undoneAt != null ? `, undone ${shortDay(m.p.experiment.undoneAt)}` : ""}.
+                </li>
+              ))}
+            </ol>
+          )}
+          {since.length > 0 && (
+            <p>
+              Since the last session: {since.map((m) => `${m.p.experiment.label} (${shortDay(m.p.experiment.appliedAt)})`).join(", ")}. Play to see it here.
+            </p>
+          )}
+          <p className="text-zinc-500">The lines mark when you made a change. The verdict comes from comparing sessions before and after it.</p>
+        </div>
+      )}
     </div>
   );
 }

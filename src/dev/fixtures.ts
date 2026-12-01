@@ -28,7 +28,7 @@ export const NOW = 1798675200;
 const H = 3600;
 const D = 86400;
 
-export const STATES = ["empty", "healthy", "learning", "worse", "live", "errors"] as const;
+export const STATES = ["empty", "healthy", "learning", "worse", "live", "errors", "history"] as const;
 export type GalleryState = (typeof STATES)[number];
 
 /** Command name -> response type, for the commands answered from fixtures. */
@@ -333,6 +333,39 @@ const HEALTHY_PROOFS: ProofResult[] = [
   },
 ];
 
+/** Starfall Tactics measured over three weeks, for the Over time chart: one warm-up, two changes in between. */
+const HISTORY_REPORTS: PerfReport[] = [
+  ...HEALTHY_REPORTS,
+  // Newest first, as the backend lists them.
+  ...[
+    [20, 108, 71],
+    [18, 111, 74],
+    [16, 104, 66, true],
+    [14, 110, 73],
+    [11, 115, 80],
+    [9, 117, 82],
+    [7, 116, 81],
+    [4, 119, 85],
+    [2, 117, 84],
+  ].map(([days, avg, low, warm], i) =>
+    report(110 + i, 1, "Starfall Tactics", NOW - (days as number) * D, {
+      stats: { ...STATS_BASE, frames: { ...STATS_BASE.frames!, avgFps: avg as number, low1Fps: low as number } },
+      warmUp: warm ? "driver" : null,
+      auto: true,
+    }),
+  ).reverse(),
+];
+
+const HISTORY_PROOFS: ProofResult[] = [
+  ...HEALTHY_PROOFS,
+  {
+    experiment: { id: 4, fix: "boost", label: "Boosted Starfall Tactics", itemId: 1, appliedAt: NOW - 5 * D, undoneAt: null },
+    verdict: "no_change",
+    games: [{ itemId: 1, game: "Starfall Tactics", verdict: "no_change", beforeN: 4, afterN: 3, text: "about the same as before, within its usual ups and downs.", caveat: null, afterIds: [117, 118, 101] }],
+    canUndo: true,
+  },
+];
+
 const change = (id: number, at: number, action: string, event: Intervention["event"], extra: Partial<Intervention> = {}): Intervention => ({
   id,
   at,
@@ -496,6 +529,7 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
       },
       { events: [{ event: "perf-live", payload: { ...LIVE, measuredS: 196, fps: 109 } satisfies PerfLive }] },
     ),
+  history: () => fixture({ get_settings: settings({ measureGames: true }), perf_reports: HISTORY_REPORTS, proof_results: HISTORY_PROOFS }),
   errors: () =>
     fixture(
       {},
