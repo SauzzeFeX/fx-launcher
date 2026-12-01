@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS interventions (
 );
 "#;
 
+/// Longest category name kept, in characters.
+const CATEGORY_MAX: usize = 24;
+
 const ITEM_COLS: &str = "id, name, kind, source, path, launch_uri, args, working_dir, install_dir, \
     steam_appid, artwork_path, icon_path, favorite, hidden, optimize_on_launch, \
     total_playtime_seconds, last_played, added_at, hero_path, category";
@@ -278,6 +281,24 @@ impl Db {
         }
         if let Some(v) = p.optimize_on_launch {
             conn.execute("UPDATE items SET optimize_on_launch = ?1 WHERE id = ?2", params![v, id])?;
+        }
+        if let Some(v) = &p.category {
+            // Spaces tidied and the length capped; a name another item already
+            // uses in other capitals keeps that spelling, so "work" joins "Work".
+            let name: String = v.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(CATEGORY_MAX).collect();
+            let name = if name.is_empty() {
+                None
+            } else {
+                let same: Option<String> = conn
+                    .query_row(
+                        "SELECT category FROM items WHERE lower(category) = lower(?1) AND id != ?2 LIMIT 1",
+                        params![name, id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                Some(same.unwrap_or(name))
+            };
+            conn.execute("UPDATE items SET category = ?1 WHERE id = ?2", params![name, id])?;
         }
         Ok(())
     }
@@ -609,6 +630,29 @@ mod tests {
         db.set_hero(item.id, Some(r"C:\old\artwork\1-hero.jpg")).unwrap();
         db.rebase_paths(r"C:\old", r"D:\new").unwrap();
         assert_eq!(db.get_item(item.id).unwrap().unwrap().hero_path.as_deref(), Some(r"D:\new\artwork\1-hero.jpg"));
+    }
+
+    #[test]
+    fn category_is_tidied_and_joins_an_existing_spelling() {
+        let db = Db::open_in_memory().unwrap();
+        let items = db.insert_candidates(&[cand("a"), cand("b")]).unwrap();
+        let (a, b) = (items[0].id, items[1].id);
+        let set = |id, v: Option<&str>| db.update_item(id, &ItemPatch { category: Some(v.map(Into::into)), ..Default::default() }).unwrap();
+        let get = |id| db.get_item(id).unwrap().unwrap().category;
+        set(a, Some("  Work   tools "));
+        assert_eq!(get(a).as_deref(), Some("Work tools"));
+        set(b, Some("work TOOLS"));
+        assert_eq!(get(b).as_deref(), Some("Work tools"));
+        set(b, Some("x".repeat(40).as_str()));
+        assert_eq!(get(b).map(|c| c.chars().count()), Some(CATEGORY_MAX));
+        set(a, Some("   "));
+        assert_eq!(get(a), None);
+        set(b, None);
+        assert_eq!(get(b), None);
+        // Absent leaves it alone.
+        set(a, Some("Media"));
+        db.update_item(a, &ItemPatch { favorite: Some(true), ..Default::default() }).unwrap();
+        assert_eq!(get(a).as_deref(), Some("Media"));
     }
 
     #[test]

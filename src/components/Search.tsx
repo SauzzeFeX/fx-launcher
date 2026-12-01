@@ -303,7 +303,7 @@ function useEntries(q: string, lastChange: ProofResult | null): Entry[] {
     const match = (list: Entry[]) => fuzzyFilter(list, q, (e) => e.label).filter((e) => word.length >= 3 || e.label.toLowerCase().includes(word));
     const byName = match(library);
     const byGroup = library.filter(
-      (e) => e.type === "item" && !byName.includes(e) && `${SOURCE_LABELS[e.item.source] ?? e.item.source} ${e.item.kind}`.toLowerCase().includes(word),
+      (e) => e.type === "item" && !byName.includes(e) && `${SOURCE_LABELS[e.item.source] ?? e.item.source} ${e.item.kind} ${e.item.category ?? ""}`.toLowerCase().includes(word),
     );
     return [...[...byName, ...byGroup].slice(0, 6), ...match(actions)];
   }, [items, q, lastChange, set, runScan, toast, updateItem]);

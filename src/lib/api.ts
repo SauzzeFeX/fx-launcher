@@ -52,6 +52,8 @@ export interface ItemPatch {
   favorite?: boolean;
   hidden?: boolean;
   optimizeOnLaunch?: boolean;
+  /** null or blank = no category. */
+  category?: string | null;
 }
 
 export interface AppSettings {

@@ -12,6 +12,7 @@ import AmbientBackdrop from "./components/AmbientBackdrop";
 import ContextMenu from "./components/ContextMenu";
 import DiscoveryModal from "./components/DiscoveryModal";
 import ArtworkPicker from "./components/ArtworkPicker";
+import CategoryDialog from "./components/CategoryDialog";
 import LaunchProfileModal from "./components/LaunchProfileModal";
 import Toasts from "./components/Toasts";
 import { UpdatePrompt, VersionMenu } from "./components/GameVersions";
@@ -210,6 +211,7 @@ export default function App() {
 
       <DiscoveryModal />
       <ArtworkPicker />
+      <CategoryDialog />
       <LaunchProfileModal />
       <ContextMenu />
       <VersionMenu />

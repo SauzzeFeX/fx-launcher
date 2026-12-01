@@ -54,6 +54,8 @@ interface State {
   menu: MenuState | null;
   artworkFor: Item | null;
   profileFor: Item | null;
+  /** The app the category dialog is open for. */
+  categoryFor: Item | null;
   toasts: Toast[];
   /** The running bottleneck check, if any. */
   perfLive: PerfLive | null;
@@ -130,6 +132,7 @@ export const useStore = create<State>((set, get) => ({
   menu: null,
   artworkFor: null,
   profileFor: null,
+  categoryFor: null,
   toasts: [],
   perfLive: null,
   perfVersion: 0,

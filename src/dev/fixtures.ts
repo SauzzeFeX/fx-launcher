@@ -110,7 +110,9 @@ const ITEMS: Item[] = [
   item(5, "Paper Lanterns", { source: "manual", totalPlaytimeSeconds: 2 * H, lastPlayed: NOW - 12 * D }),
   item(6, "Northwind Rally", { totalPlaytimeSeconds: 18 * H, lastPlayed: NOW - 20 * D }),
   item(7, "Copperline Racing", { source: "xbox", addedAt: NOW - 3 * D }),
-  item(8, "Quiet Harbor Studio", { kind: "app", source: "manual", totalPlaytimeSeconds: 5 * H, lastPlayed: NOW - 3 * D }),
+  item(8, "Quiet Harbor Studio", { kind: "app", source: "manual", category: "Creative", totalPlaytimeSeconds: 5 * H, lastPlayed: NOW - 3 * D }),
+  item(9, "Gallery Notes", { kind: "app", source: "manual", category: "Work", addedAt: NOW - 9 * D }),
+  item(10, "Gallery Capture", { kind: "app", source: "manual", addedAt: NOW - 2 * D }),
 ];
 
 const settings = (patch: Partial<AppSettings> = {}): AppSettings => ({

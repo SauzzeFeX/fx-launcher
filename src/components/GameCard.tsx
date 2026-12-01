@@ -219,7 +219,9 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item; warm?: WarmHint["why"]
       <div className="mt-2 px-0.5">
         <p className="truncate text-body font-medium text-zinc-200">{item.name}</p>
         <p className="truncate text-cap text-zinc-500">
-          {item.totalPlaytimeSeconds > 0 ? formatPlaytime(item.totalPlaytimeSeconds) + " played" : item.kind === "app" ? "App" : "Not played yet"}
+          {[item.kind === "app" && item.category, item.totalPlaytimeSeconds > 0 ? formatPlaytime(item.totalPlaytimeSeconds) + " played" : item.kind === "app" ? !item.category && "App" : "Not played yet"]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
         {version && !hasPicker(info) && <p className="truncate text-cap text-zinc-500" title={`Installed version ${version}`}>Version {version}</p>}
         {warm && (

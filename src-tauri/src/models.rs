@@ -85,6 +85,9 @@ pub struct ItemPatch {
     pub favorite: Option<bool>,
     pub hidden: Option<bool>,
     pub optimize_on_launch: Option<bool>,
+    /// absent = unchanged, null or blank = uncategorised, string = that category
+    #[serde(default, deserialize_with = "double_option")]
+    pub category: Option<Option<String>>,
 }
 
 fn double_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>

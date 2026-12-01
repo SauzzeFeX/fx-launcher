@@ -7,6 +7,7 @@ import RunningBar from "./RunningBar";
 import { useStore, type View } from "../lib/store";
 import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
 import { api, type Item, type WarmHint } from "../lib/api";
+import { appCategories } from "../lib/categories";
 
 const TITLES: Record<string, string> = {
   all: "All Items",
@@ -53,7 +54,9 @@ export default function Library() {
   const perfVersion = useStore((s) => s.perfVersion);
   const [warm, setWarm] = useState<Map<number, WarmHint["why"]>>(new Map());
   const [layout, setLayout] = useState<Layout>(savedLayout);
-  // Apps have no wide art to browse; they stay in the Index until categories land.
+  // The Apps page's category chip: null = all, "" = apps with none.
+  const [picked, setPicked] = useState<string | null>(null);
+  // Apps have no wide art to browse, so they stay in the Index (with category chips).
   const reel = layout === "reel" && view !== "apps";
   const pickLayout = (l: Layout) => {
     setLayout(l);
@@ -77,11 +80,18 @@ export default function Library() {
     };
   }, [perfVersion]);
 
+  const categories = useMemo(() => (view === "apps" ? appCategories(items) : []), [items, view]);
+  const appCount = view === "apps" ? itemsForView(items, "apps").length : 0;
+  const uncategorised = appCount - categories.reduce((n, [, c]) => n + c, 0);
+  // A chip whose last app moved away (or another page) falls back to all.
+  const cat = picked !== null && (picked === "" ? uncategorised > 0 : categories.some(([c]) => c === picked)) ? picked : null;
+
   const shown = useMemo(() => {
-    const base = itemsForView(items, view);
+    let base = itemsForView(items, view);
+    if (view === "apps" && cat !== null) base = base.filter((i) => (i.category ?? "") === cat);
     if (view === "recent") return base;
     return base.slice().sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name));
-  }, [items, view]);
+  }, [items, view, cat]);
 
   // Search chose an item: focus its Play button in the reel, or its card in
   // the Index, so Enter plays it. Waits a frame for the page to be on screen.
@@ -123,6 +133,32 @@ export default function Library() {
           </div>
         )}
       </div>
+
+      {appCount > 0 && (
+        <div role="group" aria-label="Categories" className="flex flex-wrap items-center gap-1.5 px-8 pb-5">
+          {categories.length === 0 ? (
+            <p className="text-small text-zinc-500">Right-click an app to give it a category, such as Work or Media.</p>
+          ) : (
+            [
+              [null, "All", appCount] as const,
+              ...categories.map(([c, n]) => [c, c, n] as const),
+              ...(uncategorised > 0 ? [["", "No category", uncategorised] as const] : []),
+            ].map(([key, label, n]) => (
+              <button
+                key={key ?? "\0all"}
+                aria-pressed={cat === key}
+                onClick={() => setPicked(key)}
+                className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-small font-medium transition-colors ${
+                  cat === key ? "bg-white/10 text-zinc-50 inner-line" : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                }`}
+              >
+                {label}
+                <span className="text-cap tabular-nums text-zinc-500">{n}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
 
       {shown.length === 0 ? (
         <EmptyState view={view} hasItems={items.length > 0} scanning={scanning} onScan={() => runScan()} />

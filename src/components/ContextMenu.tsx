@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CircleArrowDown, EyeOff, FolderOpen, Image, Layers, Play, SlidersHorizontal, Star, Trash2 } from "lucide-react";
+import { CircleArrowDown, EyeOff, FolderOpen, Image, Layers, Play, SlidersHorizontal, Star, Tag, Trash2 } from "lucide-react";
 import { useStore } from "../lib/store";
 import { hideItem, launch, openLocation, openStore, removeItem, storeName, toggleFavorite } from "../lib/actions";
 import { hasPicker, pendingUpdate } from "./GameVersions";
@@ -86,6 +86,7 @@ export default function ContextMenu() {
           )}
           <Entry icon={<SlidersHorizontal size={15} />} label="Configure Launch Profile" onClick={run(() => set({ profileFor: item }))} />
           <Entry icon={<Image size={15} />} label="Change Artwork" onClick={run(() => set({ artworkFor: item }))} />
+          {item.kind === "app" && <Entry icon={<Tag size={15} />} label="Set Category…" onClick={run(() => set({ categoryFor: item }))} />}
           <Entry
             icon={<FolderOpen size={15} />}
             label={item.path || item.installDir ? "Open File Location" : "No file location saved"}
