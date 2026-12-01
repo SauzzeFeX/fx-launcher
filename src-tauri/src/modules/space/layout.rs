@@ -120,7 +120,7 @@ pub fn squarify(areas: &[f64], r: Rect) -> Vec<Rect> {
 #[derive(Clone)]
 enum Item {
     Node(u32),
-    Unseen(u64, String),
+    Unseen(String),
 }
 
 /// Keeps the biggest items that are worth a block; the rest (and the folder's
@@ -172,7 +172,7 @@ impl Ctx<'_> {
         if rest > 0 {
             sized.push((None, rest));
         }
-        sized.sort_by(|a, b| b.1.cmp(&a.1));
+        sized.sort_by_key(|x| std::cmp::Reverse(x.1));
         let areas: Vec<f64> = sized.iter().map(|(_, b)| *b as f64 / total as f64 * area).collect();
         let rects = squarify(&areas, r);
         for ((item, bytes), rc) in sized.into_iter().zip(rects) {
@@ -193,7 +193,7 @@ impl Ctx<'_> {
                     denied: false,
                     count: hidden,
                 },
-                Some(Item::Unseen(_, hint)) => Block {
+                Some(Item::Unseen(hint)) => Block {
                     id: None,
                     name: "Not looked at".into(),
                     bytes,
@@ -254,8 +254,8 @@ pub fn layout(t: &Tree, places: &Places, node: u32, w: f64, h: f64, unseen: Opti
     let mut items = c.children(node);
     let mut total = t.nodes[node as usize].bytes;
     if let Some((b, why)) = unseen.filter(|(b, _)| *b > 0) {
-        items.push((Item::Unseen(b, why), b));
-        items.sort_by(|a, b| b.1.cmp(&a.1));
+        items.push((Item::Unseen(why), b));
+        items.sort_by_key(|x| std::cmp::Reverse(x.1));
         total += b;
     }
     let cat = places.cat(t, node);

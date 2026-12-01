@@ -1,8 +1,9 @@
 //! Tauri commands for "Free up space". Every clean is logged in the
 //! intervention log, one row per item, without file paths.
 
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State};
 
+use super::map::{self, Status, View, MAPS};
 use super::{catalog, Fence, Outcome, Report};
 use crate::interventions::{self, Authorization, Entry, Event, Scope};
 use crate::modules::perfcheck;
@@ -58,4 +59,47 @@ pub async fn space_clean(state: State<'_, AppState>, ids: Vec<String>) -> CmdRes
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e: &str| e.to_string())
+}
+
+const MAP_BUSY: &str = "A performance check is running. Map the drive once it finishes, so the scan doesn't spoil the measurement.";
+const MAP_GAME: &str = "Close your game first: a scan reads the whole drive and would slow the game down.";
+
+/// Why a scan should stop now, checked four times a second while it runs.
+fn halt(app: &AppHandle) -> Option<&'static str> {
+    if perfcheck::is_active() {
+        return Some(map::HALT_CHECK);
+    }
+    game_running(&app.state::<AppState>()).then_some(map::HALT_GAME)
+}
+
+/// Starts mapping `drive` (such as `C:`) and returns the scan's id at once;
+/// progress and the end come as `space-scan` events.
+#[tauri::command]
+pub async fn space_scan_start(app: AppHandle, state: State<'_, AppState>, drive: String) -> CmdResult<u64> {
+    if perfcheck::is_active() {
+        return Err(MAP_BUSY.into());
+    }
+    if game_running(&state) {
+        return Err(MAP_GAME.into());
+    }
+    let db = state.db.clone();
+    let job = tauri::async_runtime::spawn_blocking(move || map::job(&db, &drive)).await.map_err(|e| e.to_string())??;
+    let (a, b) = (app.clone(), app);
+    Ok(MAPS.start(job, move |s| drop(a.emit("space-scan", s)), move || halt(&b))?)
+}
+
+#[tauri::command]
+pub fn space_scan_cancel() {
+    MAPS.cancel();
+}
+
+/// Where the map stands, for a page that opens after a scan started.
+#[tauri::command]
+pub fn space_scan_status() -> Status {
+    MAPS.status()
+}
+
+#[tauri::command]
+pub async fn space_layout(id: u64, node: u32, w: f64, h: f64) -> CmdResult<View> {
+    tauri::async_runtime::spawn_blocking(move || MAPS.view(id, node, w, h)).await.map_err(|e| e.to_string())?.map_err(String::from)
 }

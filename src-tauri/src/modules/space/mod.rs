@@ -6,6 +6,7 @@ pub mod classify;
 pub mod clean;
 pub mod cmds;
 pub mod layout;
+pub mod map;
 pub mod scan;
 
 use std::collections::HashSet;

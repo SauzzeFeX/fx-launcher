@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::scan::{Kind, Tree, NO_PARENT};
+use super::scan::{Kind, Tree};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +63,11 @@ impl Places {
         }
     }
 
+    /// `path` (lower-case, plain) is a known place or holds one.
+    pub fn covers_known(&self, path: &str) -> bool {
+        self.0.keys().any(|k| k == path || k.strip_prefix(path).is_some_and(|rest| rest.starts_with('\\')))
+    }
+
     /// The group of node `i`: its own, or the nearest folder above it with one.
     /// Everything inside a game folder is a game.
     pub fn cat(&self, t: &Tree, i: u32) -> Cat {
@@ -97,10 +102,11 @@ pub fn hint(t: &Tree, i: u32, cat: Cat) -> Option<&'static str> {
 }
 
 /// The full path of node `i`, for the drive root `C:` as `C:\`.
-pub fn path(t: &Tree, i: u32) -> String {
+#[cfg(test)]
+fn path(t: &Tree, i: u32) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let mut n = i;
-    while n != NO_PARENT {
+    while n != super::scan::NO_PARENT {
         parts.push(&t.nodes[n as usize].name);
         n = t.nodes[n as usize].parent;
     }
@@ -112,7 +118,7 @@ pub fn path(t: &Tree, i: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::space::scan::Node;
+    use crate::modules::space::scan::{Node, NO_PARENT};
 
     fn tree(paths: &[(&str, bool)]) -> Tree {
         let mut t = Tree::default();

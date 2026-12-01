@@ -251,6 +251,10 @@ fn work(s: &Shared) {
 /// lower-case plain paths. `tick` runs about four times a second and stops
 /// the scan by returning false. None when stopped by `tick`.
 pub fn scan(root: &Path, root_name: &str, sealed: &HashSet<String>, threads: usize, mut tick: impl FnMut(Progress) -> bool) -> Option<Tree> {
+    // Asked once before any work, so a stop is never missed on a quick scan.
+    if !tick(Progress::default()) {
+        return None;
+    }
     let mut tree = Tree::default();
     tree.nodes.push(Node { name: root_name.into(), parent: NO_PARENT, kind: Kind::Folder, bytes: 0, children: Vec::new(), denied: false, sealed: false });
     let s = Shared {
