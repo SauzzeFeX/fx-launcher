@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import { snap, fast } from "../lib/motion";
+import SessionCard from "./SessionCard";
 
 export default function Toasts() {
   const toasts = useStore((s) => s.toasts);
@@ -48,6 +49,8 @@ export default function Toasts() {
           </motion.div>
         ))}
       </AnimatePresence>
+      {/* Under the toasts, in the corner: it stays, they come and go. */}
+      <SessionCard />
     </div>
   );
 }

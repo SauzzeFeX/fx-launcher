@@ -63,6 +63,8 @@ interface State {
   perfSkip: { message: string; at: number } | null;
   /** Report to open when the Health page shows. */
   perfOpen: number | null;
+  /** A finished check's report, shown as a card in the corner until dismissed. */
+  sessionCard: number | null;
   /** The PC page's tab (null until one is picked) and last health check, kept when you leave the page. */
   pcTab: PcTab | null;
   healthReport: HealthReport | null;
@@ -133,6 +135,7 @@ export const useStore = create<State>((set, get) => ({
   perfVersion: 0,
   perfSkip: null,
   perfOpen: null,
+  sessionCard: null,
   pcTab: null,
   healthReport: null,
   pcCheckNow: false,

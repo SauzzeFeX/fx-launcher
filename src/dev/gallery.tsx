@@ -3,6 +3,7 @@
 // state: empty|healthy|learning|worse|live|errors|history  view: all|games|apps|favorites|recent|settings|optimizer|module:space
 // tab: health|sessions|changes|network|boost (view=optimizer), clean|map (view=module:space)  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
 // docklite=1 on the main window: the dock's plain look is saved, so Settings offers the full look again.
+// search=<text>: the search dropdown open with that typed. card=<report id>: the card a finished check leaves.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
 import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
@@ -184,6 +185,9 @@ async function main() {
     for (const e of fx.events) await emit(e.event, e.payload);
     if (view === "module:optimizer") await drivePcPage(state);
     if (view === "module:space" && tab) (await waitFor(() => document.getElementById(`space-tab-${tab}`)))?.click();
+    // ?card=<report id> shows the card a finished check leaves.
+    const card = q.get("card");
+    if (card) useStore.getState().set({ sessionCard: Number(card) });
     const search = q.get("search");
     if (search !== null) {
       useStore.getState().set({ paletteOpen: true });

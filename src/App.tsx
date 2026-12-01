@@ -142,9 +142,10 @@ export default function App() {
         }
         if (payload.reportId != null) {
           const id = payload.reportId;
-          const view = () => useStore.getState().set({ view: "module:optimizer", perfOpen: id });
           if (st.view === "module:optimizer") st.set({ perfOpen: id });
-          st.toast(payload.message ?? `Bottleneck check for ${payload.game} is ready.`, "success", { label: "View", run: view });
+          st.set({ sessionCard: id });
+          // Only when the check hit its time cap; the card has the rest.
+          if (payload.message) st.toast(payload.message, "info");
         } else if (payload.message) {
           st.toast(payload.message, "info");
         }

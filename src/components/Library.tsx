@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Clock, FolderSearch, GalleryHorizontal, LayoutGrid, Plus, Radar, Star } from "lucide-react";
 import GameCard from "./GameCard";
 import Reel from "./Reel";
+import RunningBar from "./RunningBar";
 import { useStore, type View } from "../lib/store";
 import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
 import { api, type Item, type WarmHint } from "../lib/api";
@@ -143,6 +144,7 @@ export default function Library() {
           </motion.div>
         </div>
       )}
+      <RunningBar items={items} shown={shown} />
     </div>
   );
 }

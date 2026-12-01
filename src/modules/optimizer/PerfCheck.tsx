@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
+import { Pause, Play } from "lucide-react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Chip, Collapse, Disclosure, EYEBROW, LoadError, Section, Select, Toggle } from "../../components/ui";
 import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type Place, type PlaceKind, type Presentation, type ProofResult, type Readings, type WarmHint, type WowAddonStatus } from "../../lib/api";
@@ -941,6 +942,43 @@ function useChartHover(points: PerfPoint[], W: number, pad: Pad, tMax: number) {
   return { hp: hover != null ? points[hover] : null, svg: { ref, onPointerMove, onPointerLeave: () => setHover(null) } };
 }
 
+/** Replays a session across its chart: a cursor that walks the whole trace in
+ *  about 3 seconds, pausable, and a scrubber to put it anywhere. */
+function useReplay(count: number) {
+  const motionOn = useMotionOn();
+  const [at, setAt] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const last = count - 1;
+  const stop = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    setPlaying(false);
+  };
+  const toggle = () => {
+    if (playing) return stop();
+    // Reduced motion: no walk, straight to the end.
+    if (!motionOn) return setAt(last);
+    const from = at != null && at < last ? at : 0;
+    const ms = (3000 * (last - from)) / last;
+    const t0 = performance.now();
+    setPlaying(true);
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - t0) / ms);
+      setAt(Math.round(from + k * (last - from)));
+      if (k < 1) frame.current = requestAnimationFrame(tick);
+      else stop();
+    };
+    frame.current = requestAnimationFrame(tick);
+  };
+  const seek = (i: number) => {
+    stop();
+    setAt(i);
+  };
+  return { at, playing, toggle, seek, usable: count > 1 };
+}
+
 /** The readout beside the hovered point; `at` is its position across the chart (0 to 1). */
 function ChartTip({ at, children }: { at: number; children: React.ReactNode }) {
   return (
@@ -959,7 +997,11 @@ function Timeline({ points }: { points: PerfPoint[] }) {
   const H = 150;
   const pad = { l: 34, r: 12, t: 10, b: 22 };
   const tMax = Math.max(1, points[points.length - 1].t);
-  const { hp, svg } = useChartHover(points, W, pad, tMax);
+  const { hp: hovered, svg } = useChartHover(points, W, pad, tMax);
+  const replay = useReplay(points.length);
+  // The replay cursor while it plays; otherwise the pointer, then where it stopped.
+  const pinned = replay.at != null ? points[replay.at] : null;
+  const hp = replay.playing ? pinned : (hovered ?? pinned);
   const x = (t: number) => pad.l + (t / tMax) * (W - pad.l - pad.r);
   const y = (v: number) => pad.t + (1 - v / 100) * (H - pad.t - pad.b);
 
@@ -1010,6 +1052,11 @@ function Timeline({ points }: { points: PerfPoint[] }) {
         <span className="flex items-center gap-1.5">
           <span className="h-2.5 w-3 rounded-sm bg-white/[0.07]" /> Not counted
         </span>
+        {replay.usable && (
+          <button className="btn ml-auto h-7 !px-2.5 text-small" onClick={replay.toggle} aria-label={replay.playing ? "Pause the replay" : "Replay the session"}>
+            {replay.playing ? <Pause size={13} /> : <Play size={13} />} {replay.playing ? "Pause" : "Replay"}
+          </button>
+        )}
       </div>
       <div className="relative">
         <svg
@@ -1058,6 +1105,24 @@ function Timeline({ points }: { points: PerfPoint[] }) {
           </ChartTip>
         )}
       </div>
+      {replay.usable && (
+        <div className="flex items-center gap-3">
+          <input
+            type="range"
+            className="scrub flex-1"
+            min={0}
+            max={points.length - 1}
+            value={replay.at ?? 0}
+            aria-label="Session time"
+            aria-valuetext={mmss(points[replay.at ?? 0].t)}
+            style={{ "--progress": `${((replay.at ?? 0) / (points.length - 1)) * 100}%` } as React.CSSProperties}
+            onChange={(e) => replay.seek(Number(e.target.value))}
+          />
+          <output className="min-w-24 text-right font-mono text-cap tabular-nums text-zinc-400">
+            {mmss(points[replay.at ?? 0].t)} / {mmss(tMax)}
+          </output>
+        </div>
+      )}
     </div>
   );
 }
