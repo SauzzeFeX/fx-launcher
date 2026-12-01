@@ -49,7 +49,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any app you lik
 - **PC Health.** Checks driver, power plan, Game Mode, memory, refresh rate, background apps and storage, explains each problem, and fixes the safe ones in one click.
 - **Debloat Windows.** Turn off ads, nags, tracking and AI extras, startup programs and built-in apps, each explained and each with an undo. FX tells you when Windows turns something back on.
 - **Free up space.** Finds leftovers that are safe to delete and maps what's using each drive. Looking never deletes anything.
-- **Internet speed test** (on click): download on 1 and 6 connections, upload, and ping while the line is busy, with a Light mode for metered connections and a history that spots evening slowdowns. Plus **Your connection**: adapter, router and provider times, DNS servers, and your public address only when you click Show.
+- **Internet speed test** (on click): download on 1 and 6 connections, upload, and ping while the line is busy, with a Light mode for metered connections and a history that spots evening slowdowns (Cloudflare's test server currently refuses FX's test; see the roadmap). Plus **Your connection**: adapter, router and provider times, DNS servers, and your public address only when you click Show.
 - **PC speed check** (optional): whether your graphics link, memory, drives and processor run as fast as their own parts should. Writes about 1 GB to each tested drive; fans will spin up.
 - **Game servers** (optional, off by default): whether your games' online services are up, from each company's public status page, plus Valve relay reachability from your PC and WoW realms with your own free Battle.net key.
 
@@ -85,7 +85,7 @@ Only games started from FX or the dock are measured. Measuring is opt-in and FX 
 ## Roadmap
 
 <p align="center">
-  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 6 steps done, including the Marquee redesign; a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls gathering evidence; the scan hold built and gathering evidence; network judge planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
+  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 7 steps done, including the Marquee redesign and search that finds settings; a polish pass proposed. Performance insight: 8 steps done, including the PC speed check; per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane, Wi-Fi self-test, Your connection and game server status done; scans vs stalls gathering evidence; the scan hold built and gathering evidence; the speed test built but blocked by its test server; network judge planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
 </p>
 
 FX grows in four tracks. Each step is built, tested and reviewed on its own, and anything that changes your PC has to prove it's safe before it ships. Open a track below to see what each step does and why it matters. The full working record is in [`docs/CURRENT.md`](docs/CURRENT.md).
@@ -115,14 +115,17 @@ PC performance varies from session to session even when nothing changes. FX firs
 | ✅ | **Wi-Fi sensing** | Puts Wi-Fi signal, resends and background network scans on the session timeline. | Windows scans for Wi-Fi networks in the background, and that can cause regular lag spikes. Now you can see whether a spike lined up with a scan. |
 | ✅ | **Connection lane** | Reads round-trip time, resends and pauses in incoming data for the game's own connections, using Windows' built-in event tracing, without admin. Numbers only: no addresses, ports or packet contents. | Shows whether a stutter came from your PC or from the connection. |
 | ✅ | **Wi-Fi self-test** | Proved that FX can pause background Wi-Fi scans without admin, that scans really stop, and that Windows undoes the pause by itself when FX closes. | No Wi-Fi setting ships until its undo is proven. That proof is now in, so the scan hold can use it. |
+| ✅ | **Your connection** | Shows the adapter and link, Wi-Fi signal, router and provider times, DNS servers and IPv6. Your public address only when you click Show, and never saved. | Tells you whether lag starts on your PC, your Wi-Fi, your router or past it. |
+| ✅ | **Game server status** | Optional, off by default: whether your games' online services are up, from each company's public status page, plus Valve relay reachability and WoW realms with your own free Battle.net key. A dot on the game's card in the library. | "Is it me or the servers?" answered before you queue. |
 | 🟢 | **Scans vs stalls** | Quietly records, in each session, how many Wi-Fi scans landed inside waits for game data. Stored only: not shown and not acted on yet. | FX acts only if scans really hurt on *your* PC. *Built; gathering evidence from real play over Wi-Fi.* |
 | 🟢 | **Wi-Fi scan hold** | Pauses background scans while a boosted game plays over Wi-Fi, without admin. Lets go when the game closes, Wi-Fi disconnects or you switch it off; Windows undoes it by itself if FX closes. Off by default. Never used while a Strict (anti-cheat) game started from FX is running. | Can remove a common cause of lag spikes on Wi-Fi. *Built; not proven yet. **Save Wi-Fi log** (PC Health → Network) saves numbers and the Wi-Fi adapter model, with no network or game names, for you to share.* |
+| 🔴 | **Speed test** | Download on 1 and 6 connections, upload, and how much ping rises while the line is busy, with a Light mode for metered plans and a history that spots evening slowdowns. Runs only when you click Start. | Lag under load ("bufferbloat") hurts games more than raw speed, and most speed tests don't show it. *Built and tested against a local stand-in; Cloudflare's test server currently refuses FX's requests, so no full run has completed yet.* |
 | ⚪ | **Network judge** | Shows "Did it help?" for network changes, before against after. | Every network change has to prove itself, like every other change. |
 
 </details>
 
 <details>
-<summary><b>📈 Performance insight</b>: 7 done, turning numbers into answers</summary>
+<summary><b>📈 Performance insight</b>: 8 done, turning numbers into answers</summary>
 <br>
 
 | | Step | What it does | Why it matters |
@@ -134,12 +137,13 @@ PC performance varies from session to session even when nothing changes. FX firs
 | ✅ | **Stutter signs** | Names what stood out at each of the worst stutters, such as disk loading, full video memory or busy drivers. | Turns "it stuttered" into something you can act on. |
 | ✅ | **Workload types** | Sorts moments by the kind of load: graphics-busy or processor-busy. Hidden until there's enough data. | Lets FX compare like with like instead of mixing a busy city with an empty field. |
 | ✅ | **Smoothness budget** | Gives each game an hourly allowance of long frames from its own history, and shows how the last session did. | A clear "smooth or not" for each game, instead of a wall of numbers. |
+| ✅ | **PC speed check** | On click: whether the graphics card's slot link, memory channels and speed, drives and processor run as fast as their own parts should. Uses its own 1 GB test file, never game folders. | Finds the hidden limits, like memory running below its rated speed or a card in the wrong slot, that no in-game setting fixes. |
 | 🟡 | **Per-frame CPU vs GPU** | Uses the game's own per-frame timings to say what limited each moment. | A sharper bottleneck answer, for example "graphics-limited in town, processor-limited in raids". *Proposed.* |
 
 </details>
 
 <details>
-<summary><b>🖥️ Interface</b>: 6 done, calm, fast and accessible</summary>
+<summary><b>🖥️ Interface</b>: 7 done, calm, fast and accessible</summary>
 <br>
 
 | | Step | What it does | Why it matters |
@@ -150,6 +154,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 | ✅ | **Motion & calm mode** | Animations pause while FX is hidden or your game is running. Each fix shows a rail: applied → measured → verdict → undo. | FX never spends your game's frames on eye candy, and every fix shows its proof. |
 | ✅ | **Smoother dock** | Reworked dock animations to hold 60 fps or more, at lower cost. | A launcher at the edge of your screen should feel instant. |
 | ✅ | **Marquee redesign** | Top tabs (Library, Apps, PC Health, Appearance) instead of a sidebar, a reel with wide game art, one search under the toolbar, a running bar and session report card, app categories, and an Appearance page with a live preview. | The library feels like a game shelf, and every page is one click from the top of the window. |
+| ✅ | **Search finds settings** | <kbd>Ctrl</kbd>+<kbd>K</kbd> finds settings and tools as well as games and apps. Pick one and FX opens its page, scrolls to it and highlights it. | No hunting through tabs for a switch you saw once. |
 | 🟡 | **Interface polish pass** | Screenshots of every page state, one reduced-motion switch, clearer names, and palette commands such as *Check my PC* and *Undo last change*. | Fewer rough edges, and the most common actions one keystroke away. *Proposed.* |
 
 </details>

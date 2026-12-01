@@ -14,16 +14,17 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 // status: done | active | blocked | planned | proposed
 const lanes = [
-  { title: 'Interface', sub: '6 done · 1 proposed', frac: 6 / 7, y: 196, stops: [
+  { title: 'Interface', sub: '7 done · 1 proposed', frac: 7 / 8, y: 196, stops: [
     ['C1', 'done', 'Shared', 'building blocks'],
     ['C2', 'done', 'Four', 'performance tabs'],
     ['C3', 'done', 'Accessibility', '& clear states'],
     ['C4', 'done', 'Motion &', 'calm mode'],
     ['D1', 'done', 'Smoother', 'dock'],
     ['M', 'done', 'Marquee', 'redesign'],
+    ['FIND', 'done', 'Search finds', 'settings'],
     ['NEXT', 'proposed', 'Interface', 'polish pass'],
   ]},
-  { title: 'Performance insight', sub: '7 done · 1 proposed', frac: 7 / 8, y: 328, stops: [
+  { title: 'Performance insight', sub: '8 done · 1 proposed', frac: 8 / 9, y: 328, stops: [
     ['A1', 'done', 'Latency &', 'frame-gen label'],
     ['A3', 'done', 'Warm-up', '& drift'],
     ['A2', 'done', 'Change', 'ledger'],
@@ -31,14 +32,18 @@ const lanes = [
     ['A4', 'done', 'Stutter', 'signs'],
     ['A5', 'done', 'Workload', 'types'],
     ['A6', 'done', 'Smoothness', 'budget'],
+    ['PCS', 'done', 'PC speed', 'check'],
     ['NEXT', 'proposed', 'Per-frame', 'CPU vs GPU'],
   ]},
-  { title: 'Network', sub: '3 done · 2 gathering data', frac: 3.5 / 6, y: 460, stops: [
+  { title: 'Network', sub: '5 done · 2 gathering data · 1 blocked', frac: 5.5 / 9, y: 460, stops: [
     ['W1', 'done', 'Wi-Fi', 'sensing'],
     ['W2', 'done', 'Connection', 'lane'],
     ['W0', 'done', 'Wi-Fi', 'self-test'],
+    ['CONN', 'done', 'Your', 'connection'],
+    ['SRV', 'done', 'Game server', 'status'],
     ['W3', 'active', 'Scans vs', 'stalls'],
     ['W4', 'active', 'Wi-Fi', 'scan hold'],
+    ['NET', 'blocked', 'Speed', 'test'],
     ['W5', 'planned', 'Network', 'judge'],
   ]},
   { title: 'Learning from your play', sub: 'learning now · 4 waiting on it', frac: 0.5 / 5, y: 592, stops: [
@@ -84,7 +89,7 @@ const css = `
 let s = '';
 s += `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">\n`;
 s += `<title id="t">FX Launcher roadmap</title>\n`;
-s += `<desc id="d">Four tracks. Interface: 6 steps done, including the Marquee redesign; a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
+s += `<desc id="d">Four tracks. Interface: 7 steps done, including the Marquee redesign and search that finds settings; a polish pass proposed. Performance insight: 8 steps done, including the PC speed check; per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane, Wi-Fi self-test, Your connection and game server status done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; the speed test is built but blocked, because Cloudflare's test server refuses its requests; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
 s += `<style>${css}\n</style>\n<defs>
   <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d3b0"/><stop offset="1" stop-color="#c9814f"/></linearGradient>
   <linearGradient id="gt" gradientUnits="userSpaceOnUse" x1="${X0}" y1="0" x2="${X1}" y2="0"><stop offset="0" stop-color="#edb98b"/><stop offset="1" stop-color="#c9814f"/></linearGradient>
