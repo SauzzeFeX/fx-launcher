@@ -12,6 +12,8 @@ pub mod perfcheck;
 pub mod proof;
 pub mod space;
 pub mod wifihold;
+// Speed test
+pub mod speedtest;
 
 use std::collections::HashMap;
 use std::sync::Arc;

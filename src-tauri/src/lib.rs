@@ -17,6 +17,8 @@ mod wow_addon;
 mod wow_config;
 mod wifi;
 mod win;
+// Speed test and connection
+mod netinfo;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -223,6 +225,17 @@ pub fn run() {
             modules::space::cmds::space_game_uninstall,
             modules::space::cmds::space_admin_measure,
             modules::space::cmds::space_admin_run,
+            // Speed test and connection
+            modules::speedtest::cmds::speed_preflight,
+            modules::speedtest::cmds::speed_start,
+            modules::speedtest::cmds::speed_stop,
+            modules::speedtest::cmds::speed_status,
+            modules::speedtest::cmds::speed_history,
+            modules::speedtest::cmds::speed_delete,
+            modules::speedtest::cmds::speed_export,
+            modules::speedtest::cmds::connection_info,
+            modules::speedtest::cmds::connection_public,
+            modules::speedtest::cmds::connection_times,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");
