@@ -177,7 +177,7 @@ function Hero({ item, warm }: { item: Item; warm?: WarmHint["why"] }) {
         {meta && <p className="text-small text-zinc-300">{meta}</p>}
         {warm && <p className="text-small text-zinc-400">Warm-up: {WARM[warm]}. The first session after an update often stutters more.</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <button className="btn btn-primary" disabled={busy || running} onClick={() => launch(item)}>
+          <button data-hero-play className="btn btn-primary" disabled={busy || running} onClick={() => launch(item)}>
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} fill="currentColor" />}
             {running ? "Running" : busy ? (state === "optimizing" ? "Boosting…" : "Launching…") : item.kind === "app" ? "Open app" : "Play now"}
           </button>

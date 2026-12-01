@@ -18,7 +18,7 @@ function NavButton({ entry, active }: { entry: Entry; active: boolean }) {
   const Icon = entry.icon;
   return (
     <button
-      onClick={() => setView({ view: entry.view, query: "" })}
+      onClick={() => setView({ view: entry.view })}
       className={`relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-body transition-colors ${
         active ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-200"
       }`}

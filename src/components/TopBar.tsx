@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, FolderSearch, Plus, Radar, Search, X } from "lucide-react";
+import { ChevronDown, FolderSearch, Plus, Radar } from "lucide-react";
+import Search from "./Search";
 import { useStore } from "../lib/store";
 import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
 import { glide, pop } from "../lib/motion";
 
 export default function TopBar() {
-  const query = useStore((s) => s.query);
   const set = useStore((s) => s.set);
   const scanning = useStore((s) => s.scanning);
   const hasNew = useStore((s) => s.hasNewDiscoveries);
@@ -32,25 +32,7 @@ export default function TopBar() {
 
   return (
     <div className="flex items-center gap-3 px-8 pt-3 pb-4">
-      <div className="glass relative flex h-10 max-w-xl flex-1 items-center gap-2 rounded-xl px-3">
-        <Search size={16} className="text-zinc-500" />
-        <input
-          value={query}
-          onChange={(e) => set({ query: e.target.value, view: view === "settings" || view.startsWith("module:") ? "all" : view })}
-          placeholder="Search your library"
-          className="h-full flex-1 bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-500"
-        />
-        {query ? (
-          <button onClick={() => set({ query: "" })} className="text-zinc-500 hover:text-zinc-200" aria-label="Clear search">
-            <X size={15} />
-          </button>
-        ) : (
-          <button className="flex items-center gap-1" onClick={() => set({ paletteOpen: true })} title="Command palette">
-            <span className="kbd">Ctrl</span>
-            <span className="kbd">K</span>
-          </button>
-        )}
-      </div>
+      <Search />
 
       <div className={`ml-auto flex items-center gap-2 ${onLibrary ? "" : "hidden"}`}>
         <button className="btn relative h-10" onClick={onScanClick} disabled={scanning}>

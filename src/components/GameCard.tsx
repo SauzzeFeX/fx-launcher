@@ -71,6 +71,7 @@ const GameCard = forwardRef<HTMLDivElement, { item: Item; warm?: WarmHint["why"]
         ref={ref}
         role="button"
         tabIndex={0}
+        data-item-id={item.id}
         aria-label={`Launch ${item.name}`}
         onPointerMove={onMove}
         onPointerEnter={onEnter}

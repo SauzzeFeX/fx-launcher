@@ -143,4 +143,5 @@ Design reference from the user (made with ChatGPT): `Documents\Codex\2026-11-30\
 
 Not in scope (prototype shows them; recommend later): a three-tab PC Health, a "Your PC looks good" verdict card, a Changes headline card, a boost chooser sheet, accent swatches only.
 
-Status: steps 1-2 done (Reel + Index; wide art for games, filled once for the existing library). Step 3 next.
+Status: steps 1-3 done (Reel + Index; wide art for games, filled once for the existing library; one search dropdown, which replaced the Ctrl+K palette and the library filter field). Step 4 next.
+Known and accepted: the one-time wide-art fill runs at startup and isn't retried; games it missed (offline at the time) get art from Settings > Fill missing artwork.

@@ -184,6 +184,16 @@ async function main() {
     for (const e of fx.events) await emit(e.event, e.payload);
     if (view === "module:optimizer") await drivePcPage(state);
     if (view === "module:space" && tab) (await waitFor(() => document.getElementById(`space-tab-${tab}`)))?.click();
+    const search = q.get("search");
+    if (search !== null) {
+      useStore.getState().set({ paletteOpen: true });
+      const field = await waitFor(() => document.querySelector<HTMLInputElement>('[role="combobox"]'));
+      if (field && search) {
+        // React tracks the value itself; set it the native way so onChange fires.
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, search);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
     for (const what of expand) {
       const b = await waitFor(() => button(what === "good" ? "Looking good" : what === "details" ? "Details" : what));
       if (b?.getAttribute("aria-expanded") === "false") b.click();

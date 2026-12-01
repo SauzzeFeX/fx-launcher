@@ -34,7 +34,6 @@ interface State {
   settings: AppSettings;
   windowEffect: "mica" | "acrylic" | "none";
   view: View;
-  query: string;
   launch: Record<number, LaunchStateName>;
   ambient: string | null;
 
@@ -46,9 +45,12 @@ interface State {
   scanning: boolean;
   hasNewDiscoveries: boolean;
 
+  /** The search dropdown under the toolbar (Ctrl+K). */
   paletteOpen: boolean;
   /** The item the library reel shows; search and the running bar set it too. */
   selected: number | null;
+  /** An item search asked the library to show and focus; the library clears it. */
+  reveal: number | null;
   menu: MenuState | null;
   artworkFor: Item | null;
   profileFor: Item | null;
@@ -64,7 +66,7 @@ interface State {
   /** The PC page's tab (null until one is picked) and last health check, kept when you leave the page. */
   pcTab: PcTab | null;
   healthReport: HealthReport | null;
-  /** Set by the palette: the PC page runs "Check my PC" once when it sees this. */
+  /** Set by search: the PC page runs "Check my PC" once when it sees this. */
   pcCheckNow: boolean;
   /** "Check my PC" is running (kept here so leaving and coming back can't start a second one). */
   healthScanning: boolean;
@@ -110,7 +112,6 @@ export const useStore = create<State>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   windowEffect: "none",
   view: "all",
-  query: "",
   launch: {},
   ambient: null,
 
@@ -123,6 +124,7 @@ export const useStore = create<State>((set, get) => ({
 
   paletteOpen: false,
   selected: null,
+  reveal: null,
   menu: null,
   artworkFor: null,
   profileFor: null,

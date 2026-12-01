@@ -9,7 +9,6 @@ import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import Library from "./components/Library";
 import AmbientBackdrop from "./components/AmbientBackdrop";
-import CommandPalette from "./components/CommandPalette";
 import ContextMenu from "./components/ContextMenu";
 import DiscoveryModal from "./components/DiscoveryModal";
 import ArtworkPicker from "./components/ArtworkPicker";
@@ -162,19 +161,6 @@ export default function App() {
     return () => offs.forEach((p) => p.then((off) => off()));
   }, []);
 
-  // Ctrl+K palette.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        const st = useStore.getState();
-        st.set({ paletteOpen: !st.paletteOpen, menu: null });
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   const settings = useStore((s) => s.settings);
   useEffect(() => applyTheme(settings, windowEffect), [settings, windowEffect]);
 
@@ -223,7 +209,6 @@ export default function App() {
       <DiscoveryModal />
       <ArtworkPicker />
       <LaunchProfileModal />
-      <CommandPalette />
       <ContextMenu />
       <VersionMenu />
       <UpdatePrompt />

@@ -4,7 +4,6 @@ import { Clock, FolderSearch, GalleryHorizontal, LayoutGrid, Plus, Radar, Star }
 import GameCard from "./GameCard";
 import Reel from "./Reel";
 import { useStore, type View } from "../lib/store";
-import { fuzzyFilter } from "../lib/fuzzy";
 import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
 import { api, type Item, type WarmHint } from "../lib/api";
 
@@ -27,7 +26,7 @@ function savedLayout(): Layout {
   }
 }
 
-function itemsForView(items: Item[], view: View): Item[] {
+export function itemsForView(items: Item[], view: View): Item[] {
   const visible = items.filter((i) => !i.hidden);
   switch (view) {
     case "games":
@@ -46,7 +45,8 @@ function itemsForView(items: Item[], view: View): Item[] {
 export default function Library() {
   const items = useStore((s) => s.items);
   const view = useStore((s) => s.view);
-  const query = useStore((s) => s.query);
+  const reveal = useStore((s) => s.reveal);
+  const set = useStore((s) => s.set);
   const runScan = useStore((s) => s.runScan);
   const scanning = useStore((s) => s.scanning);
   const perfVersion = useStore((s) => s.perfVersion);
@@ -78,15 +78,27 @@ export default function Library() {
 
   const shown = useMemo(() => {
     const base = itemsForView(items, view);
-    if (query.trim()) return fuzzyFilter(base, query, (i) => i.name);
     if (view === "recent") return base;
     return base.slice().sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name));
-  }, [items, view, query]);
+  }, [items, view]);
+
+  // Search chose an item: focus its Play button in the reel, or its card in
+  // the Index, so Enter plays it. Waits a frame for the page to be on screen.
+  useEffect(() => {
+    if (reveal == null) return;
+    const f = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(reel ? "[data-hero-play]:not(:disabled)" : `[data-item-id="${reveal}"]`);
+      el?.scrollIntoView({ block: "nearest" });
+      el?.focus({ preventScroll: true });
+      set({ reveal: null });
+    });
+    return () => cancelAnimationFrame(f);
+  }, [reveal, reel, set]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-baseline gap-3 px-8 pt-2 pb-5">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">{query ? `Results for "${query}"` : TITLES[view]}</h1>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">{TITLES[view]}</h1>
         <span className="text-sm tabular-nums text-zinc-500">{shown.length}</span>
         {view !== "apps" && shown.length > 0 && (
           <div role="group" aria-label="Layout" className="ml-auto flex self-center rounded-lg bg-white/[0.04] p-0.5 inner-line">
@@ -112,7 +124,7 @@ export default function Library() {
       </div>
 
       {shown.length === 0 ? (
-        <EmptyState view={view} hasItems={items.length > 0} query={query} scanning={scanning} onScan={() => runScan()} />
+        <EmptyState view={view} hasItems={items.length > 0} scanning={scanning} onScan={() => runScan()} />
       ) : reel ? (
         <div className="flex min-h-0 flex-1 flex-col px-8 pb-5 [container-type:inline-size]">
           <Reel items={shown} warm={warm} />
@@ -135,8 +147,8 @@ export default function Library() {
   );
 }
 
-function EmptyState({ view, hasItems, query, scanning, onScan }: { view: View; hasItems: boolean; query: string; scanning: boolean; onScan: () => void }) {
-  if (!query && hasItems && (view === "favorites" || view === "recent")) {
+function EmptyState({ view, hasItems, scanning, onScan }: { view: View; hasItems: boolean; scanning: boolean; onScan: () => void }) {
+  if (hasItems && (view === "favorites" || view === "recent")) {
     const fav = view === "favorites";
     return (
       <div className="flex items-start gap-3 px-8 text-sm text-zinc-400">
@@ -149,8 +161,8 @@ function EmptyState({ view, hasItems, query, scanning, onScan }: { view: View; h
       </div>
     );
   }
-  if (query || hasItems) {
-    return <p className="px-8 text-sm text-zinc-500">{query ? "Nothing matches that search." : "Nothing here yet."}</p>;
+  if (hasItems) {
+    return <p className="px-8 text-sm text-zinc-500">Nothing here yet.</p>;
   }
   return (
     <div className="grid flex-1 place-items-center pb-20">
