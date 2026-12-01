@@ -9,7 +9,8 @@ export const PING_FLOOR_MS = 3000;
 
 /** "912", "38.4", "4.2". */
 export function mbps(v: number): string {
-  if (v >= 100) return Math.round(v).toLocaleString("en-US");
+  // Round first, so 99.96 reads "100", not "100.0".
+  if (Math.round(v * 10) / 10 >= 100) return Math.round(v).toLocaleString("en-US");
   return v.toFixed(1);
 }
 

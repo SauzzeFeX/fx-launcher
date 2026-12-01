@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { FileDown, Gauge, Loader2, RotateCcw, Square, Trash2 } from "lucide-react";
 import { errorText } from "../../lib/api";
@@ -58,6 +58,8 @@ const STEPS: { phase: SpeedPhase; label: string }[] = [
 const ENDED = { stable: "steady for 3 s", time: "12 s limit", cap: "data limit" } as const;
 /** A phase runs at most 12 s (run.rs). */
 const PHASE_S = 12;
+/** A finished test reads as "this test" for this long after it ends. */
+const FRESH_S = 10 * 60;
 
 type Shown = { result: SpeedResult; runId: number | null; label: string };
 
@@ -77,15 +79,20 @@ export default function SpeedTest() {
   // Set once from the backend's suggestion (Light on metered), then the user's.
   const [mode, setMode] = useState<SpeedMode | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [heardDone, setHeardDone] = useState(false);
 
+  // Polls can overlap: only the newest answer counts.
+  const preSeq = useRef(0);
   const loadPre = useCallback(() => {
+    const seq = ++preSeq.current;
     speedApi
       .preflight()
       .then((p) => {
+        if (seq !== preSeq.current) return;
         setPre(p);
         setPreErr(null);
       })
-      .catch((e) => setPreErr(errorText(e)));
+      .catch((e) => seq === preSeq.current && setPreErr(errorText(e)));
   }, []);
   const loadHistory = useCallback(() => {
     speedApi
@@ -99,20 +106,27 @@ export default function SpeedTest() {
 
   useEffect(() => {
     let alive = true;
+    let heard = false;
+    // An event that lands first is newer than this answer.
     speedApi
       .status()
-      .then((s) => alive && setStatus(s))
+      .then((s) => {
+        if (alive && !heard) setStatus(s);
+      })
       .catch(() => {});
     loadPre();
     loadHistory();
     const off = listen<SpeedStatus>(SPEED_PROGRESS_EVENT, (e) => {
+      heard = true;
       setStatus(e.payload);
       if (e.payload.state === "done") {
+        setHeardDone(true);
         setSelected(null);
         loadHistory();
       }
       if (e.payload.state !== "running") loadPre();
     });
+    off.catch(() => {});
     return () => {
       alive = false;
       off.then((f) => f()).catch(() => {});
@@ -136,7 +150,14 @@ export default function SpeedTest() {
       },
       cooling ? 1000 : 5000,
     );
-    return () => window.clearInterval(t);
+    const onShow = () => {
+      if (!document.hidden) loadPre();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, [running, cooling, loadPre]);
 
   const chosen: SpeedMode = mode ?? pre?.suggested ?? "standard";
@@ -175,12 +196,25 @@ export default function SpeedTest() {
     document.querySelector('[data-find="speed-test"]')?.scrollIntoView({ block: "start" });
   }, []);
 
+  // The backend keeps the last finished test until the next run, so on opening
+  // the tab it may be old, or deleted since (then History no longer has it).
+  // It counts as "this test" only when it finished while the page was open or
+  // a few minutes ago.
+  const done =
+    status.state === "done" && (status.runId == null || !history || history.runs.some((r) => r.id === status.runId)) ? status : null;
+  const doneFresh = done != null && (heardDone || Date.now() / 1000 - done.result.at < FRESH_S);
+
   // Which result the page shows: one picked in History, else the test just
   // finished, else the newest saved one.
   let shown: Shown | null = null;
   const picked = selected != null ? history?.runs.find((r) => r.id === selected) : undefined;
   if (picked) shown = { result: picked.result, runId: picked.id, label: `Test from ${formatRelative(picked.result.at).toLowerCase()}` };
-  else if (status.state === "done") shown = { result: status.result, runId: status.runId, label: "This test" };
+  else if (done)
+    shown = {
+      result: done.result,
+      runId: done.runId,
+      label: doneFresh ? "This test" : `Last test, ${formatRelative(done.result.at).toLowerCase()}`,
+    };
   else if (!running && history?.runs[0]) {
     const r = history.runs[0];
     shown = { result: r.result, runId: r.id, label: `Last test, ${formatRelative(r.result.at).toLowerCase()}` };
@@ -206,7 +240,7 @@ export default function SpeedTest() {
           click Start, never on its own.
         </p>
 
-        <TestDial status={status} shown={running ? null : shown}>
+        <TestDial status={status} shown={running ? null : shown} fresh={doneFresh && shown?.result === done?.result}>
           <div className="grid min-w-0 flex-1 gap-1.5">
             {status.state === "running" ? (
               <>
@@ -272,7 +306,7 @@ function modeLine(pre: SpeedPreflight | null, mode: SpeedMode): string {
 }
 
 /** The dial, fed from the live test or the result on show. */
-function TestDial({ status, shown, children }: { status: SpeedStatus; shown: Shown | null; children: React.ReactNode }) {
+function TestDial({ status, shown, fresh, children }: { status: SpeedStatus; shown: Shown | null; fresh: boolean; children: React.ReactNode }) {
   if (status.state === "running") {
     const up = status.phase === "up";
     const pinging = status.phase === "prepare" || status.phase === "ping";
@@ -293,8 +327,6 @@ function TestDial({ status, shown, children }: { status: SpeedStatus; shown: Sho
     );
   }
   const r = shown?.result;
-  // The test just finished is on show (not one picked in History).
-  const fresh = status.state === "done" && shown != null && shown.result === status.result;
   return (
     <Dial
       value={r ? r.down6.mbps : 0}
