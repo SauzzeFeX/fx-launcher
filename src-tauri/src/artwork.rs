@@ -21,6 +21,15 @@ use crate::scanners::filters::names_match;
 
 const MAX_IMAGE_BYTES: usize = 15 * 1024 * 1024;
 
+/// A new cache file name for an item. The counter keeps two files written in
+/// the same millisecond (a cover and wide art, say) from sharing a name.
+fn cache_name(id: i64, ext: &str) -> String {
+    static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{id}-{millis}-{n}.{ext}")
+}
+
 /// Hosts we accept image URLs from (the picker sends URLs back from the UI).
 const ALLOWED_HOSTS: &[&str] = &[
     "shared.akamai.steamstatic.com",
@@ -186,7 +195,7 @@ impl Artwork {
         Ok(Self { client, art_dir, icon_dir })
     }
 
-    /// Downloads an image to `<art_dir>/<id>-<millis>.<ext>`. Rejects
+    /// Downloads an image to `<art_dir>/<id>-<millis>-<n>.<ext>`. Rejects
     /// non-image responses and oversized files.
     async fn download(&self, id: i64, url: &str) -> Result<PathBuf> {
         let resp = self.client.get(url).send().await?;
@@ -215,8 +224,7 @@ impl Artwork {
         if bytes.len() < 512 || !magic_ok(ext, &bytes) {
             return Err(anyhow!("not a valid image"));
         }
-        let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-        let dest = self.art_dir.join(format!("{id}-{millis}.{ext}"));
+        let dest = self.art_dir.join(cache_name(id, ext));
         tokio::fs::write(&dest, &bytes).await?;
         Ok(dest)
     }
@@ -331,8 +339,7 @@ impl Artwork {
         if !(2048..=MAX_IMAGE_BYTES).contains(&len) {
             return None; // tiny files are placeholders
         }
-        let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-        let dest = self.art_dir.join(format!("{id}-{millis}.jpg"));
+        let dest = self.art_dir.join(cache_name(id, "jpg"));
         std::fs::copy(&found, &dest).ok()?;
         Some(dest)
     }
@@ -500,8 +507,7 @@ impl Artwork {
         if len > MAX_IMAGE_BYTES {
             return Err(anyhow!("image too large (max 15 MB)"));
         }
-        let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-        let dest = self.art_dir.join(format!("{id}-{millis}.{ext}"));
+        let dest = self.art_dir.join(cache_name(id, &ext));
         std::fs::copy(src, &dest)?;
         Ok(dest)
     }

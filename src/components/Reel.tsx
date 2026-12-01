@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { ChevronDown, ChevronLeft, ChevronRight, CircleArrowDown, Layers, Loader2, Play, Star, Zap } from "lucide-react";
 import Cover from "./Cover";
@@ -27,29 +27,38 @@ export default function Reel({ items, warm }: { items: Item[]; warm: Map<number,
   const found = items.findIndex((i) => i.id === selected);
   const idx = found === -1 ? 0 : found;
   const item = items[idx];
-  // Scrubbing fires on every step; the hero follows when React has time, the strip at once.
-  const hero = useDeferredValue(item);
-  if (!item) return null;
+  const root = useRef<HTMLDivElement>(null);
 
   const pick = (i: number) => {
     const next = items[Math.max(0, Math.min(items.length - 1, i))];
     if (next) set({ selected: next.id });
   };
+
+  // Arrows move the reel when focus is in it or nowhere in particular (after a
+  // launch or a closed dialog), never while typing or inside a menu.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const t = e.target as HTMLElement;
+      if (t !== document.body && !root.current?.contains(t)) return;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t.isContentEditable) return;
+      const to = { ArrowLeft: idx - 1, ArrowRight: idx + 1, Home: 0, End: items.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      const next = items[Math.max(0, Math.min(items.length - 1, to))];
+      if (next) set({ selected: next.id });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [idx, items, set]);
+
+  if (!item) return null;
   const start = Math.floor(idx / FRAMES) * FRAMES;
   const strip = items.slice(start, start + FRAMES);
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      onKeyDown={(e) => {
-        if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey) return;
-        const to = { ArrowLeft: idx - 1, ArrowRight: idx + 1, Home: 0, End: items.length - 1 }[e.key];
-        if (to === undefined) return;
-        e.preventDefault();
-        pick(to);
-      }}
-    >
-      <Hero item={hero} warm={warm.get(hero.id)} />
+    <div ref={root} className="flex min-h-0 flex-1 flex-col">
+      <Hero item={item} warm={warm.get(item.id)} />
 
       <div className="grid shrink-0 grid-cols-[2rem_minmax(0,1fr)_2rem] items-center gap-2 pt-3">
         <button className="btn h-full justify-center !px-0" aria-label="Previous" disabled={idx === 0} onClick={() => pick(idx - 1)}>
@@ -115,6 +124,9 @@ function HeroArt({ item }: { item: Item }) {
 
 function Hero({ item, warm }: { item: Item; warm?: WarmHint["why"] }) {
   const motionOn = useMotionOn();
+  // Scrubbing fires on every step: the art follows when React has time; the
+  // title and buttons follow at once, so Play always means the selected item.
+  const art = useDeferredValue(item);
   const state = useStore((s) => s.launch[item.id]);
   const info = useStore((s) => s.info[item.id]);
   const set = useStore((s) => s.set);
@@ -138,13 +150,13 @@ function Hero({ item, warm }: { item: Item; warm?: WarmHint["why"] }) {
       className="relative isolate grid min-h-[220px] flex-1 items-end overflow-hidden rounded-xl bg-zinc-950 inner-line"
     >
       <motion.div
-        key={item.id}
+        key={art.id}
         className="absolute inset-0 -z-20"
         initial={motionOn ? { opacity: 0.5, scale: 1.013 } : false}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.22, ease: "easeOut" }}
       >
-        <HeroArt item={item} />
+        <HeroArt item={art} />
       </motion.div>
       {/* Copy stays legible over any art: dark from the left, and from the bottom. */}
       <div className="hero-shade pointer-events-none absolute inset-0 -z-10" />
@@ -161,7 +173,7 @@ function Hero({ item, warm }: { item: Item; warm?: WarmHint["why"] }) {
             </span>
           )}
         </div>
-        <h2 className="hero-title line-clamp-3 text-[clamp(2.25rem,6.4cqw,4.75rem)] text-[#fff4e4]">{item.name}</h2>
+        <h2 className="hero-title line-clamp-3 [@media(max-height:680px)]:line-clamp-2 text-[clamp(2.25rem,6.4cqw,4.75rem)] text-[#fff4e4]">{item.name}</h2>
         {meta && <p className="text-small text-zinc-300">{meta}</p>}
         {warm && <p className="text-small text-zinc-400">Warm-up: {WARM[warm]}. The first session after an update often stutters more.</p>}
         <div className="flex flex-wrap items-center gap-2">

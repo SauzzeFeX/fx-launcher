@@ -308,8 +308,14 @@ pub fn spawn_media_jobs(app: &AppHandle, ids: Vec<i64>, force_art: bool) {
                 }
                 if item.kind == "game" && (force_art || item.hero_path.is_none()) {
                     if let Some(p) = st.art.fetch_hero(&item, &key).await {
-                        st.art.discard(item.hero_path.as_deref());
-                        let _ = st.db.set_hero(id, Some(&p.to_string_lossy()));
+                        // Removed, or another job set wide art meanwhile: keep what's there.
+                        let now = st.db.get_item(id).ok().flatten();
+                        if now.is_none_or(|i| i.hero_path != item.hero_path) {
+                            st.art.discard(Some(&p.to_string_lossy()));
+                        } else {
+                            st.art.discard(item.hero_path.as_deref());
+                            let _ = st.db.set_hero(id, Some(&p.to_string_lossy()));
+                        }
                     }
                 }
                 if item.icon_path.is_none() {
