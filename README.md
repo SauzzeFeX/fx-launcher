@@ -23,7 +23,7 @@
 FX Launcher puts your **Steam, Battle.net and Epic** games, plus any app you like, in one fast library. It's small, starts quickly, and measures how your games actually run while you play, so you can tell whether a change made things better or worse.
 
 <p align="center">
-  <a href="https://sauzzefex.github.io/fx-launcher/"><img src=".github/assets/demo.gif" alt="A tour of FX Launcher: the library reel, search, a PC check, a game session report, Debloat, the disk space map and the Appearance page." width="100%"></a>
+  <a href="https://sauzzefex.github.io/fx-launcher/"><img src=".github/assets/demo.gif" alt="A tour of FX Launcher: the library reel, search, a PC check, a game session report, Debloat, the disk space map, a speed test, game server status, and search jumping to the Performance Mode setting on the Appearance page." width="100%"></a>
   <br><sub>Invented games and data. <a href="https://sauzzefex.github.io/fx-launcher/"><b>Try it in your browser</b></a>: the real interface, nothing installed.</sub>
 </p>
 

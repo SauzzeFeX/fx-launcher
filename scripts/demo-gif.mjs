@@ -22,7 +22,9 @@ const scenes = [
   [`state=healthy&view=optimizer&tab=sessions&report=101&expand=details${T}`, [["wait", 1800], ["scroll", 520], ["wait", 1400]]],
   [`state=healthy&view=module:debloat${T}`, [["wait", 2400]]],
   [`state=healthy&view=module:space&tab=map${T}`, [["wait", 2400]]],
-  [`state=healthy&view=all${T}`, [["wait", 300], ["click", "Appearance"], ["wait", 2600]]],
+  [`state=learning&view=optimizer&tab=network&scroll=speed-test${T}`, [["wait", 1800], ["scroll", 360], ["wait", 1400]]],
+  [`state=healthy&view=optimizer&tab=servers${T}`, [["wait", 2200]]],
+  [`state=healthy&view=all${T}`, [["wait", 300], ["click", "Find a game"], ["wait", 400], ["type", "performance mode"], ["wait", 1200], ["key", "Enter"], ["wait", 2600]]],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,7 +84,7 @@ async function step([kind, arg]) {
     return;
   }
   if (kind === "key") {
-    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: arg, code: arg, windowsVirtualKeyCode: arg === "Escape" ? 27 : 0 });
+    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: arg, code: arg, windowsVirtualKeyCode: { Escape: 27, Enter: 13 }[arg] ?? 0 });
     return;
   }
   if (kind === "scroll") {
