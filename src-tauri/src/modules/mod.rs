@@ -7,6 +7,7 @@ pub mod health;
 pub mod optimizer;
 pub mod perfcheck;
 pub mod proof;
+pub mod wifihold;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,7 +34,7 @@ const PENDING_PREFIX: &str = "pending_revert:";
 
 impl HookRegistry {
     pub fn new() -> Self {
-        Self { hooks: vec![Arc::new(optimizer::Optimizer)] }
+        Self { hooks: vec![Arc::new(optimizer::Optimizer), Arc::new(wifihold::ScanHold)] }
     }
 
     /// Runs every hook's before-launch step and persists the revert state.

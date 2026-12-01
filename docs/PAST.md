@@ -2,6 +2,24 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## W4 Wi-Fi scan hold, plus a Wi-Fi log players can share (2026-11-30)
+- `modules/wifihold.rs`, a launch hook (`ScanHold`). Off by default (`OptimizerConfig.wifi_scan_hold`, a per-PC setting). When a boosted game that isn't Strict starts while internet traffic goes over Wi-Fi, FX opens its own WLAN handle, sets `background_scan_enabled` to FALSE and reads it back. No admin needed. Games running at once share one hold, and it ends when the last of them closes.
+- Rollback: Windows ends the hold by itself when FX's handle closes (FX exits or crashes) and when Wi-Fi disconnects. FX also lets go when:
+  - a Strict game starts;
+  - internet traffic moves off that adapter;
+  - the once-a-second read-back shows searches back on, or can't be read;
+  - the player turns the setting off (kill switch, immediate);
+  - FX exits.
+
+  After letting go, it doesn't hold again until the next launch. If Windows refuses, FX doesn't try again until it restarts.
+- Strict games: never held (user decision). `process_manager` tells the hold about every launch, boosted or not (`game_starting` / `game_ended`), so a Strict game ends any hold and blocks new ones while it runs. A Strict game FX can't track counts as running until FX restarts. Strict games started outside FX aren't seen.
+- Logging: every apply, skip, failure and revert goes to Changes. A mid-game lapse is logged when the game closes, with the time it happened. A crash replay (state from an earlier FX run, told apart by a run id) only logs; it never touches a live hold.
+- Evidence: `Sample.scan_hold` (per game, so a hold for another game doesn't count) → `Stats.wifi_hold_s`. **Save Wi-Fi log** (Performance → Network) writes `fx-wifi-log.json` to a place the player picks: per Wi-Fi session, the day, "game N", the policy, the session summary, Wi-Fi and connection numbers, scan shadow and hold seconds; once per file, the FX version, the Windows build (digits and dots only) and the hold setting. No network, adapter, game or hardware names, and no paths. The live card shows "Wi-Fi logging on" / "Wi-Fi scans held"; the Network tab says whether logging is on.
+- Rule in the code: no Wi-Fi call runs while the hold's lock is held (they can stall), and handles are closed outside it. The hold's own handle never trips the shared Wi-Fi access-denied latch (`wifi::connected_quiet`).
+- Tests: `holds_only_for_boosted_standard_games_on_wifi`, the three Wi-Fi log tests (allowlist and leak check, Windows build shape, UTC days), and an ignored live test. **Not verified live on this PC:** it uses Ethernet with the Wi-Fi radio off, and W0 showed the API works. Whether the hold helps is unproven; logs from players decide that (W5).
+- Review (Sonnet) fixes: Strict games launched without boost were invisible to the hook; a Strict game FX couldn't track was forgotten at once; Wi-Fi calls ran under the lock, so a stalled driver could delay the kill switch; the per-session hold flag was global; the hold could trip the shared access-denied latch; a failure to open Wi-Fi blocked retries for the whole run; exit-time wording said "the game closed" when FX closed. Left as is: a lapse is logged when the game closes, so a crash in between loses the reason (the replay says FX closed).
+- Second review (Sonnet) fixes: the kill switch could lose to a hold being applied at that moment; two launches at once could each open a handle, and closing the spare one might end the other's hold; a sharer's close wasn't logged; a folder scan ran under the lock; a failed read-back counted as a refusal; a race on the "held" flag. Left as is: the end of a hold can wait for the watcher's current check (one Wi-Fi call) to finish; if a launch session thread panics, its hold stays until Wi-Fi changes or FX exits, and a Strict game stays counted (the safe side).
+
 ## W3 Wi-Fi searches vs waits for game data, shadow only (2026-11-30)
 - `perfcheck::scan_shadow` → `Stats.wifi_scan_shadow` (`ScanShadow`: seconds, stall seconds, searches, searches inside a stall). Counts only counted seconds that have both Wi-Fi readings (W1 gives them only when traffic goes over Wi-Fi) and the network lane. A stall is a wait for game data of 250 ms or more (first guess); it is reported in the second it ended, so it covers back to its start, plus 1 s either side for batching.
 - Stored in the report, not shown, nothing acts on it, not in the upload schema (leak test covers it). Per PC, not per network: FX reads no network identifier.

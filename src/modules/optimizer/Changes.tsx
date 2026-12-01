@@ -148,6 +148,7 @@ const ACTION_LABEL: Record<string, string> = {
   wow_addon_install: "FX addon installed",
   wow_addon_update: "FX addon updated",
   wow_addon_remove: "FX addon removed",
+  wifi_scan_hold: "Wi-Fi scan hold",
 };
 /** PC health fixes by id (see fix_why in interventions.rs). */
 const FIX_LABEL: Record<string, string> = {

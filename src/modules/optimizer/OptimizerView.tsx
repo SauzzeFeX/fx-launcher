@@ -13,6 +13,7 @@ import {
   Stethoscope,
   Terminal,
   Wand2,
+  Wifi,
   Zap,
 } from "lucide-react";
 import { Collapse, Disclosure, LoadError, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
@@ -193,6 +194,8 @@ export default function OptimizerView() {
             checkDisabled={scanning || perfRunning}
             checkBlocked={checkBlocked}
             handlers={{ busy: busyFix, onFix: applyFix, onUndo: undoFix, onLink: openLink }}
+            config={config}
+            persist={persist}
           />
         )}
         {tab === "health" && (
@@ -306,6 +309,8 @@ function NetworkPanel({
   checkDisabled,
   checkBlocked,
   handlers,
+  config,
+  persist,
 }: {
   check: HealthCheck | null;
   scanning: boolean;
@@ -313,7 +318,24 @@ function NetworkPanel({
   checkDisabled: boolean;
   checkBlocked: string | null;
   handlers: CardHandlers;
+  config: OptimizerConfig | null;
+  persist: (next: OptimizerConfig) => void;
 }) {
+  const toast = useStore((s) => s.toast);
+  const measuring = useStore((s) => s.settings.measureGames);
+  const loggingNow = useStore((s) => s.perfLive?.wifi === true);
+  const [saving, setSaving] = useState(false);
+  const saveLog = async () => {
+    setSaving(true);
+    try {
+      const n = await api.wifiLogSave();
+      if (n != null) toast(`Wi-Fi log saved (${n} session${n === 1 ? "" : "s"}).`, "info");
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
   const version = useStore((s) => s.perfVersion);
   const [reports, setReports] = useState<PerfReport[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -339,7 +361,35 @@ function NetworkPanel({
           </div>
         )}
       </Section>
+      {config && (
+        <Section title="Wi-Fi scan hold">
+          <Toggle
+            checked={config.wifiScanHold}
+            onChange={(v) => persist({ ...config, wifiScanHold: v })}
+            icon={<Wifi size={16} className="text-accent2-300" />}
+            label="Pause Wi-Fi network searches while playing"
+            detail="Windows searches for Wi-Fi networks in the background, which can cause regular lag spikes. When a boosted game starts over Wi-Fi, FX pauses those searches and turns them back on when the game closes, when Wi-Fi disconnects, or when you switch this off. Never used while a Strict game (anti-cheat) started from FX is running. Whether it helps isn't proven yet: the Wi-Fi log below records sessions with and without it."
+          />
+        </Section>
+      )}
       <Section title="Wi-Fi while you played">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
+          <span className="min-w-0 flex-1 text-body text-zinc-400">
+            <span className="text-zinc-200">Wi-Fi logging is {measuring ? "on" : "off"}.</span>{" "}
+            {loggingNow
+              ? "Recording this game's Wi-Fi now."
+              : measuring
+                ? "Games you play over Wi-Fi are recorded while FX measures them."
+                : "Turn on \"Measure my games while I play\" in Sessions to record games played over Wi-Fi."}
+            <span className="block text-small text-zinc-500">
+              The log holds numbers only: signal, resends, network searches, the game's connection, and whether searches were paused. No network
+              name, location or game names. FX never sends it; you choose who gets it.
+            </span>
+          </span>
+          <button className="btn !py-1 text-small" onClick={saveLog} disabled={saving || onWifi.length === 0}>
+            {saving ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} />} Save Wi-Fi log
+          </button>
+        </div>
         {err ? (
           <LoadError what="your sessions" error={err} />
         ) : onWifi.length === 0 ? (
@@ -355,6 +405,7 @@ function NetworkPanel({
                 s.wifiSignal != null ? `${signalWord(s.wifiSignal)} signal (${Math.round(s.wifiSignal)} dBm)` : null,
                 s.wifiRetry != null ? `${Math.round(s.wifiRetry)}% resent` : null,
                 s.wifiSearches === 0 ? "no network searches" : `searched ${s.wifiSearches === 1 ? "once" : `${s.wifiSearches} times`}`,
+                s.wifiHoldS ? `searches paused ${Math.max(1, Math.round(s.wifiHoldS / 60))} min` : null,
               ].filter(Boolean);
               return (
                 <div key={r.id} className="flex items-baseline gap-3 px-4 py-2.5 text-body">

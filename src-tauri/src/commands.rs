@@ -469,6 +469,10 @@ Only allow commands you wrote or trust.",
     let mut c = config;
     c.command_timeout_secs = c.command_timeout_secs.clamp(5, 600);
     optimizer::save_config(&state.db, &c).map_err(err)?;
+    // The scan hold's off switch takes effect at once, not at the game's exit.
+    if !c.wifi_scan_hold {
+        crate::modules::wifihold::turn_off(&state.db);
+    }
     Ok(c)
 }
 
@@ -658,6 +662,29 @@ pub fn perf_status() -> Option<LiveStatus> {
 #[tauri::command]
 pub fn perf_reports(state: State<'_, AppState>) -> CmdResult<Vec<Report>> {
     perfcheck::reports(&state).map_err(err)
+}
+
+/// Saves the Wi-Fi log (sessions played over Wi-Fi, numbers only) where the
+/// player picks. Returns how many sessions it holds, or None if cancelled.
+#[tauri::command]
+pub async fn wifi_log_save(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Option<usize>> {
+    use tauri_plugin_dialog::DialogExt;
+    let reports = perfcheck::reports(&state).map_err(err)?;
+    let mut policies = std::collections::HashMap::new();
+    for r in reports.iter().filter(|r| r.stats.wifi_searches.is_some()) {
+        policies.entry(r.item_id).or_insert_with(|| state.db.get_item(r.item_id).ok().flatten().map(|i| crate::compat::assess(&i).policy));
+    }
+    let log = perfcheck::schema::wifi_log(&reports, |id| policies.get(&id).copied().flatten(), optimizer::load_config(&state.db).wifi_scan_hold);
+    if log.sessions.is_empty() {
+        return Err("No game sessions over Wi-Fi yet. Play a game over Wi-Fi with \"Measure my games while I play\" on, then try again.".into());
+    }
+    let Some(path) = app.dialog().file().set_file_name("fx-wifi-log.json").add_filter("Wi-Fi log", &["json"]).blocking_save_file() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(err)?;
+    let text = serde_json::to_string_pretty(&log).map_err(err)?;
+    std::fs::write(&path, text).map_err(err)?;
+    Ok(Some(log.sessions.len()))
 }
 
 /// Each measured game's normal range, or how many sessions are still needed.

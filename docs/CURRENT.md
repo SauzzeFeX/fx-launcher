@@ -9,7 +9,7 @@ Three files:
 - **Active:** the approved work queue below (performance, Wi-Fi and GUI tracks).
 - **Waiting on real play:** 3 usable WoW sessions at one settings group for the noise floor (frame-count version 3; WoW restarts at 0), then the WoW stutter plan below.
 - **Next user action:** none required. With "Measure my games while I play" on, normal play started from FX or the dock teaches each game's normal range. Optional: one session with the Origami dock showing ("Hide in game" off) for the dock present-mode gate.
-- **Waiting on the user:** confirm the Fable plan in FUTURE.md ("Proposed plan: ideas + GUI pass"); decide whether the Wi-Fi scan hold applies to Strict games (before W4).
+- **Waiting on the user:** nothing. Decided 2026-11-30: Fable plan approved (after W4, in its phase order); no Wi-Fi scan hold for Strict games; the hold setting stays per PC (no network identifier); build W4 without local evidence, plus a Wi-Fi log other users can save and send.
 
 ## Rules
 - Never launch games. Never write to game folders, except the WoW companion addon when the user clicks (see Compatibility policy).
@@ -77,7 +77,11 @@ Three files:
   - **Not approved (decide later):**
     - widening `OpenProcess` to non-game processes (background restraint, CPU-set herding);
     - every item marked optional.
-  - **Open, decide before W4:** whether the Wi-Fi scan hold applies to Strict games, as the power plan does.
+  - **Wi-Fi scan hold (decided 2026-11-30):**
+    - Standard games only; skipped for Strict games, and the skip is logged.
+    - One setting per PC; FX never stores which network it was on.
+    - Built without local evidence. Other players can save a Wi-Fi log (numbers only: no network, game or PC names) and send it to the developer; it shows when Wi-Fi is being logged.
+    - The Fable plan in FUTURE.md is approved; it runs after W4, phase by phase.
 - **Innovation:** the user wants FX ahead of its time. Look for innovative ideas while working and present them when the queue is done.
 
 ## Work queue (approved 2026-11-30)
@@ -101,7 +105,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W0 | Wi-Fi self-test: non-admin scan hold set/readback, revert on handle close, scans stop | done | Passed at medium integrity, 2026-11-30. See PAST.md |
 | W2 | Stall/RTT lane | done | See PAST.md. TCP/IP events only (Kernel-Network needs admin). Shows round trip, longest wait for game data and resends; display only. Not yet seen in a real game session |
 | W3 | Per-network shadow analysis (scans vs stalls) | built; evidence gate unmet | See PAST.md. Each report stores, unseen, how many Wi-Fi searches fell inside waits for game data versus how much of the session such waits covered. Per PC, not per network: telling networks apart needs a network identifier, which FX doesn't read (open question for the user). Evidence needs real play over Wi-Fi |
-| W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | blocked | W0 passed. Waits on W3 evidence and the Strict decision. Recommended default: don't hold scans for Strict games (same caution as the user's commands); offer it for Standard games only. No hold code built |
+| W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | done | Standard games only. Built without local evidence and not verified live here (Ethernet); **Save Wi-Fi log** collects evidence from players. See PAST.md |
 | W5 | Network judge | blocked | After W4 |
 | D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | done | See PAST.md. The cause was FX's Performance Mode being on (by design it cuts the animations); turn it off for the full fly-away and hover. Frame-loop costs fixed; not measured by eye here |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |

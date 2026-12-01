@@ -142,6 +142,8 @@ export interface OptimizerConfig {
   afterCommand: string;
   scanCommand: string;
   commandTimeoutSecs: number;
+  /** Pause background Wi-Fi searches while a boosted Standard game plays over Wi-Fi. */
+  wifiScanHold: boolean;
 }
 
 export type HealthStatus = "critical" | "warn" | "good" | "info";
@@ -185,6 +187,10 @@ export interface PerfLive {
   fps: number | null;
   /** Measuring in the background during normal play. */
   auto: boolean;
+  /** Wi-Fi readings are being recorded right now. */
+  wifi: boolean;
+  /** The Wi-Fi scan hold is on right now. */
+  scanHold: boolean;
 }
 
 export interface PerfDone {
@@ -365,6 +371,8 @@ export interface PerfReport {
     wifiRetry?: number | null;
     /** Network searches Wi-Fi finished while playing; absent when not on Wi-Fi. */
     wifiSearches?: number | null;
+    /** Counted seconds on Wi-Fi with the scan hold on; absent when not on Wi-Fi. */
+    wifiHoldS?: number | null;
     /** Typical round-trip time of the game's connections, ms. */
     netRttMs?: number | null;
     /** Longest wait between two pieces of data reaching the game, ms. */
@@ -538,6 +546,8 @@ export const api = {
   perfStop: () => invoke<void>("perf_stop"),
   perfStatus: () => invoke<PerfLive | null>("perf_status"),
   perfReports: () => invoke<PerfReport[]>("perf_reports"),
+  /** Saves the Wi-Fi log where the player picks: the number of sessions, or null if cancelled. */
+  wifiLogSave: () => invoke<number | null>("wifi_log_save"),
   perfDeleteReport: (id: number) => invoke<void>("perf_delete_report", { id }),
   perfBaselines: () => invoke<Baseline[]>("perf_baselines"),
   wowAddonStatus: () => invoke<WowAddonStatus[]>("wow_addon_status"),

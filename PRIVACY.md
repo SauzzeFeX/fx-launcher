@@ -25,7 +25,7 @@ If you used the app when it was called NexusLaunch, the old folder `%APPDATA%\co
 - Frame timing, and CPU, GPU, memory and disk load, second by second.
 - The names of your processor and graphics card, the graphics driver version, the display mode, the power plan and the Windows build.
 - The file names, sizes and modified times of the game's programs, so FX can notice a game update. Folder names are not kept.
-- Wi-Fi signal strength, resends and background scans, when you are on Wi-Fi. FX does not read the network name or the access point, and does not list nearby networks.
+- Wi-Fi signal strength, resends and background scans, when you are on Wi-Fi, and how long the Wi-Fi scan hold was on. FX does not read the network name or the access point, and does not list nearby networks.
 - For the game's own network connections, second by second: the round-trip time, how often data had to be resent, and the longest wait for incoming data. FX reads these from Windows' built-in event tracing. It uses the connection details only to tell which connections belong to the game, and does not keep addresses, ports or any data the game sent or received.
 - Which programs from a fixed list (overlays, capture tools, lighting and wallpaper apps) ran beside the game for a minute or more.
 - For the session's worst stutters: the name of the busiest other program in that second.
@@ -60,7 +60,20 @@ The installer may download Microsoft's WebView2 runtime from Microsoft if your P
 ## What FX Launcher does not do
 
 - It sends no performance data, session reports, process lists, network or Wi-Fi readings, file paths or hardware details to anyone, including this project.
-- The code contains a draft format for a future, opt-in "share a summary" feature. Nothing writes, exports or sends it today.
+
+## The Wi-Fi log
+
+**Save Wi-Fi log** (Performance → Network) writes a file only when you click it, to the place you pick. FX does not send it; you decide whether to send it to anyone. For each game session played over Wi-Fi it holds:
+- the day (not the time), "game 1", "game 2" and so on instead of game names, and whether the game counts as Standard or Strict;
+- the session summary: verdict, minutes, load averages, frame rates, stutters per minute, present mode and FX's own processor use;
+- Wi-Fi signal, resends and background scans, how many scans landed inside waits for game data, and how long the scan hold was on;
+- the game's connection: typical round-trip time, longest wait for data, and resends.
+
+Once per file: the FX version, the Windows build, and whether the scan hold setting is on. It never holds the network name, access point, adapter name, location, addresses, file paths, hardware names or game names.
+
+## The Wi-Fi scan hold
+
+Off by default. When you turn it on, and a boosted game that isn't Strict starts while your internet goes over Wi-Fi, FX asks Windows to pause background Wi-Fi network scans until the game closes. It needs no admin and changes nothing permanently: FX lets go when the game closes, when Wi-Fi disconnects, when a Strict game starts from FX or when you turn the setting off, and Windows undoes it by itself if FX closes. Each change is listed under Performance → Changes.
 
 ## The WoW companion addon
 

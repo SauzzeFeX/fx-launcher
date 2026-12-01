@@ -215,6 +215,12 @@ function LiveCard({ live }: { live: PerfLive }) {
             {live.auto ? "Measuring" : "Checking"} {live.game}
           </div>
           <div className="text-body text-zinc-400">{status}</div>
+          {live.wifi && (
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              <Chip>Wi-Fi logging on</Chip>
+              {live.scanHold && <Chip>Wi-Fi scans held</Chip>}
+            </div>
+          )}
         </div>
         <button className="btn !py-1 text-small" onClick={finish} disabled={stopping}>
           {stopping ? <Loader2 size={13} className="animate-spin" /> : <Square size={12} />} {live.auto ? "Stop measuring" : "Finish check"}

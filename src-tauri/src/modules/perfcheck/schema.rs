@@ -1,14 +1,19 @@
-//! The shape a session summary would take if the user ever opts in to sharing
-//! it. Nothing writes, exports or sends this yet: it exists so the privacy
-//! boundary is fixed and tested before any sharing feature is built.
+//! What a session may look like when it leaves the PC. FX never sends it:
+//! the player saves the Wi-Fi log to a file and decides whether to send it.
 //!
-//! Only numbers and values from closed lists. No game name, no paths, no
-//! hardware names, no timestamps, no ids, no free text.
-#![cfg_attr(not(test), allow(dead_code))]
+//! `SessionSummary`: only numbers and values from closed lists. No game name,
+//! no paths, no hardware names, no timestamps, no ids, no free text.
+//!
+//! `WifiLog` (W4 evidence) adds, per Wi-Fi session, the Wi-Fi and connection
+//! numbers, how long the scan hold was on, the day (not the time), the game's
+//! policy, and "game 1", "game 2"… instead of names. Once per log: the FX
+//! version, the Windows build and the hold setting. Never the network name,
+//! access point, adapter, location or addresses.
 
 use serde::Serialize;
 
-use super::{frames, Report};
+use super::{frames, Report, ScanShadow};
+use crate::compat::Policy;
 
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -78,6 +83,95 @@ pub fn summarize(r: &Report) -> SessionSummary {
         avg_hard_faults: s.avg_hard_faults,
         fx_cpu: s.fx_cpu,
     }
+}
+
+pub const WIFI_LOG_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiLog {
+    pub format: &'static str,
+    pub version: u32,
+    pub fx: &'static str,
+    /// Windows build, e.g. "26200.7171" (digits and dots only).
+    pub windows: Option<String>,
+    /// Whether the scan hold setting is on now.
+    pub hold_setting: bool,
+    pub sessions: Vec<WifiSession>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiSession {
+    /// "2026-11-30" (UTC), never the time.
+    pub day: String,
+    /// "game 1", "game 2"… in the order the games first appear in this log.
+    pub game: String,
+    /// "standard" | "strict"
+    pub policy: &'static str,
+    #[serde(flatten)]
+    pub summary: SessionSummary,
+    pub wifi_signal: Option<f32>,
+    pub wifi_retry: Option<f32>,
+    pub wifi_searches: Option<u32>,
+    /// Counted seconds with the scan hold on.
+    pub hold_s: Option<u32>,
+    pub scan_shadow: Option<ScanShadow>,
+    pub net_rtt_ms: Option<f32>,
+    pub net_pause_ms: Option<u32>,
+    pub net_resends: Option<u32>,
+}
+
+/// "YYYY-MM-DD" for a unix time, UTC (Howard Hinnant's civil_from_days).
+fn day(unix: i64) -> String {
+    let z = unix.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + (m <= 2) as i64)
+}
+
+/// The sessions played over Wi-Fi, oldest first. `policy` gives a game's
+/// policy now (None: the game was removed, counted as standard).
+pub fn wifi_log(reports: &[Report], policy: impl Fn(i64) -> Option<Policy>, hold_setting: bool) -> WifiLog {
+    let mut on_wifi: Vec<&Report> = reports.iter().filter(|r| r.stats.wifi_searches.is_some()).collect();
+    on_wifi.sort_by_key(|r| r.created_at);
+    let mut games: Vec<i64> = Vec::new();
+    let sessions = on_wifi
+        .iter()
+        .map(|r| {
+            let n = games.iter().position(|&g| g == r.item_id).unwrap_or_else(|| {
+                games.push(r.item_id);
+                games.len() - 1
+            });
+            let s = &r.stats;
+            WifiSession {
+                day: day(r.created_at),
+                game: format!("game {}", n + 1),
+                policy: if policy(r.item_id) == Some(Policy::Strict) { "strict" } else { "standard" },
+                summary: summarize(r),
+                wifi_signal: s.wifi_signal,
+                wifi_retry: s.wifi_retry,
+                wifi_searches: s.wifi_searches,
+                hold_s: s.wifi_hold_s,
+                scan_shadow: s.wifi_scan_shadow,
+                net_rtt_ms: s.net_rtt_ms,
+                net_pause_ms: s.net_pause_ms,
+                net_resends: s.net_resends,
+            }
+        })
+        .collect();
+    let windows = reports
+        .iter()
+        .max_by_key(|r| r.created_at)
+        .and_then(|r| r.fingerprint.as_ref())
+        .map(|f| f.windows.clone())
+        .filter(|w| !w.is_empty() && w.len() <= 20 && w.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    WifiLog { format: "fx-wifi-log", version: WIFI_LOG_VERSION, fx: env!("CARGO_PKG_VERSION"), windows, hold_setting, sessions }
 }
 
 #[cfg(test)]
@@ -172,5 +266,51 @@ mod tests {
         let s = summarize(&report("x", "C:\\leak", "C:\\leak"));
         assert_eq!(s.verdict, "unknown");
         assert_eq!(s.present_mode, None);
+    }
+
+    #[test]
+    fn wifi_log_keeps_numbers_and_drops_names() {
+        let secret = r"C:\Users\someone\Games\SecretGame\game.exe";
+        let mut a = report(secret, "gpu", "Hardware: Independent Flip");
+        a.stats.wifi_hold_s = Some(1234);
+        let mut wired = report(secret, "gpu", "x");
+        wired.stats.wifi_searches = None;
+        let mut b = report("OtherGame", "cpu", "x");
+        (b.item_id, b.created_at) = (8, 1_600_000_000);
+        let log = wifi_log(&[a, wired, b], |id| (id == 7).then_some(Policy::Strict), true);
+        assert_eq!(log.sessions.len(), 2, "the wired session is left out");
+        let json = serde_json::to_value(&log).unwrap();
+        let text = json.to_string();
+        for bad in ["someone", "SecretGame", "OtherGame", "Users", "1700000000", "1600000000", "\"42\"", ":42,", ":7,", ":8,", "Discord", "graphicsviewdistance"] {
+            assert!(!text.contains(bad), "{bad} leaked: {text}");
+        }
+        // Oldest first, named by order of appearance, with each game's policy.
+        let s = &json["sessions"];
+        assert_eq!((s[0]["day"].as_str(), s[0]["game"].as_str(), s[0]["policy"].as_str()), (Some("2020-09-13"), Some("game 1"), Some("standard")));
+        assert_eq!((s[1]["day"].as_str(), s[1]["game"].as_str(), s[1]["policy"].as_str()), (Some("2023-11-14"), Some("game 2"), Some("strict")));
+        assert_eq!(s[1]["holdS"], 1234);
+        assert_eq!(s[1]["wifiSearches"], 4321);
+        assert_eq!(s[1]["scanShadow"]["scansInStall"], 2909);
+        assert_eq!(json["windows"], "26200.7171");
+        assert_eq!(json["holdSetting"], true);
+        // Session keys: the upload summary's plus a fixed Wi-Fi set.
+        let wifi_keys = ["day", "game", "policy", "wifiSignal", "wifiRetry", "wifiSearches", "holdS", "scanShadow", "netRttMs", "netPauseMs", "netResends"];
+        for k in s[1].as_object().unwrap().keys() {
+            assert!(ALLOWED.contains(&k.as_str()) || wifi_keys.contains(&k.as_str()), "key {k} is not on the allowlist");
+        }
+    }
+
+    #[test]
+    fn wifi_log_windows_build_must_look_like_one() {
+        let mut r = report("x", "gpu", "x");
+        r.fingerprint = Some(crate::modules::proof::Fingerprint { windows: r"C:\leak".into(), ..Default::default() });
+        assert_eq!(wifi_log(&[r], |_| None, false).windows, None);
+    }
+
+    #[test]
+    fn days_are_utc_calendar_dates() {
+        assert_eq!(day(0), "1970-01-01");
+        assert_eq!(day(951_782_400), "2000-02-29");
+        assert_eq!(day(1_798_761_599), "2026-12-31");
     }
 }

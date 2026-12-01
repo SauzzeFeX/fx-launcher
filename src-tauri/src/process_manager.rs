@@ -83,6 +83,8 @@ impl Drop for SessionGuard {
 fn run_session(app: &AppHandle, item: Item) {
     let st = app.state::<AppState>();
     let mut hook_states = HashMap::new();
+    // Every launch, boosted or not: a Strict game ends the Wi-Fi scan hold.
+    crate::modules::wifihold::game_starting(&item);
     if item.optimize_on_launch {
         emit(app, item.id, "optimizing", None);
         let (states, errors) = st.hooks.before_launch(&st.db, &item);
@@ -108,6 +110,7 @@ fn run_session(app: &AppHandle, item: Item) {
         Err(e) => {
             crate::modules::perfcheck::launch_failed(item.id, &format!("{} couldn't be started: {e}", item.name));
             let mut msg = format!("Launch failed: {e}");
+            crate::modules::wifihold::game_ended(item.id, true);
             if !hook_states.is_empty() {
                 let errs = st.hooks.after_exit(&st.db, item.id, Some(&item), &hook_states);
                 if !errs.is_empty() {
@@ -144,6 +147,7 @@ fn run_session(app: &AppHandle, item: Item) {
         message = Some("This item can't be tracked (no install folder), so playtime isn't recorded.".into());
     }
 
+    crate::modules::wifihold::game_ended(item.id, state == "exited");
     if !hook_states.is_empty() {
         let errs = st.hooks.after_exit(&st.db, item.id, Some(&item), &hook_states);
         if !errs.is_empty() {

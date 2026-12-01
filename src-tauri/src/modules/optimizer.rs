@@ -61,6 +61,8 @@ pub struct OptimizerConfig {
     /// Command line for the "Run external scan" button.
     pub scan_command: String,
     pub command_timeout_secs: u64,
+    /// Pause background Wi-Fi searches while a boosted Standard game runs (W4).
+    pub wifi_scan_hold: bool,
 }
 
 impl Default for OptimizerConfig {
@@ -71,6 +73,7 @@ impl Default for OptimizerConfig {
             after_command: String::new(),
             scan_command: String::new(),
             command_timeout_secs: 60,
+            wifi_scan_hold: false,
         }
     }
 }

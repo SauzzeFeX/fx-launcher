@@ -84,6 +84,8 @@ pub struct Sample {
     pub wifi: Option<crate::wifi::Second>,
     /// The game's own connections (netlane). None when the lane is off.
     pub net: Option<crate::netlane::Second>,
+    /// The Wi-Fi scan hold was on this second (read back by `wifihold`).
+    pub scan_hold: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,6 +381,9 @@ pub struct Stats {
     /// W3 shadow record: Wi-Fi searches against waits for game data. Not shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wifi_scan_shadow: Option<ScanShadow>,
+    /// Counted seconds on Wi-Fi with the scan hold on; None when not on Wi-Fi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wifi_hold_s: Option<u32>,
     /// Frame stats by kind of moment; empty in older reports. Shown only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regimes: Vec<Regime>,
@@ -671,6 +676,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         net_pause_ms: chosen.iter().filter_map(|s| s.net?.gap_ms).max(),
         net_resends: chosen.iter().filter_map(|s| s.net?.resends).reduce(|a, b| a + b),
         wifi_scan_shadow: scan_shadow(samples, &counted),
+        wifi_hold_s: chosen.iter().any(|s| s.wifi.is_some()).then(|| chosen.iter().filter(|s| s.wifi.is_some() && s.scan_hold).count() as u32),
     };
 
     let mut findings = Vec::new();
@@ -1037,6 +1043,10 @@ pub struct LiveStatus {
     pub fps: Option<f32>,
     /// Measuring in the background during normal play.
     pub auto: bool,
+    /// Wi-Fi readings are being recorded this second.
+    pub wifi: bool,
+    /// The Wi-Fi scan hold is on.
+    pub scan_hold: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1550,6 +1560,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
             wifi_at = Some(now);
         }
         s.wifi = wifi.as_mut().and_then(|p| p.read());
+        s.scan_hold = s.wifi.is_some() && super::wifihold::held_for(ctx.item_id);
         s.net = lane.as_ref().and_then(|l| l.read());
         s.frames = tap.drain(&alive);
         s.pres = std::mem::take(&mut tap.presented);
@@ -1593,6 +1604,8 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
             l.in_front = s.in_front;
             l.idle = s.idle;
             l.fps = frames::fps_of(&recent.iter().flatten().copied().collect::<Vec<u16>>()).map(|f| f.round());
+            l.wifi = s.wifi.is_some();
+            l.scan_hold = s.scan_hold;
         });
         maybe_emit_live(app, act, &mut live_at);
 

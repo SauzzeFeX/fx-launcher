@@ -66,7 +66,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
   <tr>
     <td valign="top">
       <h3>📶 Network sensing</h3>
-      Wi-Fi signal, resends and background scans go on the session timeline, along with the game's own connection: round trip, longest wait for game data, and resent data. You can see whether a stutter came from your PC or from the network. FX only watches: it changes no network settings, and it keeps numbers only, with no addresses or packet contents.
+      Wi-Fi signal, resends and background scans go on the session timeline, along with the game's own connection: round trip, longest wait for game data, and resent data. You can see whether a stutter came from your PC or from the network. FX only watches, apart from the opt-in Wi-Fi scan hold below, and it keeps numbers only, with no addresses or packet contents.
     </td>
     <td valign="top">
       <h3>🧩 WoW companion addon (optional)</h3>
@@ -132,7 +132,7 @@ Only games started from FX or the dock are measured. Measuring is opt-in and FX 
 ## Roadmap
 
 <p align="center">
-  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls gathering evidence; the scan hold waits on it; network judge planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
+  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls gathering evidence; the scan hold built and gathering evidence; network judge planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
 </p>
 
 FX grows in four tracks. Each step is built, tested and reviewed on its own, and anything that changes your PC has to prove it's safe before it ships. Open a track below to see what each step does and why it matters. The full working record is in [`docs/CURRENT.md`](docs/CURRENT.md).
@@ -163,7 +163,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 | ✅ | **Connection lane** | Reads round-trip time, resends and pauses in incoming data for the game's own connections, using Windows' built-in event tracing, without admin. Numbers only: no addresses, ports or packet contents. | Shows whether a stutter came from your PC or from the connection. |
 | ✅ | **Wi-Fi self-test** | Proved that FX can pause background Wi-Fi scans without admin, that scans really stop, and that Windows undoes the pause by itself when FX closes. | No Wi-Fi setting ships until its undo is proven. That proof is now in, so the scan hold can use it. |
 | 🔵 | **Scans vs stalls** | Quietly records, in each session, how many Wi-Fi scans landed inside waits for game data. Stored only: not shown and not acted on yet. | FX acts only if scans really hurt on *your* PC. *Built; gathering evidence from real play over Wi-Fi.* |
-| 🔴 | **Wi-Fi scan hold** | Holds background scans while you play, with automatic rollback and an off switch. Off by default. | Removes a common cause of lag spikes on Wi-Fi without admin rights. *Waits on the evidence above, and on a decision about anti-cheat games.* |
+| 🔵 | **Wi-Fi scan hold** | Pauses background scans while a boosted game plays over Wi-Fi, without admin. Lets go when the game closes, Wi-Fi disconnects or you switch it off; Windows undoes it by itself if FX closes. Off by default. Never used while a Strict (anti-cheat) game started from FX is running. | Can remove a common cause of lag spikes on Wi-Fi. *Built; not proven yet. **Save Wi-Fi log** (Performance → Network) saves numbers only, with no network or game names, for you to share.* |
 | ⚪ | **Network judge** | Shows "Did it help?" for network changes, before against after. | Every network change has to prove itself, like every other change. |
 
 </details>

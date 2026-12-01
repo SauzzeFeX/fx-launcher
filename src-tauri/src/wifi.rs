@@ -2,9 +2,10 @@
 //! network name, nearby networks and scanning behind location permission, so
 //! FX reads only the signal strength, the link's frame counters and "a scan
 //! finished" events. It never reads the network name or access point, never
-//! lists networks and never starts a scan. If Windows ever answers "access
-//! denied", Wi-Fi readings stop for the rest of the run, so the player is
-//! never asked twice.
+//! lists networks and never starts a scan. The one Wi-Fi setting FX can
+//! change, the opt-in scan hold, lives in `modules::wifihold`. If Windows
+//! ever answers "access denied", Wi-Fi readings stop for the rest of the run,
+//! so the player is never asked twice.
 
 use std::ffi::c_void;
 use std::mem::{offset_of, size_of};
@@ -99,6 +100,32 @@ pub fn route_guid() -> Option<GUID> {
     (row.Type == IF_TYPE_IEEE80211).then_some(row.InterfaceGuid)
 }
 
+/// Whether the adapter `guid` is connected, asked through an open WLAN handle.
+pub(crate) fn connected(handle: HANDLE, guid: &GUID) -> bool {
+    connected_by(handle, guid, ok)
+}
+
+/// Same, without turning Wi-Fi readings off on access denied (the scan
+/// hold's own handle must not affect them).
+pub(crate) fn connected_quiet(handle: HANDLE, guid: &GUID) -> bool {
+    connected_by(handle, guid, |code| code == 0)
+}
+
+fn connected_by(handle: HANDLE, guid: &GUID, ok: fn(u32) -> bool) -> bool {
+    let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
+    if !ok(unsafe { WlanEnumInterfaces(handle, None, &mut list) }) || list.is_null() {
+        return false;
+    }
+    let n = unsafe { (*list).dwNumberOfItems } as usize;
+    let first = unsafe { std::ptr::addr_of!((*list).InterfaceInfo) } as *const WLAN_INTERFACE_INFO;
+    let found = (0..n).any(|i| {
+        let info = unsafe { &*first.add(i) };
+        info.InterfaceGuid == *guid && info.isState == wlan_interface_state_connected
+    });
+    unsafe { WlanFreeMemory(list as *const c_void) };
+    found
+}
+
 struct Watch {
     guid: GUID,
     scans: AtomicU32,
@@ -153,18 +180,7 @@ impl Probe {
     }
 
     fn connected(&self) -> bool {
-        let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-        if !ok(unsafe { WlanEnumInterfaces(self.handle, None, &mut list) }) || list.is_null() {
-            return false;
-        }
-        let n = unsafe { (*list).dwNumberOfItems } as usize;
-        let first = unsafe { std::ptr::addr_of!((*list).InterfaceInfo) } as *const WLAN_INTERFACE_INFO;
-        let found = (0..n).any(|i| {
-            let info = unsafe { &*first.add(i) };
-            info.InterfaceGuid == self.guid && info.isState == wlan_interface_state_connected
-        });
-        unsafe { WlanFreeMemory(list as *const c_void) };
-        found
+        connected(self.handle, &self.guid)
     }
 
     /// Runs `f` on the answer to `opcode` (with its size) and frees it.

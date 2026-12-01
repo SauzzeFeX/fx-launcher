@@ -175,6 +175,7 @@ pub fn run() {
             commands::perf_stop,
             commands::perf_status,
             commands::perf_reports,
+            commands::wifi_log_save,
             commands::perf_delete_report,
             commands::perf_baselines,
             commands::wow_addon_status,
@@ -199,6 +200,7 @@ pub fn run() {
             // Quitting mid-session: restore system settings rather than leave
             // them changed until the next start.
             if let Some(st) = app.try_state::<AppState>() {
+                modules::wifihold::fx_exiting();
                 let _ = st.hooks.revert_all_pending(&st.db);
             }
             netlane::stop_on_exit();
