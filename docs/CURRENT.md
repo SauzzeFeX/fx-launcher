@@ -84,6 +84,11 @@ Three files:
     - One setting per PC; FX never stores which network it was on.
     - Built without local evidence. Other players can save a Wi-Fi log (numbers plus the Wi-Fi adapter model and driver version; no network or game names) and send it to the developer; it shows when Wi-Fi is being logged.
     - The Fable plan in FUTURE.md is approved; it runs after W4, phase by phase.
+  - **Debloat follow-ups (decided 2026-11-30):**
+    - The per-game fullscreen optimizations switch is offered for Strict anti-cheat games too.
+    - "Optimizations for windowed games": show the state read-only with a "Show me" link to Settings, no FX switch. Built after the user's hand check (DB2 row).
+    - The installer offers "install for all users" (NSIS `both`). Whole-PC changes (Debloat admin items, admin startup entries, frame timing) work only when FX runs from Program Files; a per-user install shows them locked with an explanation. Accepted downside: per-machine updates ask for permission every time.
+  - **Free up space wording (2026-11-30):** temp files older than a week are safe (Windows does the same; files in use are skipped). Shader cache is safe, but games stutter while it rebuilds; it grows back; never in "clean all". Turning hibernation off frees the file but loses Hibernate and Fast Startup; one-click undo; laptops care more.
 - **Innovation:** the user wants FX ahead of its time. Look for innovative ideas while working and present them when the queue is done.
 
 ## Work queue (approved 2026-11-30)
@@ -115,7 +120,8 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 | DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Tested by the user in the running app (2026-11-30):** it works, including an admin change through the Windows prompt and app removal. Deferred items are in FUTURE.md |
 | DB2 | Rest of Debloat (Fable plan 2026-11-30): admin-gap design documented (gate before the next tag); startup-on asks for admin only when needed; per-game fullscreen optimizations off; windowed-games switch read-only after a hand check; background apps skipped | done except the windowed-games row (waiting on the user's hand check) | Asked 2026-11-30: Fable plans, then build. Built 2026-11-30 (3b3ae28) |
-| SP | Free up space: show what takes space, clean safe junk (no-admin first, then admin items behind one prompt), old unplayed games by size (uninstall through their launcher; FX never deletes game files), a visual disk map like WinDirStat/WizTree but nicer | queued | Approved 2026-11-30, after DB2. Research, then plan, then build |
+| AG | Admin gate: whole-PC changes only when FX runs from Program Files; installer offers install for all users | done | Built 2026-11-30 (FUTURE.md, "Admin gate"). Release-build hand check under Open issues |
+| SP | Free up space: show what takes space, clean safe junk (no-admin first, then admin items behind one prompt), old unplayed games by size (uninstall through their launcher; FX never deletes game files), a visual disk map like WinDirStat/WizTree but nicer | planned | Approved 2026-11-30. Research and Fable plan done (FUTURE.md, "Free up space (SP): plan"). Waiting on the user: the 11 decisions there, then build phase by phase |
 
 ## By-eye checklist (Phase 0, for the user)
 The fixture gallery shows every page and state, but only the real window shows these. About 10 minutes, no game needed except item 4.
@@ -261,8 +267,9 @@ Passing these checks shows observed compatibility only; it is not proof that an 
   - the SteamGridDB key is stored in plain text (low value);
   - the installer is not Authenticode-signed;
   - turn on 2FA and protect `v*` tags on GitHub;
-  - Debloat's admin step starts FX's own exe elevated, and FX installs per user, so a program already running as the user could replace the exe before the Windows prompt (the prompt then runs that program). Frame timing's admin step has the same exposure: it elevates Windows PowerShell, but the per-user FX exe writes the script. Rechecked 2026-11-30: elevating Windows tools instead of FX ("option 1") doesn't close it, since a swapped FX would hand them different commands, and it would drop the helper's checks (ids only, rebuilt from the catalog, backups checked). A signature check doesn't close it either (the file can change after the check). The only real fix: admin changes only when FX runs from a folder the user can't write (Program Files), keeping the current helper. **Known limit; gate it before the next tag.** v0.1.0 and v0.1.1 are public, and neither has an admin step (checked 2026-11-30). Design in FUTURE.md, "Admin gate". Waiting on the user: switch the installer to `both` (per-machine install possible), or stay per-user and keep admin changes off in release builds.
+  - Debloat's admin step starts FX's own exe elevated, and FX installs per user, so a program already running as the user could replace the exe before the Windows prompt (the prompt then runs that program). Frame timing's admin step has the same exposure: it elevates Windows PowerShell, but the per-user FX exe writes the script. Rechecked 2026-11-30: elevating Windows tools instead of FX ("option 1") doesn't close it, since a swapped FX would hand them different commands, and it would drop the helper's checks (ids only, rebuilt from the catalog, backups checked). A signature check doesn't close it either (the file can change after the check). The only real fix: admin changes only when FX runs from a folder the user can't write (Program Files), keeping the current helper. **Gated 2026-11-30:** release builds make whole-PC changes only when FX runs from Program Files (FUTURE.md, "Admin gate"; installer now `both`). v0.1.0 and v0.1.1 are public, and neither has an admin step (checked 2026-11-30). Unconfirmed: whether an existing per-user install stays per-user when updated under `both`.
 - **Not verified by hand:**
+  - the admin gate in a release build: a per-user install shows whole-PC items locked with the explanation and the helper refuses; an all-users install (Program Files) makes them after one Windows prompt;
   - the fullscreen optimizations switch in the Launch Profile (that the game's Properties box shows it ticked, and that Undo clears it);
   - dock focus behaviour;
   - multi-monitor DPI;

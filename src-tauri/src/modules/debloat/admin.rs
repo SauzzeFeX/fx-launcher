@@ -95,6 +95,11 @@ pub fn entry() -> Option<i32> {
     if args.get(1).map(String::as_str) != Some(FLAG) {
         return None;
     }
+    // A copy in the user's own folders never runs as administrator, however
+    // it was started.
+    if !crate::win::admin_allowed() {
+        return Some(BAD_REQUEST);
+    }
     Some(helper(&args).unwrap_or(BAD_REQUEST))
 }
 

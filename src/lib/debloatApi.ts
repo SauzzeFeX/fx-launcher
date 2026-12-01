@@ -47,6 +47,8 @@ export interface DebloatScan {
   startup: StartupEntry[];
   newSuggestions: number;
   restorePoints: boolean;
+  /** Whole-PC changes are allowed: FX is installed for all users. */
+  adminOk: boolean;
   /** Saved lists FX can't read: changes stop until the user starts fresh. */
   unreadableLists: ("undo" | "apps")[];
   myths: Myth[];

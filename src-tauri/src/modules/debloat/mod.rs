@@ -619,7 +619,21 @@ fn rp_text(asked: bool, code: Option<u32>) -> Option<String> {
     )
 }
 
+/// Refuses whole-PC changes when FX isn't installed for all users.
+fn admin_refused(ids: &[String], res: &mut BatchResult) -> bool {
+    if crate::win::admin_allowed() {
+        return false;
+    }
+    for id in ids {
+        res.fail(id, crate::win::ADMIN_BLOCKED);
+    }
+    true
+}
+
 fn apply_admin(db: &Db, ids: &[String], build: &str, res: &mut BatchResult) {
+    if admin_refused(ids, res) {
+        return;
+    }
     let roots = Roots::real();
     // (id, what changes with its backup, backup keys added now)
     type Planned = (String, Vec<(Change, Rec)>, Vec<String>);
@@ -681,6 +695,9 @@ fn apply_admin(db: &Db, ids: &[String], build: &str, res: &mut BatchResult) {
 }
 
 fn undo_admin(db: &Db, ids: &[String], res: &mut BatchResult) {
+    if admin_refused(ids, res) {
+        return;
+    }
     let (busy, ids): (Vec<String>, Vec<String>) = ids.iter().cloned().partition(|id| maybe_running(id));
     for id in &busy {
         res.fail(id, "Windows may still be finishing this change. Try Undo again in a few minutes.");
@@ -845,6 +862,8 @@ pub struct Scan {
     /// Suggestion switches Windows added that this list doesn't know yet.
     pub new_suggestions: usize,
     pub restore_points: bool,
+    /// Whole-PC changes are allowed (FX is installed for all users).
+    pub admin_ok: bool,
     /// Saved lists FX can't read ("undo", "apps"): changes stop until the user starts fresh.
     pub unreadable_lists: Vec<&'static str>,
     pub myths: &'static [catalog::Myth],
@@ -912,6 +931,7 @@ fn scan_with(roots: &Roots, db: &Db) -> Scan {
         startup: startup::list(&m),
         new_suggestions: new_suggestions(roots),
         restore_points: restore_points_on(),
+        admin_ok: crate::win::admin_allowed(),
         unreadable_lists: unreadable_lists(db),
         myths: catalog::MYTHS,
         items,

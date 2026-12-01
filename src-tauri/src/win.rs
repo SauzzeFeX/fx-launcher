@@ -274,6 +274,10 @@ pub fn run_elevated(exe: &str, args: &str, timeout: std::time::Duration) -> Resu
     use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    // Backstop: callers check first, for their own wording.
+    if !admin_allowed() {
+        return Err(anyhow!(ADMIN_BLOCKED));
+    }
     let file = wide(OsStr::new(exe));
     let params = wide(OsStr::new(args));
     let verb = wide(OsStr::new("runas"));
@@ -393,5 +397,75 @@ pub fn focus<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) {
     use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     if let Ok(h) = w.hwnd() {
         let _ = unsafe { SetForegroundWindow(windows::Win32::Foundation::HWND(h.0)) };
+    }
+}
+
+/// What FX says when it won't do a change for the whole PC.
+pub const ADMIN_BLOCKED: &str =
+    "FX isn't installed in Program Files, so it can't safely change settings for the whole PC. To use these, uninstall FX, then install it again and choose all users.";
+
+fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        s.map(PathBuf::from)
+    }
+}
+
+/// `exe` sits inside one of `dirs` (paths already canonical; case ignored).
+fn inside(exe: &Path, dirs: &[PathBuf]) -> bool {
+    let exe = exe.to_string_lossy().to_lowercase();
+    dirs.iter().any(|d| {
+        let d = d.to_string_lossy().to_lowercase();
+        let d = d.trim_end_matches('\\');
+        !d.is_empty() && exe.strip_prefix(d).is_some_and(|rest| rest.starts_with('\\') && rest.len() > 1)
+    })
+}
+
+/// FX runs from Program Files, where only an administrator can change its
+/// files. Only then may it ask Windows to run its own code (or a command it
+/// built) as administrator: a copy in the user's own folders could have been
+/// swapped by any program the user runs. A path check, not a check of the
+/// folder's permissions.
+pub fn install_protected() -> bool {
+    use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX64};
+    let Some(exe) = std::env::current_exe().ok().and_then(|e| std::fs::canonicalize(e).ok()) else { return false };
+    let dirs: Vec<PathBuf> = [&FOLDERID_ProgramFiles, &FOLDERID_ProgramFilesX64]
+        .into_iter()
+        .filter_map(known_folder)
+        .filter_map(|d| std::fs::canonicalize(d).ok())
+        .collect();
+    inside(&exe, &dirs)
+}
+
+/// Whole-PC changes are allowed: FX is installed for all users, or this is a
+/// development build.
+pub fn admin_allowed() -> bool {
+    cfg!(debug_assertions) || install_protected()
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    #[test]
+    fn inside_matches_whole_folder_names_only() {
+        let pf = [PathBuf::from(r"\\?\C:\Program Files")];
+        assert!(inside(Path::new(r"\\?\C:\Program Files\FX Launcher\FX Launcher.exe"), &pf));
+        assert!(inside(Path::new(r"\\?\c:\program files\fx launcher\fx launcher.exe"), &pf));
+        assert!(!inside(Path::new(r"\\?\C:\Program Files Evil\FX Launcher.exe"), &pf));
+        assert!(!inside(Path::new(r"\\?\C:\Users\a\AppData\Local\FX Launcher\FX Launcher.exe"), &pf));
+        assert!(!inside(Path::new(r"\\?\C:\Program Files"), &pf));
+        assert!(!inside(Path::new(r"\\?\C:\Program Files\"), &pf));
+        assert!(!inside(Path::new(r"\\?\C:\x.exe"), &[]));
+    }
+
+    #[test]
+    fn a_test_build_is_not_installed() {
+        assert!(!install_protected(), "cargo test runs from target, not Program Files");
+        assert!(admin_allowed(), "debug builds skip the gate");
     }
 }

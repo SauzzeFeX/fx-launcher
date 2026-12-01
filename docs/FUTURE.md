@@ -60,13 +60,51 @@ Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a revie
 
 **Top GUI/UX ideas by value for effort:** palette verbs (Raycast style); "usual" under every number (Steam Deck, NVIDIA App); change receipts linking to the proof rail (Linear, Arc); a quiet "Measuring" chip (Game Bar); a per-game timeline.
 
-## Admin gate (before the next tag)
-Debloat's admin helper and frame timing elevate code the per-user FX exe controls (CURRENT.md, Open issues). Design, not built:
+## Admin gate (built 2026-11-30)
+Debloat's admin helper and frame timing elevate code the per-user FX exe controls (CURRENT.md, Open issues). Built as designed below (PAST.md); the debug bypass is in `win::admin_allowed()`:
 - `win::install_protected()`: canonicalize `current_exe()` and compare it, case-insensitively, as a path prefix with `SHGetKnownFolderPath` for `FOLDERID_ProgramFiles` and `FOLDERID_ProgramFilesX64`. A prefix check, not an ACL check.
 - Check it again in `admin::entry()`, so a helper started some other way refuses too. Skip the check under `cfg!(debug_assertions)` so development builds still work.
-- `Scan.admin_ok`: admin items are shown but disabled, with "FX is installed just for your account, so it can't safely change settings for the whole PC. Install FX for all users to use these."
+- `Scan.admin_ok`: admin items are shown but disabled, with "FX isn't installed in Program Files, so it can't safely change settings for the whole PC. To use these, uninstall FX, then install it again and choose all users."
 - The same gate for frame timing's fix.
 - Installer: NSIS `installMode` is `currentUser` now. `both` lets the user pick an install for all users, which needs admin, and per-machine updates then ask for permission every time. Unconfirmed: whether an existing per-user install stays per-user under `both`.
+
+## Free up space (SP): plan (Fable, 2026-11-30; decisions waiting on the user)
+Four phases, each shippable alone. No new crate or npm package. Rust: `modules/space/` (`catalog`, `clean`, `cmds`; then `scan`, `classify`, `layout`; `games`; `admin`). Frontend: `spaceApi.ts`, `modules/space/SpaceView.tsx` (+ `DiskMap.tsx`), module id `space`, "Free up space", icon `HardDrive`. Changes.tsx labels `space:*` "Free up space". Tabs: "Clean up", "What's using space", "Games". The map never deletes; the UI sends ids, never paths.
+
+**Phase 1: Clean up, no admin.** Fixed catalog (`Mode::Clean` or `ShowOnly`; roots resolved in Rust, never from the UI):
+- `temp-user`: %TEMP% older than 7 days, preselected.
+- `recycle-bin`: `SHQueryRecycleBinW`/`SHEmptyRecycleBinW`, unticked, own confirm with item count.
+- `steam-web`: Steam htmlcache, refused while steam.exe runs.
+- ShowOnly until the user decides: `crash-dumps` (>30 days), `driver-leftovers` (C:\AMD, C:\NVIDIA, >30 days), `shaders-*` (NVIDIA DX/GL, D3DSCache, AMD Dx/Vk; never preselected, never in "clean all").
+- Left out: thumbnail cache, Steam shadercache/depotcache/appcache, browser caches, pagefile, anything in a game folder. Storage Sense: link to `ms-settings:storagesense` only.
+- Safety: one `eligible()` rule for measuring and deleting (newer of created/modified); folders removed only when empty; files that won't delete are counted "left in use" (no reboot-delete, no attribute changes); reparse points never entered or deleted; `safe_root()` refuses drive roots, the profile root, short paths, game and Steam library folders; cloud-attribute files (OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS, PINNED, UNPINNED) skipped and %OneDrive% roots refused; files are deleted for good (not to the Recycle Bin); refused during a performance check; shader and Steam items refused while a game FX launched runs; one module lock.
+- Log: one row per target, `space:<id>`, rollback "Can't be undone. Windows and your apps make these files again when they need them.", outcome like "Freed 5.6 GB (41,203 files). 212 in use were left." Errors are a closed enum with fixed sentences (no paths).
+- Plain wording for temp, shader cache and hibernation as told to the user 2026-11-30 (CURRENT.md, User decisions).
+
+**Phase 2: the disk map.**
+- Scan: `FindFirstFileExW` (basic info, large fetch) on up to 8 background-priority `std::thread` workers; sizes and attributes from directory entries only, no file opened. Folder-only arena tree; files of 100 MB or more kept by name. Reparse folders counted, not entered; cloud bytes kept apart; denied folders flagged; "Can't see without admin" block = used minus scanned, clamped at 0. Cancel flag; progress event 4 times a second, no paths. Refused during a performance check or while a game runs, auto-cancelled if one starts. Tree in memory only, cap 2 million folders.
+- `space_layout(node, w, h)`: Rust squarifies two levels, merges small children into "N smaller items", returns at most about 400 blocks.
+- Drawn as positioned HTML buttons (not canvas). Fixed category colours: games, launchers, apps, your files, videos, can be cleaned (amber), Windows, other. Labels when big enough, hatched "unseen" block, online-only shown beside the map. Hover detail strip with the "what this is" hint; click selects; double-click/Enter zooms (220 ms, instant with motion off); breadcrumb; roving-tabindex keyboard path plus a synced "Largest first" list.
+- Logical sizes first; switch to `FileIdExtdDirectoryInfo` if scanned exceeds used by more than about 5%.
+
+**Phase 3: Games.** Steam `SizeOnDisk` and `LastPlayed` (new `manifest_sizes()`), Epic `InstallSize`, else Uninstall `EstimatedSize`, else folder total (decision 1), Xbox "Size in Windows Settings". Uninstall only through the launcher (`steam://uninstall/<id>`, the launcher, or `ms-settings:appsfeatures`); FX never runs an uninstaller or deletes game files. Never says "unplayed". Ticked rows show "Removing these would free about X".
+
+**Phase 4: admin items behind one prompt** (needs the admin gate, built 2026-11-30). Separate helper flag `--fx-space`; the request is ids only. The helper runs only Windows' own tools from System32 and never hand-deletes: DISM StartComponentCleanup (never /ResetBase), `Delete-DeliveryOptimizationCache`, Disk Cleanup handlers via `cleanmgr /sagerun` (a spike first: stray StateFlags, per-user handlers, window, time), `powercfg /h off` as an undoable setting. Sizes FX can't see say so; the result reports free space before and after. Timeout 1800 s.
+
+**Decisions (recommended default first):**
+1. Sum game folder sizes from directory listings (never opened, no inner names shown): yes.
+2. Shader caches: offer, never preselected, with the stutter warning.
+3. Hibernation: offer "off" with one-click undo on desktops; hide on PCs with a battery; not "reduced".
+4. Windows.old: offer only after the rollback window.
+5. Storage Sense: link only.
+6. Crash dumps older than 30 days: offer unticked.
+7. C:\AMD and C:\NVIDIA leftovers: offer unticked.
+8. FX's deletions skip the Recycle Bin: yes.
+9. Order: map before admin items.
+10. Admin gate first: done.
+11. Add the page to the fixture gallery: yes.
+
+**Hand checks after building:** medium-integrity scan time and unseen size; a release-build temp clean against Explorer; scanned vs used, and WinSxS vs DISM; OneDrive online-only files don't download; `steam://uninstall` shows Steam's confirm; an Epic `.item` has InstallSize; the Disk Cleanup spike; the map by eye (labels, hatching, zoom with motion on and off, keyboard, a second drive); no path in "What FX changed".
 
 ## Debloat: deferred items
 The Debloat page is built (PAST.md, "Debloat toolset"). Left for later:

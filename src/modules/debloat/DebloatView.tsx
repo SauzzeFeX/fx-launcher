@@ -33,7 +33,10 @@ const STATE_LABEL: Record<DebloatItem["state"], string> = {
   missing: "Not on this PC",
 };
 
-const selectable = (i: DebloatItem) => i.state === "windows" || i.state === "partial";
+const selectable = (i: DebloatItem, adminOk: boolean) => (i.state === "windows" || i.state === "partial") && (adminOk || !i.admin);
+
+const ADMIN_BLOCKED =
+  "FX isn't installed in Program Files, so it can't safely change settings for the whole PC. To use these, uninstall FX, then install it again and choose all users.";
 
 /** One line for a toast: what worked, what was already done, what failed. */
 function summary(r: BatchResult, verb: string): { text: string; tone: "success" | "error" | "info" } {
@@ -120,7 +123,7 @@ export default function DebloatView() {
           </p>
         )}
         {scan && tab === "settings" && <SettingsPanel scan={scan} busy={busy} run={run} />}
-        {scan && tab === "startup" && <StartupPanel entries={scan.startup} busy={busy} run={run} />}
+        {scan && tab === "startup" && <StartupPanel entries={scan.startup} adminOk={scan.adminOk} busy={busy} run={run} />}
         {tab === "apps" && <AppsPanel />}
         {scan && tab === "skip" && <SkipPanel scan={scan} />}
 
@@ -217,7 +220,7 @@ function SettingsPanel({ scan, busy, run }: { scan: DebloatScan; busy: boolean; 
 
   // Drop picks that are no longer pickable after a rescan.
   useEffect(() => {
-    setPicked((p) => new Set([...p].filter((id) => scan.items.some((i) => i.id === id && selectable(i)))));
+    setPicked((p) => new Set([...p].filter((id) => scan.items.some((i) => i.id === id && selectable(i, scan.adminOk)))));
   }, [scan]);
 
   const drifted = scan.items.filter((i) => i.drift);
@@ -233,7 +236,7 @@ function SettingsPanel({ scan, busy, run }: { scan: DebloatScan; busy: boolean; 
       return n;
     });
 
-  const pickSafe = () => setPicked(new Set(scan.items.filter((i) => selectable(i) && !i.breaks).map((i) => i.id)));
+  const pickSafe = () => setPicked(new Set(scan.items.filter((i) => selectable(i, scan.adminOk) && !i.breaks).map((i) => i.id)));
 
   const apply = async () => {
     const r = await run(debloatApi.apply([...picked]), "Changed");
@@ -243,7 +246,8 @@ function SettingsPanel({ scan, busy, run }: { scan: DebloatScan; busy: boolean; 
     }
   };
 
-  const nothingLeft = !scan.items.some(selectable);
+  const nothingLeft = !scan.items.some((i) => selectable(i, scan.adminOk));
+  const locked = !scan.adminOk && scan.items.some((i) => i.admin);
 
   return (
     <>
@@ -261,6 +265,13 @@ function SettingsPanel({ scan, busy, run }: { scan: DebloatScan; busy: boolean; 
             </button>
           </div>
         </div>
+      )}
+
+      {locked && (
+        <p className="flex items-start gap-2 px-1 text-small text-zinc-400">
+          <Info size={14} className="mt-0.5 shrink-0" />
+          {ADMIN_BLOCKED}
+        </p>
       )}
 
       {scan.newSuggestions > 0 && (
@@ -297,6 +308,7 @@ function SettingsPanel({ scan, busy, run }: { scan: DebloatScan; busy: boolean; 
                 <ItemRow
                   key={i.id}
                   i={i}
+                  adminOk={scan.adminOk}
                   picked={picked.has(i.id)}
                   onPick={(on) => toggle(i.id, on)}
                   open={open === i.id}
@@ -357,6 +369,7 @@ function SettingsPanel({ scan, busy, run }: { scan: DebloatScan; busy: boolean; 
 
 function ItemRow({
   i,
+  adminOk,
   picked,
   onPick,
   open,
@@ -365,6 +378,7 @@ function ItemRow({
   onUndo,
 }: {
   i: DebloatItem;
+  adminOk: boolean;
   picked: boolean;
   onPick: (on: boolean) => void;
   open: boolean;
@@ -372,7 +386,8 @@ function ItemRow({
   busy: boolean;
   onUndo: () => void;
 }) {
-  const canPick = selectable(i);
+  const canPick = selectable(i, adminOk);
+  const locked = i.admin && !adminOk;
   return (
     <div className={`rounded-xl bg-white/[0.03] inner-line ${i.state === "missing" ? "opacity-60" : ""}`}>
       <div className="flex items-center gap-3 p-3">
@@ -393,7 +408,7 @@ function ItemRow({
           {i.admin && <Chip>Whole PC</Chip>}
           <Chip>{STATE_LABEL[i.state]}</Chip>
           {i.byFx && (
-            <button className="btn !py-1 text-small" disabled={busy} onClick={onUndo} title="Put back what was there before FX">
+            <button className="btn !py-1 text-small" disabled={busy || locked} onClick={onUndo} title={locked ? ADMIN_BLOCKED : "Put back what was there before FX"}>
               <RotateCcw size={14} /> Undo
             </button>
           )}
@@ -408,14 +423,18 @@ function ItemRow({
         )}
         {i.note && <p className="text-zinc-400">{i.note}</p>}
         {i.homePolicy && <p className="text-zinc-400">This is a policy setting. Windows Home may ignore it.</p>}
-        {i.admin && <p className="text-zinc-400">This is for every account on the PC, so Windows asks for permission before it changes.</p>}
+        {i.admin && (
+          <p className="text-zinc-400">
+            {locked ? ADMIN_BLOCKED : "This is for every account on the PC, so Windows asks for permission before it changes."}
+          </p>
+        )}
         {!i.lossless && <p className="text-zinc-400">Undo lifts the block, but you turn the feature back on yourself in Windows.</p>}
       </Collapse>
     </div>
   );
 }
 
-function StartupPanel({ entries, busy, run }: { entries: StartupEntry[]; busy: boolean; run: Run }) {
+function StartupPanel({ entries, adminOk, busy, run }: { entries: StartupEntry[]; adminOk: boolean; busy: boolean; run: Run }) {
   // If FX made the current state, switching back is its Undo, so the original
   // value comes back. Otherwise it's a new change.
   const flip = (e: StartupEntry) => {
@@ -428,6 +447,12 @@ function StartupPanel({ entries, busy, run }: { entries: StartupEntry[]; busy: b
         Switching one off works like Task Manager's Startup tab: the program stays installed and you can switch it back on any time. Programs for every account
         ask Windows for permission.
       </p>
+      {!adminOk && entries.some((e) => e.admin) && (
+        <p className="flex items-start gap-2 px-1 text-small text-zinc-400">
+          <Info size={14} className="mt-0.5 shrink-0" />
+          {ADMIN_BLOCKED}
+        </p>
+      )}
       {entries.length === 0 ? (
         <p className="px-1 text-body text-zinc-400">Nothing starts with Windows from the usual places.</p>
       ) : (
@@ -441,7 +466,13 @@ function StartupPanel({ entries, busy, run }: { entries: StartupEntry[]; busy: b
                 </span>
               </div>
               {e.admin && <Chip>All accounts</Chip>}
-              <Switch checked={e.enabled} label={`${e.name} starts with Windows`} onChange={() => !busy && flip(e)} />
+              {e.admin && !adminOk ? (
+                <span className="pointer-events-none opacity-40" title={ADMIN_BLOCKED}>
+                  <Switch checked={e.enabled} label={`${e.name} starts with Windows (can't change: FX isn't installed for all users)`} onChange={() => {}} />
+                </span>
+              ) : (
+                <Switch checked={e.enabled} label={`${e.name} starts with Windows`} onChange={() => !busy && flip(e)} />
+              )}
             </div>
           ))}
         </div>

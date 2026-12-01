@@ -63,7 +63,7 @@
     "shortDescription": "All-in-one Windows game & app launcher",
     "windows": {
       "nsis": {
-        "installMode": "currentUser",
+        "installMode": "both",
         "installerIcon": "icons/icon.ico"
       }
     }

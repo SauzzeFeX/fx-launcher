@@ -456,18 +456,22 @@ pub fn scan(db: &Db) -> HealthReport {
     // --- frame timing (FPS and stutter measurement in the performance check)
     if super::perfcheck::frames::presentmon_path().is_some() {
         let rec = db.get_setting(FRAMETIMING_KEY).ok().flatten().unwrap_or_default();
+        let allowed = crate::win::admin_allowed();
         let mut check = if super::perfcheck::frames::permission().in_token {
             chk("frametiming", GFX, "Frame timing", "On", "good",
                 "The bottleneck check measures your real FPS, 1% lows and stutters.")
         } else if !rec.is_empty() {
             chk("frametiming", GFX, "Frame timing", "Sign out to finish", "info",
                 "Frame timing is allowed, but Windows only applies it after you sign out and back in (or restart).")
+        } else if !allowed {
+            chk("frametiming", GFX, "Frame timing", "Off", "info",
+                format!("Turning this on lets the bottleneck check measure your real FPS, 1% lows and stutters. It needs a change for the whole PC. {}", crate::win::ADMIN_BLOCKED))
         } else {
             chk("frametiming", GFX, "Frame timing", "Off", "info",
                 "Turn this on to let the bottleneck check measure your real FPS, 1% lows and stutters, not just how busy your processor and graphics card are. It uses Windows' own graphics events and never touches the game. Windows will ask for permission once, to add you to its \"Performance Log Users\" group. Then sign out and back in.")
                 .fix("Enable frame timing", "frametiming")
         };
-        check.undo = (rec == "added").then(|| "frametiming".into());
+        check.undo = (rec == "added" && allowed).then(|| "frametiming".into());
         c.push(check);
     }
 
@@ -928,6 +932,9 @@ fn refresh_mouse() {
 /// Adds or removes the user in "Performance Log Users" through an elevated
 /// PowerShell. Exit 3 = already in it / already not in it.
 fn change_frametiming(add: bool) -> Result<u32> {
+    if !crate::win::admin_allowed() {
+        return Err(anyhow!(crate::win::ADMIN_BLOCKED));
+    }
     use super::perfcheck::frames::{user_sid, valid_sid, GROUP_SID};
     let sid = user_sid().ok_or_else(|| anyhow!("couldn't read your Windows account"))?;
     if !valid_sid(&sid) {
