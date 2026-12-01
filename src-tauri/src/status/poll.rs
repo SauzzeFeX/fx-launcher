@@ -348,6 +348,30 @@ mod tests {
     }
 
     #[test]
+    fn merge_keeps_list_time_and_drops_realms_without_key() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        let realm = |at| Row { key: "realm:test:merge".into(), checked_at: at, ..Row::default() };
+        let other = Row { key: "test:merge".into(), ..Row::default() };
+        let ok = |rows| Outcome { id: "test:merge".into(), who: "Test", keys: Vec::new(), result: Ok(rows) };
+        let get = |k: &str| super::super::with_cache(&db, |c| c.get(k).cloned());
+
+        // No key: a late realm answer is dropped, other rows get the poll's time.
+        merge(&db, vec![ok(vec![realm(Some(100)), other.clone()])], 500, &[]);
+        assert!(get("realm:test:merge").is_none());
+        assert_eq!(get("test:merge").unwrap().checked_at, Some(500));
+        let failed = Outcome { id: "test:merge".into(), who: "Test", keys: vec!["realm:test:merge".into()], result: Err(FetchErr::Offline) };
+        merge(&db, vec![failed], 500, &[]);
+        assert!(get("realm:test:merge").is_none());
+
+        // With a key: the realm row keeps the list's own time.
+        db.set_setting("status:bnet:id", "invented").unwrap();
+        db.set_setting("status:bnet:secret", "00").unwrap();
+        merge(&db, vec![ok(vec![realm(Some(100))])], 500, &[]);
+        assert_eq!(get("realm:test:merge").unwrap().checked_at, Some(100));
+        super::super::with_cache(&db, |c| c.retain(|k, _| !k.ends_with("test:merge")));
+    }
+
+    #[test]
     fn backoff_grows_and_honours_retry_after() {
         back_off("test:a", Some(120));
         assert!(backed_off("test:a"));
