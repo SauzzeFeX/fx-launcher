@@ -145,3 +145,37 @@ fn whole_check_short() {
     assert!(seen.iter().any(|s| matches!(s, Status::Running { step: 2, .. })));
     gone(dir, &t);
 }
+
+/// A panic while saving ends as Stopped (not stuck on Running), and the
+/// job claim, which `halt` owns, is gone before the page hears it ended.
+#[test]
+#[ignore]
+fn save_panic_ends_stopped_after_the_claim_is_freed() {
+    static R: Runner = Runner::new();
+    static FREED: AtomicBool = AtomicBool::new(false);
+    static FREED_AT_END: Mutex<Option<bool>> = Mutex::new(None);
+    struct Claim;
+    impl Drop for Claim {
+        fn drop(&mut self) {
+            FREED.store(true, Ordering::SeqCst);
+        }
+    }
+    let claim = Claim;
+    let halt = move || {
+        let _held = &claim;
+        None
+    };
+    let emit = |s: &Status| {
+        if !matches!(s, Status::Running { .. }) {
+            *FREED_AT_END.lock().unwrap() = Some(FREED.load(Ordering::SeqCst));
+        }
+    };
+    let plan = Plan { disks: vec![], skipped: vec![], times: SHORT };
+    R.start(plan, emit, halt, |_| panic!("invented")).unwrap();
+    let start = Instant::now();
+    while R.running() && start.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(matches!(R.status(), Status::Stopped { .. }), "{:?}", R.status());
+    assert_eq!(*FREED_AT_END.lock().unwrap(), Some(true), "claim freed before the final event");
+}

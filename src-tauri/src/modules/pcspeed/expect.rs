@@ -320,7 +320,7 @@ fn cpu_cards(c: &CpuResult, run: &Run, older: &[&Run]) -> Vec<HealthCheck> {
             ));
         } else if settled {
             out.push(card("cpu", &format!("{title}: settles at its long-run speed"), format!("-{}", pct(drop)), "info",
-                format!("Under full load it did {} less work by the end of the minute, but it still ran at or above its rated speed: it boosts for a while, then settles where its maker set it for long loads. That's normal for many processors.{same_as_last}", pct(drop))));
+                format!("Under full load it did {} less work by the end of the minute, but it still ran at about its rated speed or faster: it boosts for a while, then settles where its maker set it for long loads. That's normal for many processors.{same_as_last}", pct(drop))));
         } else if perf_end.is_none() && held_end.is_none() {
             out.push(card("cpu", &title, format!("-{}", pct(drop)), "info",
                 format!("Under full load the processor did {} less work by the end of the minute. Windows didn't report the processor's speed, so FX can't tell whether heat, a power limit or another program caused it.{same_as_last}", pct(drop))));

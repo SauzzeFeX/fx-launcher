@@ -80,10 +80,12 @@ export default function PcSpeed({ card }: { card: (c: HealthCheck, i: number) =>
   const running = status.state === "running";
   // A game or a bottleneck check can start or end while the page is open:
   // look again every few seconds so the button's reason stays true. Preflight
-  // only reads (it writes nothing), so this is cheap.
+  // only reads (it writes nothing), so this is cheap; skipped while hidden.
   useEffect(() => {
     if (running) return;
-    const t = window.setInterval(loadPre, 5000);
+    const t = window.setInterval(() => {
+      if (!document.hidden) loadPre();
+    }, 5000);
     return () => window.clearInterval(t);
   }, [running, loadPre]);
 

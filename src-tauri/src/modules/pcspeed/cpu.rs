@@ -222,4 +222,11 @@ mod tests {
         })
         .is_none());
     }
+
+    #[test]
+    fn a_panic_in_tick_still_ends_the_workers() {
+        let mut none = None;
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| phase(2, Duration::from_secs(5), &mut none, |_| panic!("invented"))));
+        assert!(r.is_err(), "the panic comes back instead of hanging on the workers");
+    }
 }

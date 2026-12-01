@@ -148,9 +148,13 @@ pub fn expected(sticks: &[Stick]) -> (u32, u32, f64) {
     (mts, channels, f64::from(channels) * f64::from(mts) * 8.0 / 1000.0)
 }
 
+const NO_MEMORY: &str = "Not enough free memory to test without slowing the PC. Close some programs and try again.";
+const NO_THREADS: &str = "Windows didn't let FX start the memory test this time. Try again in a minute.";
+
 /// Copies between per-thread buffers for `dur`; GB/s of traffic (read plus
-/// write). None when `ctl` said stop or the memory couldn't be had.
-fn copy_speed(threads: usize, total: usize, dur: Duration, ctl: &mut Ctl) -> Option<f64> {
+/// write). Ok(None) when `ctl` said stop; Err with a plain reason when the
+/// memory or the threads couldn't be had.
+fn copy_speed(threads: usize, total: usize, dur: Duration, ctl: &mut Ctl) -> Result<Option<f64>, &'static str> {
     let half = (total / 2 / threads).max(PIECE) / PIECE * PIECE;
     // Source full of non-zero data, destination written once: pages that were
     // never touched would give nonsense numbers.
@@ -159,7 +163,7 @@ fn copy_speed(threads: usize, total: usize, dur: Duration, ctl: &mut Ctl) -> Opt
         let mut src = Vec::new();
         let mut dst = Vec::new();
         if src.try_reserve_exact(half).is_err() || dst.try_reserve_exact(half).is_err() {
-            return None;
+            return Err(NO_MEMORY);
         }
         src.resize(half, (i as u8) | 0x5A);
         dst.resize(half, 0xA5);
@@ -169,7 +173,7 @@ fn copy_speed(threads: usize, total: usize, dur: Duration, ctl: &mut Ctl) -> Opt
     let done = AtomicU64::new(0);
     // Workers wait for `go` so they all start together; `stop` releases them too.
     let go = AtomicBool::new(false);
-    let mut stopped = false;
+    let (mut stopped, mut no_threads) = (false, false);
     let mut took = Duration::ZERO;
     std::thread::scope(|s| {
         let _stop = StopOnDrop(&stop);
@@ -190,7 +194,7 @@ fn copy_speed(threads: usize, total: usize, dur: Duration, ctl: &mut Ctl) -> Opt
                 }
             });
             if spawned.is_err() {
-                stopped = true;
+                no_threads = true;
                 return;
             }
         }
@@ -206,7 +210,10 @@ fn copy_speed(threads: usize, total: usize, dur: Duration, ctl: &mut Ctl) -> Opt
         took = start.elapsed();
         stop.store(true, Ordering::Relaxed);
     });
-    (!stopped).then(|| 2.0 * done.load(Ordering::Relaxed) as f64 / 1e9 / took.as_secs_f64())
+    if no_threads {
+        return Err(NO_THREADS);
+    }
+    Ok((!stopped).then(|| 2.0 * done.load(Ordering::Relaxed) as f64 / 1e9 / took.as_secs_f64()))
 }
 
 /// The memory part. Ok(None) when `ctl` said stop; Err with a plain reason
@@ -216,13 +223,13 @@ pub fn measure(dur: Duration, ctl: &mut Ctl) -> Result<Option<MemResult>, String
     // Never take more than a quarter of what's free.
     let total = TOTAL.min(avail / 4);
     if total < (128 << 20) {
-        return Err("Not enough free memory to test without slowing the PC. Close some programs and try again.".into());
+        return Err(NO_MEMORY.into());
     }
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 8);
     let sticks = sticks();
     let (mts, channels, expected_gbs) = expected(&sticks);
-    let Some(gbs) = copy_speed(threads, total, dur, ctl) else {
-        return if ctl.stopped() { Ok(None) } else { Err("FX couldn't run the memory test this time. Try again.".into()) };
+    let Some(gbs) = copy_speed(threads, total, dur, ctl)? else {
+        return Ok(None);
     };
     let kind = sticks.first().map(|s| s.kind);
     let rated = sticks.iter().filter_map(|s| crate::modules::health::rated_ram_speed(&s.part)).min();
@@ -232,6 +239,14 @@ pub fn measure(dur: Duration, ctl: &mut Ctl) -> Result<Option<MemResult>, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panic_while_copying_still_ends_the_workers() {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let boom = || -> Option<&'static str> { panic!("invented") };
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| copy_speed(2, 4 * PIECE, Duration::from_secs(5), &mut Ctl::test(&cancel, &boom))));
+        assert!(r.is_err(), "the panic comes back instead of hanging on the workers");
+    }
 
     /// An invented type 17 structure (SMBIOS 3.2 layout, 0x28 bytes).
     fn stick(size_mb: u16, kind: u8, speed: u16, configured: u16, part: &str) -> Vec<u8> {
