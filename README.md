@@ -49,6 +49,9 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any app you lik
 - **PC Health.** Checks driver, power plan, Game Mode, memory, refresh rate, background apps and storage, explains each problem, and fixes the safe ones in one click.
 - **Debloat Windows.** Turn off ads, nags, tracking and AI extras, startup programs and built-in apps, each explained and each with an undo. FX tells you when Windows turns something back on.
 - **Free up space.** Finds leftovers that are safe to delete and maps what's using each drive. Looking never deletes anything.
+- **Internet speed test** (on click): download on 1 and 6 connections, upload, and ping while the line is busy, with a Light mode for metered connections and a history that spots evening slowdowns. Plus **Your connection**: adapter, router and provider times, DNS servers, and your public address only when you click Show.
+- **PC speed check** (optional): whether your graphics link, memory, drives and processor run as fast as their own parts should. Writes about 1 GB to each tested drive; fans will spin up.
+- **Game servers** (optional, off by default): whether your games' online services are up, from each company's public status page, plus Valve relay reachability from your PC and WoW realms with your own free Battle.net key.
 
 Every change FX makes is listed under **What FX changed** with its reason, its result and an undo.
 
@@ -164,7 +167,7 @@ FX Launcher is built to be safe to leave running:
 - **Stricter rules for anti-cheat games.** Games with anti-cheat (detected, likely or unknown) run in *Strict* mode, which skips your custom before/after commands.
 - **Health-check fixes are limited** to a fixed list of current-user settings, each with an undo record.
 - **Debloat changes come from a fixed list** in FX's code, and each saves what was there before so Undo can put it back. Apps are removed for your account only, from a fixed list that never includes Xbox, the Store, security or system parts. FX makes a restore point before changes for the whole PC when System Protection is on.
-- **Only talks to known sites** (Steam, Battle.net's version server, SteamGridDB, Wikipedia/Wikidata, GitHub for updates), over HTTPS only. Downloads are size-capped, redirects to other sites are refused, and images are checked to really be images. [PRIVACY.md](PRIVACY.md) lists what each site receives.
+- **Only talks to known sites** (Steam, Battle.net's version server, SteamGridDB, Wikipedia/Wikidata, GitHub for updates; and only when you use them: Cloudflare for the speed test and connection info, the game status pages, and Blizzard's API with your own key), over HTTPS only. Downloads are size-capped, redirects to other sites are refused, and images are checked to really be images. [PRIVACY.md](PRIVACY.md) lists what each site receives.
 - **Signed updates.** An update installs only if it carries this project's signature.
 - **Strict content policy** in the app window: it loads no remote scripts.
 - **Custom commands need your OK.** Before/after-launch commands you add are confirmed in a Windows dialog, and game names are stripped of shell characters before they reach them.
