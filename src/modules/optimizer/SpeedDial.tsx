@@ -213,6 +213,35 @@ export function Dial({
 }
 
 /**
+ * A half-second average around each 100 ms sample, so the line shows the
+ * trend instead of 100 ms jitter. Drawing only: results use the raw samples.
+ */
+export function smooth(v: number[], k = 2): number[] {
+  return v.map((_, i) => {
+    let sum = 0;
+    let n = 0;
+    for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++) {
+      sum += v[j];
+      n++;
+    }
+    return sum / n;
+  });
+}
+
+/** A curve through the points (Catmull-Rom as cubic Béziers), kept inside 0..h. */
+function curve(pts: (readonly [number, number])[], h: number): string {
+  if (!pts.length) return "";
+  const f = (n: number) => n.toFixed(1);
+  const cy = (n: number) => f(Math.max(0, Math.min(h, n)));
+  let d = `M ${f(pts[0][0])} ${f(pts[0][1])}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [p0, p1, p2, p3] = [pts[i - 1] ?? pts[i], pts[i], pts[i + 1], pts[i + 2] ?? pts[i + 1]];
+    d += ` C ${f(p1[0] + (p2[0] - p0[0]) / 6)} ${cy(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${cy(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  return d;
+}
+
+/**
  * One phase's 100 ms samples over time: the faded band at the left is the
  * warm-up FX doesn't count, the lit band the steady ±5% window when there is
  * one. With `pings`, the idle pings as dots instead.
@@ -245,11 +274,12 @@ export function Graph({
   const W = 600;
   const H = 200;
   const pingView = pings != null;
-  const top = pingView ? Math.max(1, ...pings) * 1.4 : Math.max(1, band?.mid ?? 0, ...samples) * 1.25;
+  const shown = smooth(samples);
+  const top = pingView ? Math.max(1, ...pings) * 1.4 : Math.max(1, band?.mid ?? 0, ...shown) * 1.25;
   const y = (v: number) => H - (Math.min(v, top) / top) * (H - 16);
   const x = (i: number) => (Math.min((i + 1) / 10, spanS) / spanS) * W;
-  const pts = samples.map((v, i) => [x(i), y(v)] as const);
-  const line = pts.map((p, i) => `${i ? "L" : "M"} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+  const pts = shown.map((v, i) => [x(i), y(v)] as const);
+  const line = curve(pts, H);
   const area = pts.length > 1 ? `${line} L ${pts[pts.length - 1][0].toFixed(1)} ${H} L ${pts[0][0].toFixed(1)} ${H} Z` : "";
   const warmW = pingView ? 0 : (Math.min(warmupS, spanS) / spanS) * W;
   const last = pts[pts.length - 1];

@@ -2,6 +2,13 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## User fixes: reel strip, artwork, speed graph, refusal details (2026-12-01)
+- **Reel strip:** frames about twice as tall (`clamp(64px,11cqw,132px)`), names in 14 px, bigger arrows and counter. Looked at in the gallery at 1280x800 and 900x700.
+- **Change artwork:** the reel's big picture used FX's wide art whenever there was one, so a picked cover never showed there. Now uploading, picking a cover or Use Icon also drops the wide art and marks it declined (`hero_path = ''`), so the big frame shows the user's picture, and fill-missing doesn't fetch the wide art back. Auto-fetch brings it back. Applies from the next pick, so a cover picked earlier has to be picked again once. Test `a_declined_wide_art_is_not_missing`.
+- **Speed graph:** drawn as a half-second average on a smooth curve (`smooth`, `curve` in `SpeedDial.tsx`); results still use the raw 100 ms samples.
+- **Refusals:** `Stop::Refused` now carries the code (403 or 429), the request it came back on (ping, download or upload) and any Retry-After, shown in the message and written to the dev log. No extra traffic.
+- **Checks:** 367 Rust tests, clippy at baseline, `tsc`, import audit, gallery regenerated and looked at; demo GIF re-recorded.
+
 ## User decisions applied (2026-12-01)
 - **Epic:** the scanner's `bIsIncompleteInstall` field now has its exact name (PascalCase had made it `BIsIncompleteInstall`, so it never matched), so the library skips incomplete Epic installs. New test `skips_incomplete_installs`; 366 Rust tests pass.
 - **Speed test placement:** moved from the end of the Network tab to just under Connection; gallery `--check` clean, screenshot looked at.

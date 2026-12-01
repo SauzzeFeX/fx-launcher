@@ -348,6 +348,7 @@ pub async fn set_artwork_url(state: State<'_, AppState>, id: i64, url: String) -
     let p = state.art.download_allowed(id, &url).await.map_err(err)?;
     state.art.discard(item.artwork_path.as_deref());
     state.db.set_artwork(id, Some(&p.to_string_lossy()), false).map_err(err)?;
+    cover_fills_hero(&state, &item)?;
     get(&state, id)
 }
 
@@ -357,6 +358,7 @@ pub fn set_artwork_file(state: State<'_, AppState>, id: i64, path: String) -> Cm
     let p = state.art.import_local(id, Path::new(&path)).map_err(err)?;
     state.art.discard(item.artwork_path.as_deref());
     state.db.set_artwork(id, Some(&p.to_string_lossy()), false).map_err(err)?;
+    cover_fills_hero(&state, &item)?;
     get(&state, id)
 }
 
@@ -365,7 +367,21 @@ pub fn clear_artwork(state: State<'_, AppState>, id: i64) -> CmdResult<Item> {
     let item = get(&state, id)?;
     state.art.discard(item.artwork_path.as_deref());
     state.db.set_artwork(id, None, false).map_err(err)?;
+    cover_fills_hero(&state, &item)?;
     get(&state, id)
+}
+
+/// The user chose this item's picture, so the reel's big frame shows it too:
+/// FX's wide art is dropped and marked as declined (`Some("")`), which keeps
+/// fill-missing from fetching it back. Auto-fetch brings wide art back.
+fn cover_fills_hero(state: &AppState, item: &Item) -> CmdResult<()> {
+    state.art.discard(item.hero_path.as_deref());
+    state.db.set_hero(item.id, Some("")).map_err(err)
+}
+
+/// What fill-missing should fetch for. A declined wide art (`Some("")`) is not missing.
+fn missing_media(i: &Item) -> bool {
+    i.artwork_path.is_none() || i.icon_path.is_none() || (i.kind == "game" && i.hero_path.is_none())
 }
 
 #[tauri::command]
@@ -409,7 +425,7 @@ pub fn fill_missing_artwork(app: AppHandle, state: State<'_, AppState>) -> CmdRe
         .list_items()
         .map_err(err)?
         .into_iter()
-        .filter(|i| i.artwork_path.is_none() || i.icon_path.is_none() || (i.kind == "game" && i.hero_path.is_none()))
+        .filter(missing_media)
         .map(|i| i.id)
         .collect();
     let n = ids.len();
@@ -895,4 +911,38 @@ pub async fn compat_all(state: State<'_, AppState>) -> CmdResult<std::collection
     tauri::async_runtime::spawn_blocking(move || items.iter().filter(|i| !i.hidden).map(|i| (i.id, crate::compat::assess(i))).collect())
         .await
         .map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_declined_wide_art_is_not_missing() {
+        let mut i = Item {
+            id: 1,
+            name: "Northwind Rally".into(),
+            kind: "game".into(),
+            source: "manual".into(),
+            path: None,
+            launch_uri: None,
+            args: None,
+            working_dir: None,
+            install_dir: None,
+            steam_appid: None,
+            artwork_path: Some("cover.jpg".into()),
+            icon_path: Some("icon.png".into()),
+            hero_path: None,
+            category: None,
+            favorite: false,
+            hidden: false,
+            optimize_on_launch: false,
+            total_playtime_seconds: 0,
+            last_played: None,
+            added_at: 0,
+        };
+        assert!(missing_media(&i), "no wide art yet");
+        i.hero_path = Some(String::new());
+        assert!(!missing_media(&i), "the user picked their own cover");
+    }
 }

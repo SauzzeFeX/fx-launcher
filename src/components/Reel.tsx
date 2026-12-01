@@ -61,17 +61,17 @@ export default function Reel({ items, warm }: { items: Item[]; warm: Map<number,
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       <Hero item={item} warm={warm.get(item.id)} />
 
-      <div className="grid shrink-0 grid-cols-[2rem_minmax(0,1fr)_2rem] items-center gap-2 pt-3">
+      <div className="grid shrink-0 grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] items-center gap-2.5 pt-3">
         <button className="btn h-full justify-center !px-0" aria-label="Previous" disabled={idx === 0} onClick={() => pick(idx - 1)}>
-          <ChevronLeft size={16} />
+          <ChevronLeft size={20} />
         </button>
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-4 gap-2.5">
           {strip.map((it) => (
             <Frame key={it.id} item={it} active={it.id === item.id} onPick={() => set({ selected: it.id })} />
           ))}
         </div>
         <button className="btn h-full justify-center !px-0" aria-label="Next" disabled={idx === items.length - 1} onClick={() => pick(idx + 1)}>
-          <ChevronRight size={16} />
+          <ChevronRight size={20} />
         </button>
       </div>
 
@@ -88,7 +88,7 @@ export default function Reel({ items, warm }: { items: Item[]; warm: Map<number,
           style={{ "--progress": `${items.length > 1 ? (idx / (items.length - 1)) * 100 : 0}%` } as React.CSSProperties}
           onChange={(e) => pick(Number(e.target.value))}
         />
-        <output className="min-w-14 text-right font-mono text-cap tabular-nums text-zinc-400">
+        <output className="min-w-16 text-right font-mono text-small tabular-nums text-zinc-400">
           {String(idx + 1).padStart(2, "0")} / {String(items.length).padStart(2, "0")}
         </output>
       </div>
@@ -230,16 +230,16 @@ function Frame({ item, active, onPick }: { item: Item; active: boolean; onPick: 
         e.preventDefault();
         set({ menu: { item, x: e.clientX, y: e.clientY } });
       }}
-      className={`grid min-w-0 gap-1 rounded-lg p-[3px] text-left transition-colors ${
+      className={`grid min-w-0 gap-1.5 rounded-lg p-1 text-left transition-colors ${
         active ? "bg-accent-500/15 shadow-[inset_0_0_0_1px_var(--color-accent-300)]" : "bg-white/[0.04] inner-line hover:bg-white/[0.08]"
       }`}
     >
-      <span className="block h-[clamp(36px,7cqw,72px)] overflow-hidden rounded-[5px]">
+      <span className="block h-[clamp(64px,11cqw,132px)] overflow-hidden rounded-md">
         {wide ? <img src={wide} alt="" draggable={false} loading="lazy" className="size-full object-cover object-[66%_center]" /> : <Cover item={item} label={false} className="object-[center_30%]" />}
       </span>
-      <span className="flex min-w-0 items-center gap-1.5 px-1 pb-0.5 text-cap font-medium text-zinc-200">
+      <span className="flex min-w-0 items-center gap-1.5 px-1.5 pb-1 text-sm font-medium text-zinc-100">
         <span className="truncate">{item.name}</span>
-        {live && <span className="size-1.5 shrink-0 rounded-full bg-emerald-300" aria-hidden />}
+        {live && <span className="size-2 shrink-0 rounded-full bg-emerald-300" aria-hidden />}
       </span>
     </button>
   );

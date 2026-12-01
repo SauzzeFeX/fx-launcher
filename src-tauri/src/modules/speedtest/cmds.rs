@@ -134,9 +134,15 @@ pub async fn speed_start(app: AppHandle, state: State<'_, AppState>, mode: Mode)
         let out = tauri::async_runtime::spawn(async move { run::run(&cx, id, mode).await }).await;
         let status = match out {
             // Stop pressed as the last phase ended: still nothing is saved.
-            Ok(Ok(_)) if stopped.load(std::sync::atomic::Ordering::Relaxed) => Status::Stopped { id, why: run::Stop::User.text().into() },
+            Ok(Ok(_)) if stopped.load(std::sync::atomic::Ordering::Relaxed) => Status::Stopped { id, why: run::Stop::User.text() },
             Ok(Ok(result)) => Status::Done { id, run_id: super::save(&db, &result), result: Box::new(result) },
-            Ok(Err(stop)) => Status::Stopped { id, why: stop.text().into() },
+            Ok(Err(stop)) => {
+                if let run::Stop::Refused(r) = stop {
+                    // For the dev log: which request, which code, any Retry-After. Nothing about the user.
+                    eprintln!("speed test refused: {r:?}");
+                }
+                Status::Stopped { id, why: stop.text() }
+            }
             Err(_) => Status::Stopped { id, why: CRASHED.into() },
         };
         super::end(status.clone());

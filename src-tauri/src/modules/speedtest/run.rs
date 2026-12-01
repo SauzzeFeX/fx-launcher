@@ -31,16 +31,57 @@ pub enum Stop {
     /// A bottleneck check or a game started; the text says which.
     Halt(&'static str),
     /// The server answered 403 or 429. Never retried.
-    Refused,
+    Refused(Refusal),
     Failed(&'static str),
 }
 
+/// Which request a refusal came back on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Req {
+    Ping,
+    Download,
+    Upload,
+}
+
+/// What the server said when it refused, kept so the cause can be told
+/// apart: 429 is "too many requests", 403 is "not allowed".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusal {
+    pub status: u16,
+    pub on: Req,
+    /// The server's Retry-After, in seconds, when it sent one.
+    pub retry_after_s: Option<u64>,
+}
+
+impl Refusal {
+    fn of(status: reqwest::StatusCode, headers: &reqwest::header::HeaderMap, on: Req) -> Option<Refusal> {
+        refused(status.as_u16()).then(|| Refusal {
+            status: status.as_u16(),
+            on,
+            retry_after_s: headers.get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.trim().parse().ok()),
+        })
+    }
+}
+
 impl Stop {
-    pub fn text(self) -> &'static str {
+    pub fn text(self) -> String {
         match self {
-            Stop::User => "Stopped. Nothing was saved.",
-            Stop::Halt(why) | Stop::Failed(why) => why,
-            Stop::Refused => "The test server said no. Try later.",
+            Stop::User => "Stopped. Nothing was saved.".into(),
+            Stop::Halt(why) | Stop::Failed(why) => why.into(),
+            Stop::Refused(r) => {
+                let what = match (r.status, r.on) {
+                    (429, _) => "said FX asked too often",
+                    (_, Req::Ping) => "turned a ping away",
+                    (_, Req::Download) => "turned a download away",
+                    (_, Req::Upload) => "turned an upload away",
+                };
+                let wait = match r.retry_after_s {
+                    Some(s) if s >= 120 => format!("It asked FX to wait {} minutes before trying again.", s.div_ceil(60)),
+                    Some(s) => format!("It asked FX to wait {s} seconds before trying again."),
+                    None => "Try again later.".into(),
+                };
+                format!("Cloudflare's test server {what} (code {}), so the test stopped. Nothing was saved. {wait}", r.status)
+            }
         }
     }
 }
@@ -260,8 +301,8 @@ impl Pinger {
         };
         let ttfb = ms(t0.elapsed());
         let status = resp.status();
-        if refused(status.as_u16()) {
-            return Err(Stop::Refused);
+        if let Some(r) = Refusal::of(status, resp.headers(), Req::Ping) {
+            return Err(Stop::Refused(r));
         }
         if !status.is_success() {
             self.server_err.store(true, Relaxed);
@@ -317,7 +358,7 @@ async fn idle_pings(cx: &Cx, p: &Pinger, live: &mut Live) -> Result<Vec<f64>, St
 /// Pings every 250 ms on the warm connection while a transfer runs.
 struct Loaded {
     stop: Arc<AtomicBool>,
-    refused: Arc<AtomicBool>,
+    refused: Arc<Mutex<Option<Stop>>>,
     out: Arc<Mutex<Vec<f64>>>,
     task: Option<JoinHandle<()>>,
 }
@@ -325,7 +366,7 @@ struct Loaded {
 impl Loaded {
     fn start(p: Arc<Pinger>) -> Loaded {
         let stop = Arc::new(AtomicBool::new(false));
-        let refused = Arc::new(AtomicBool::new(false));
+        let refused = Arc::new(Mutex::new(None));
         let out = Arc::new(Mutex::new(Vec::new()));
         let (s, r, o) = (stop.clone(), refused.clone(), out.clone());
         let task = tokio::spawn(async move {
@@ -335,8 +376,8 @@ impl Loaded {
                     Ok(Some(ms)) => lock(&o).push(ms),
                     Ok(None) if began.elapsed() >= LOADED_TIMEOUT => lock(&o).push(ms(LOADED_TIMEOUT)),
                     Ok(None) => {}
-                    Err(_) => {
-                        r.store(true, Relaxed);
+                    Err(e) => {
+                        *lock(&r) = Some(e);
                         return;
                     }
                 }
@@ -353,8 +394,8 @@ impl Loaded {
         lock(&self.out).clone()
     }
 
-    fn refused(&self) -> bool {
-        self.refused.load(Relaxed)
+    fn refused(&self) -> Option<Stop> {
+        *lock(&self.refused)
     }
 
     /// Lets a ping in flight finish, so the connection stays warm for the next phase.
@@ -401,9 +442,10 @@ fn take(left: &AtomicU64, conns: u64, max: u64) -> u64 {
     }
 }
 
-fn check(status: reqwest::StatusCode) -> Result<(), Stop> {
-    if refused(status.as_u16()) {
-        Err(Stop::Refused)
+fn check(resp: &reqwest::Response, on: Req) -> Result<(), Stop> {
+    let status = resp.status();
+    if let Some(r) = Refusal::of(status, resp.headers(), on) {
+        Err(Stop::Refused(r))
     } else if !status.is_success() {
         Err(Stop::Failed(SERVER))
     } else {
@@ -420,7 +462,7 @@ async fn down(c: reqwest::Client, s: Arc<dyn Server>, lane: Arc<AtomicU64>, left
             return Ok(());
         }
         let mut resp = c.get(s.down_url(n)).send().await.map_err(|_| Stop::Failed(BROKE))?;
-        check(resp.status())?;
+        check(&resp, Req::Download)?;
         while let Some(chunk) = resp.chunk().await.map_err(|_| Stop::Failed(BROKE))? {
             lane.fetch_add(chunk.len() as u64, Relaxed);
         }
@@ -485,7 +527,7 @@ async fn up(c: reqwest::Client, s: Arc<dyn Server>, lane: Arc<AtomicU64>, left: 
             .send()
             .await
             .map_err(|_| Stop::Failed(BROKE))?;
-        check(resp.status())?;
+        check(&resp, Req::Upload)?;
         resp.bytes().await.map_err(|_| Stop::Failed(BROKE))?;
     }
 }
@@ -543,8 +585,8 @@ async fn transfer(
         while let Some(r) = set.try_join_next() {
             r.map_err(|_| Stop::Failed(BROKE))??;
         }
-        if loaded.refused() {
-            return Err(Stop::Refused);
+        if let Some(stop) = loaded.refused() {
+            return Err(stop);
         }
         let t = t0.elapsed().as_secs_f64();
         let per: Vec<u64> = lanes.iter().map(|l| l.load(Relaxed)).collect();
@@ -755,9 +797,15 @@ mod tests {
         let s = stand(Some("429 Too Many Requests"), false);
         let plan = Plan { rule: QUICK, down1: 1_000_000, down6: 1_000_000, up: 1_000_000, pings: 5 };
         let r = rt().block_on(run(&cx(s.port, plan), 1, Mode::Light));
-        assert_eq!(r.unwrap_err(), Stop::Refused);
+        let stop = r.unwrap_err();
+        assert_eq!(stop, Stop::Refused(Refusal { status: 429, on: Req::Ping, retry_after_s: None }));
         assert_eq!(s.requests.load(Relaxed), 1);
-        assert_eq!(Stop::Refused.text(), "The test server said no. Try later.");
+        assert_eq!(
+            stop.text(),
+            "Cloudflare's test server said FX asked too often (code 429), so the test stopped. Nothing was saved. Try again later."
+        );
+        let r = Refusal { status: 403, on: Req::Download, retry_after_s: Some(600) };
+        assert!(Stop::Refused(r).text().contains("turned a download away (code 403)") && Stop::Refused(r).text().ends_with("wait 10 minutes before trying again."));
     }
 
     #[test]

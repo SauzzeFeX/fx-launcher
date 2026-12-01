@@ -20,7 +20,8 @@ pub struct Item {
     pub steam_appid: Option<u32>,
     pub artwork_path: Option<String>,
     pub icon_path: Option<String>,
-    /// Wide art for the library reel. Games only; FX picks it.
+    /// Wide art for the library reel. Games only; FX picks it. `Some("")`
+    /// means the user picked their own cover, so the reel shows that instead.
     #[serde(default)]
     pub hero_path: Option<String>,
     /// The user's category ("Work", "Media"…); None = uncategorised.

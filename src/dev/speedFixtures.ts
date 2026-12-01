@@ -170,7 +170,7 @@ export const SPEED_RUNNING: SpeedStatus = {
 
 export const SPEED_DONE: SpeedStatus = { state: "done", id: 9, runId: 9, result: SPEED_RESULT };
 
-export const SPEED_STOPPED: SpeedStatus = { state: "stopped", id: 10, why: "The test server said no. Try later." };
+export const SPEED_STOPPED: SpeedStatus = { state: "stopped", id: 10, why: "Cloudflare's test server said FX asked too often (code 429), so the test stopped. Nothing was saved. Try again later." };
 
 export const CONNECTION: Connection = {
   link: SPEED_PREFLIGHT.link,
