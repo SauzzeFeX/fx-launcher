@@ -7,8 +7,9 @@
 //! `WifiLog` (W4 evidence) adds, per Wi-Fi session, the Wi-Fi and connection
 //! numbers, how long the scan hold was on, the day (not the time), the game's
 //! policy, and "game 1", "game 2"… instead of names. Once per log: the FX
-//! version, the Windows build and the hold setting. Never the network name,
-//! access point, adapter, location or addresses.
+//! version, the Windows build, the hold setting, and the Wi-Fi adapter's
+//! model and driver version (filtered to look like one). Never the network
+//! name, access point, location, addresses or serial numbers.
 
 use serde::Serialize;
 
@@ -85,7 +86,8 @@ pub fn summarize(r: &Report) -> SessionSummary {
     }
 }
 
-pub const WIFI_LOG_VERSION: u32 = 1;
+/// 2: adds the Wi-Fi adapter's model and driver version.
+pub const WIFI_LOG_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -97,6 +99,11 @@ pub struct WifiLog {
     pub windows: Option<String>,
     /// Whether the scan hold setting is on now.
     pub hold_setting: bool,
+    /// The Wi-Fi adapter's model, e.g. "Intel(R) Wi-Fi 6E AX211 160MHz",
+    /// read when the log is saved.
+    pub adapter: Option<String>,
+    /// Its driver version, e.g. "23.60.0.10" (digits and dots only).
+    pub driver: Option<String>,
     pub sessions: Vec<WifiSession>,
 }
 
@@ -135,9 +142,23 @@ fn day(unix: i64) -> String {
     format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + (m <= 2) as i64)
 }
 
+/// A model name made of the characters adapter names use; anything else
+/// (a renamed adapter, odd text) is dropped, not trimmed.
+fn adapter_model(s: &str) -> Option<String> {
+    let s = s.trim();
+    let ok = |c: char| c.is_ascii_alphanumeric() || " ()-._/+#,&".contains(c);
+    (!s.is_empty() && s.len() <= 80 && s.chars().all(ok)).then(|| s.to_string())
+}
+
+fn version_text(s: &str) -> Option<String> {
+    let s = s.trim();
+    (!s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_digit() || c == '.')).then(|| s.to_string())
+}
+
 /// The sessions played over Wi-Fi, oldest first. `policy` gives a game's
-/// policy now (None: the game was removed, counted as standard).
-pub fn wifi_log(reports: &[Report], policy: impl Fn(i64) -> Option<Policy>, hold_setting: bool) -> WifiLog {
+/// policy now (None: the game was removed, counted as standard). `adapter`
+/// is the Wi-Fi adapter's model and driver version as Windows reports them.
+pub fn wifi_log(reports: &[Report], policy: impl Fn(i64) -> Option<Policy>, hold_setting: bool, adapter: Option<(String, Option<String>)>) -> WifiLog {
     let mut on_wifi: Vec<&Report> = reports.iter().filter(|r| r.stats.wifi_searches.is_some()).collect();
     on_wifi.sort_by_key(|r| r.created_at);
     let mut games: Vec<i64> = Vec::new();
@@ -171,7 +192,10 @@ pub fn wifi_log(reports: &[Report], policy: impl Fn(i64) -> Option<Policy>, hold
         .and_then(|r| r.fingerprint.as_ref())
         .map(|f| f.windows.clone())
         .filter(|w| !w.is_empty() && w.len() <= 20 && w.chars().all(|c| c.is_ascii_digit() || c == '.'));
-    WifiLog { format: "fx-wifi-log", version: WIFI_LOG_VERSION, fx: env!("CARGO_PKG_VERSION"), windows, hold_setting, sessions }
+    let model = adapter.as_ref().and_then(|(m, _)| adapter_model(m));
+    // A driver version alone says nothing useful.
+    let driver = model.as_ref().and(adapter.as_ref()).and_then(|(_, d)| d.as_deref()).and_then(version_text);
+    WifiLog { format: "fx-wifi-log", version: WIFI_LOG_VERSION, fx: env!("CARGO_PKG_VERSION"), windows, hold_setting, adapter: model, driver, sessions }
 }
 
 #[cfg(test)]
@@ -277,7 +301,8 @@ mod tests {
         wired.stats.wifi_searches = None;
         let mut b = report("OtherGame", "cpu", "x");
         (b.item_id, b.created_at) = (8, 1_600_000_000);
-        let log = wifi_log(&[a, wired, b], |id| (id == 7).then_some(Policy::Strict), true);
+        let adapter = Some(("Intel(R) Wi-Fi 6E AX211 160MHz".to_string(), Some("23.60.0.10".to_string())));
+        let log = wifi_log(&[a, wired, b], |id| (id == 7).then_some(Policy::Strict), true, adapter);
         assert_eq!(log.sessions.len(), 2, "the wired session is left out");
         let json = serde_json::to_value(&log).unwrap();
         let text = json.to_string();
@@ -293,6 +318,12 @@ mod tests {
         assert_eq!(s[1]["scanShadow"]["scansInStall"], 2909);
         assert_eq!(json["windows"], "26200.7171");
         assert_eq!(json["holdSetting"], true);
+        assert_eq!(json["adapter"], "Intel(R) Wi-Fi 6E AX211 160MHz");
+        assert_eq!(json["driver"], "23.60.0.10");
+        let top = ["format", "version", "fx", "windows", "holdSetting", "adapter", "driver", "sessions"];
+        for k in json.as_object().unwrap().keys() {
+            assert!(top.contains(&k.as_str()), "key {k} is not on the allowlist");
+        }
         // Session keys: the upload summary's plus a fixed Wi-Fi set.
         let wifi_keys = ["day", "game", "policy", "wifiSignal", "wifiRetry", "wifiSearches", "holdS", "scanShadow", "netRttMs", "netPauseMs", "netResends"];
         for k in s[1].as_object().unwrap().keys() {
@@ -304,7 +335,26 @@ mod tests {
     fn wifi_log_windows_build_must_look_like_one() {
         let mut r = report("x", "gpu", "x");
         r.fingerprint = Some(crate::modules::proof::Fingerprint { windows: r"C:\leak".into(), ..Default::default() });
-        assert_eq!(wifi_log(&[r], |_| None, false).windows, None);
+        assert_eq!(wifi_log(&[r], |_| None, false, None).windows, None);
+    }
+
+    #[test]
+    fn wifi_log_adapter_text_must_look_like_a_model_name() {
+        let log = |m: &str, d: &str| {
+            let l = wifi_log(&[report("x", "gpu", "x")], |_| None, false, Some((m.to_string(), Some(d.to_string()))));
+            (l.adapter, l.driver)
+        };
+        assert_eq!(
+            log(" Realtek RTL8852BE WiFi 6 802.11ax PCIe Adapter ", "6001.15.155.0"),
+            (Some("Realtek RTL8852BE WiFi 6 802.11ax PCIe Adapter".into()), Some("6001.15.155.0".into()))
+        );
+        // A path, an e-mail, a non-ASCII rename or a long text is dropped whole.
+        let long = "A".repeat(81);
+        for bad in [r"C:\Users\someone", "someone@example.com", "Wi-Fi de José", long.as_str()] {
+            assert_eq!(log(bad, "1.0"), (None, None), "{bad}: no model, and no driver without one");
+        }
+        assert_eq!(log("Intel Wi-Fi", "1.0 beta").1, None);
+        assert_eq!(wifi_log(&[report("x", "gpu", "x")], |_| None, false, Some(("Intel Wi-Fi".into(), None))).driver, None);
     }
 
     #[test]

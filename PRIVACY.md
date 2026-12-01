@@ -70,7 +70,7 @@ The installer may download Microsoft's WebView2 runtime from Microsoft if your P
 - Wi-Fi signal, resends and background scans, how many scans landed inside waits for game data, and how long the scan hold was on;
 - the game's connection: typical round-trip time, longest wait for data, and resends.
 
-Once per file: the FX version, the Windows build, and whether the scan hold setting is on. It never holds the network name, access point, adapter name, location, addresses, file paths, hardware names or game names.
+Once per file: the FX version, the Windows build, whether the scan hold setting is on, and the Wi-Fi adapter's model and driver version as Windows reports them when you save (for example "Intel(R) Wi-Fi 6E AX211 160MHz", "23.60.0.10"), so adapters that suffer from scan lag can be found. It never holds the network name, access point, location, addresses, serial numbers, file paths, other hardware names or game names.
 
 ## The Wi-Fi scan hold
 

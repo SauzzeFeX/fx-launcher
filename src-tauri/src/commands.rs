@@ -674,7 +674,9 @@ pub async fn wifi_log_save(app: AppHandle, state: State<'_, AppState>) -> CmdRes
     for r in reports.iter().filter(|r| r.stats.wifi_searches.is_some()) {
         policies.entry(r.item_id).or_insert_with(|| state.db.get_item(r.item_id).ok().flatten().map(|i| crate::compat::assess(&i).policy));
     }
-    let log = perfcheck::schema::wifi_log(&reports, |id| policies.get(&id).copied().flatten(), optimizer::load_config(&state.db).wifi_scan_hold);
+    // Wi-Fi calls can stall on a bad driver: keep them off the async workers.
+    let adapter = tauri::async_runtime::spawn_blocking(crate::wifi::adapter).await.map_err(err)?;
+    let log = perfcheck::schema::wifi_log(&reports, |id| policies.get(&id).copied().flatten(), optimizer::load_config(&state.db).wifi_scan_hold, adapter);
     if log.sessions.is_empty() {
         return Err("No game sessions over Wi-Fi yet. Play a game over Wi-Fi with \"Measure my games while I play\" on, then try again.".into());
     }

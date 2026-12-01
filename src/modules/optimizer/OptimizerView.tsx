@@ -382,8 +382,8 @@ function NetworkPanel({
                 ? "Games you play over Wi-Fi are recorded while FX measures them."
                 : "Turn on \"Measure my games while I play\" in Sessions to record games played over Wi-Fi."}
             <span className="block text-small text-zinc-500">
-              The log holds numbers only: signal, resends, network searches, the game's connection, and whether searches were paused. No network
-              name, location or game names. FX never sends it; you choose who gets it.
+              The log holds numbers (signal, resends, network searches, the game's connection, whether searches were paused) and your Wi-Fi
+              adapter's model and driver version. No network name, location or game names. FX never sends it; you choose who gets it.
             </span>
           </span>
           <button className="btn !py-1 text-small" onClick={saveLog} disabled={saving || onWifi.length === 0}>

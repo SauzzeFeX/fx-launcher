@@ -80,7 +80,7 @@ Three files:
   - **Wi-Fi scan hold (decided 2026-11-30):**
     - Standard games only; skipped for Strict games, and the skip is logged.
     - One setting per PC; FX never stores which network it was on.
-    - Built without local evidence. Other players can save a Wi-Fi log (numbers only: no network, game or PC names) and send it to the developer; it shows when Wi-Fi is being logged.
+    - Built without local evidence. Other players can save a Wi-Fi log (numbers plus the Wi-Fi adapter model and driver version; no network or game names) and send it to the developer; it shows when Wi-Fi is being logged.
     - The Fable plan in FUTURE.md is approved; it runs after W4, phase by phase.
 - **Innovation:** the user wants FX ahead of its time. Look for innovative ideas while working and present them when the queue is done.
 

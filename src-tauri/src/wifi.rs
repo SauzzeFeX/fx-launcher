@@ -126,6 +126,60 @@ fn connected_by(handle: HANDLE, guid: &GUID, ok: fn(u32) -> bool) -> bool {
     found
 }
 
+/// The Wi-Fi adapter's model name and driver version, for the Wi-Fi log:
+/// the adapter internet traffic leaves through, else the first one. Reads
+/// the interface list and the adapter's driver entry only; never the network
+/// name. Unchecked text: the log decides what it keeps.
+pub fn adapter() -> Option<(String, Option<String>)> {
+    let (mut ver, mut handle) = (0u32, HANDLE::default());
+    if unsafe { WlanOpenHandle(2, None, &mut ver, &mut handle) } != 0 {
+        return None;
+    }
+    let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
+    let mut found = None;
+    if unsafe { WlanEnumInterfaces(handle, None, &mut list) } == 0 && !list.is_null() {
+        let n = unsafe { (*list).dwNumberOfItems } as usize;
+        let first = unsafe { std::ptr::addr_of!((*list).InterfaceInfo) } as *const WLAN_INTERFACE_INFO;
+        let infos: Vec<&WLAN_INTERFACE_INFO> = (0..n).map(|i| unsafe { &*first.add(i) }).collect();
+        let route = route_guid();
+        found = infos.iter().find(|i| Some(i.InterfaceGuid) == route).or(infos.first()).map(|i| {
+            let d = &i.strInterfaceDescription;
+            (String::from_utf16_lossy(&d[..d.iter().position(|&c| c == 0).unwrap_or(d.len())]), i.InterfaceGuid)
+        });
+        unsafe { WlanFreeMemory(list as *const c_void) };
+    }
+    unsafe { WlanCloseHandle(handle, None) };
+    let (model, guid) = found?;
+    Some((model, driver_version(&guid)))
+}
+
+/// "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}", as the registry writes it.
+fn guid_text(g: &GUID) -> String {
+    let d = g.data4;
+    format!(
+        "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+        g.data1, g.data2, g.data3, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]
+    )
+}
+
+/// The driver version from the network adapter's entry under the network
+/// device class (readable without admin).
+fn driver_version(guid: &GUID) -> Option<String> {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    let id = guid_text(guid);
+    let class = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}")
+        .ok()?;
+    class.enum_keys().flatten().find_map(|name| {
+        let key = class.open_subkey(&name).ok()?;
+        let cfg: String = key.get_value("NetCfgInstanceId").ok()?;
+        if !cfg.eq_ignore_ascii_case(&id) {
+            return None;
+        }
+        key.get_value::<String, _>("DriverVersion").ok()
+    })
+}
+
 struct Watch {
     guid: GUID,
     scans: AtomicU32,
@@ -320,6 +374,13 @@ mod tests {
             }
         }
         println!("signal now: {:?}, denied: {}", signal_now(), DENIED.load(Ordering::SeqCst));
+        println!("adapter: {:?}", adapter());
+    }
+
+    #[test]
+    fn guids_read_as_the_registry_writes_them() {
+        let g = GUID::from_values(0x0a1b2c3d, 0x4e5f, 0x6071, [0x82, 0x93, 0xa4, 0xb5, 0xc6, 0xd7, 0xe8, 0xf9]);
+        assert_eq!(guid_text(&g), "{0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9}");
     }
 
     #[test]
