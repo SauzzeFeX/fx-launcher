@@ -264,7 +264,18 @@ The build needs the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_
 
 **No warranty.** FX Launcher is provided "as is", without warranty of any kind, as the licence says. You use it at your own risk. Some features change Windows settings when you turn them on or click a fix: the power plan, a fixed list of current-user settings, and membership of the *Performance Log Users* group. Each change is listed under **What FX changed** with an undo.
 
-**Anti-cheat.** FX Launcher is built not to read, write or inject into games, and release builds are checked for this. That shows what FX does. It is not a promise that any anti-cheat system or game publisher accepts it, and it is not a guarantee against account action. If you are unsure, check the game's rules before you use the performance features with it.
+**Anti-cheat.** FX Launcher is built not to read, write or inject into games, and release builds are checked for this.
+
+FX measures frames the same way as tools many players already use:
+- [Intel PresentMon](https://game.intel.com/us/intel-presentmon/), which FX bundles;
+- [NVIDIA FrameView](https://www.nvidia.com/en-us/geforce/technologies/frameview/);
+- [CapFrameX](https://www.capframex.com/);
+- [AMD OCAT](https://gpuopen.com/ocat/);
+- the frame-rate counter in Windows' own Xbox Game Bar.
+
+To measure frames, they all read the frame timing that Windows already reports for every game, without hooking into it. FX also draws nothing inside the game, unlike in-game overlays such as Steam's, Discord's or RivaTuner's.
+
+That shows what FX does. It is not a promise that any anti-cheat system or game publisher accepts it, and it is not a guarantee against account action. If you are unsure, check the game's rules before you use the performance features with it.
 
 **Not affiliated.** FX Launcher is an independent project. It is not affiliated with, endorsed by or sponsored by Valve, Blizzard Entertainment, Epic Games, Microsoft, Intel, NVIDIA, AMD, SteamGridDB, the Wikimedia Foundation or any game publisher. Steam, Battle.net, World of Warcraft, Epic Games, Windows, PresentMon and other names are trademarks of their owners. They are used here only to say what FX Launcher works with.
 
