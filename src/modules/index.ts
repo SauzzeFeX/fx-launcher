@@ -1,7 +1,8 @@
-import { Eraser, Gauge } from "lucide-react";
+import { Eraser, Gauge, HardDrive } from "lucide-react";
 import type { AppModule } from "./types";
 import OptimizerView from "./optimizer/OptimizerView";
 import DebloatView from "./debloat/DebloatView";
+import SpaceView from "./space/SpaceView";
 
 // Register new modules here. They appear in the sidebar automatically.
 export const MODULES: AppModule[] = [
@@ -21,6 +22,14 @@ export const MODULES: AppModule[] = [
     icon: Eraser,
     route: "module:debloat",
     uiComponent: DebloatView,
+  },
+  {
+    id: "space",
+    name: "Free up space",
+    description: "See what's safe to delete, in plain words: old temporary files, caches and leftovers. Never your games or your own files.",
+    icon: HardDrive,
+    route: "module:space",
+    uiComponent: SpaceView,
   },
 ];
 

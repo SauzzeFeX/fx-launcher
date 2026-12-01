@@ -20,6 +20,7 @@ import type {
   WowAddonStatus,
 } from "../lib/api";
 import type { BuildStatus } from "../lib/buildChip";
+import type { SpaceReport, SpaceTarget } from "../lib/spaceApi";
 import { DEFAULT_SETTINGS } from "../lib/store";
 
 /** The gallery's "now" in Unix seconds; the page clock is pinned near it. */
@@ -53,6 +54,7 @@ export interface Responses {
   dock_monitors: MonitorInfo[];
   dock_hotkey_error: string | null;
   telemetry_sample: Telemetry;
+  space_measure: SpaceReport;
 }
 export type Cmd = keyof Responses;
 
@@ -384,6 +386,38 @@ const WIFI_REPORTS: PerfReport[] = HEALTHY_REPORTS.map((r, i) => ({
   stats: { ...r.stats, wifiSignal: -58 - i * 6, wifiRetry: 3 + i * 4, wifiSearches: i, wifiHoldS: i === 0 ? 590 : null, netRttMs: 24 + i * 9, netPauseMs: 180 + i * 400, netResends: i * 2 },
 }));
 
+// ---------- free up space ----------
+
+const GiB = 1024 ** 3;
+const target = (id: string, title: string, bytes: number, files: number, o: Partial<SpaceTarget> = {}): SpaceTarget => ({
+  id,
+  title,
+  what: "Invented gallery text: what this is, in plain words.",
+  after: "Invented gallery text: what you notice afterwards.",
+  rebuilt: true,
+  preselect: false,
+  caution: false,
+  bytes,
+  files,
+  blocked: null,
+  ...o,
+});
+const SPACE: SpaceReport = {
+  drives: [
+    { mount: "C:", total: 931 * GiB, free: 64 * GiB },
+    { mount: "D:", total: 1863 * GiB, free: 702 * GiB },
+  ],
+  targets: [
+    target("temp-user", "Old temporary files", 3.4 * GiB, 1840, { preselect: true }),
+    target("steam-web", "Steam's web cache", 0.5 * GiB, 6100, { preselect: true, blocked: "Close Steam first, then try again." }),
+    target("shaders", "Saved game shaders", 21.7 * GiB, 470, { caution: true }),
+    target("crash-dumps", "Old crash reports", 12 * 1024 ** 2, 3, { rebuilt: false }),
+    target("driver-leftovers", "Old driver installers", 0, 0, { rebuilt: false }),
+    target("recycle-bin", "Recycle Bin", 0.8 * GiB, 229, { rebuilt: false, caution: true }),
+  ],
+};
+const SPACE_EMPTY: SpaceReport = { ...SPACE, targets: SPACE.targets.map((t) => ({ ...t, bytes: 0, files: 0, blocked: null })) };
+
 // ---------- states ----------
 
 const BASE: Responses = {
@@ -408,6 +442,7 @@ const BASE: Responses = {
   dock_monitors: [{ name: "GALLERY-1", primary: true, width: 2560, height: 1440 }],
   dock_hotkey_error: null,
   telemetry_sample: { cpu: 37, gpu: 94, ram: 48, fps: 112, game: null },
+  space_measure: SPACE,
 };
 
 const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({
@@ -427,7 +462,7 @@ export function getFixture(state: GalleryState, perf: boolean): Fixture {
 const FIXTURES: Record<GalleryState, () => Fixture> = {
   empty: () =>
     fixture(
-      { get_items: [], ignored_count: 0, compat_all: {}, proof_results: [], interventions_list: [], perf_reports: [], perf_baselines: [] },
+      { get_items: [], ignored_count: 0, compat_all: {}, proof_results: [], interventions_list: [], perf_reports: [], perf_baselines: [], space_measure: SPACE_EMPTY },
       { autoCheck: false },
     ),
   healthy: () => fixture({ get_settings: settings({ measureGames: true }) }),
@@ -464,6 +499,6 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
   errors: () =>
     fixture(
       {},
-      { reject: ["perf_reports", "proof_results", "interventions_list", "optimizer_get_config", "health_scan", "perf_baselines", "ignored_count"] },
+      { reject: ["perf_reports", "proof_results", "interventions_list", "optimizer_get_config", "health_scan", "perf_baselines", "ignored_count", "space_measure"] },
     ),
 };
