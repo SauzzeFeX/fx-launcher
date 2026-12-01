@@ -4,6 +4,10 @@
 // made. The release workflow builds with --no-binary-patching, so the exe in
 // the installer is byte for byte the one signed here.
 //
+// Anything that changes the exe later (Authenticode signing through
+// bundle.windows.signCommand, for example) must run before this, or every
+// release shows as modified.
+//
 // Without a signing key (local builds) it does nothing: build.sig keeps its
 // "unsigned" placeholder and the build shows as unofficial.
 import { execFileSync } from "node:child_process";

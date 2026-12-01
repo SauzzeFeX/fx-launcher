@@ -49,3 +49,23 @@ jobs:
           releaseBody: Download the `FX.Launcher_..._x64-setup.exe` below and run it. Already installed? FX Launcher will offer the update itself.
           releaseDraft: false
           prerelease: false
+          # The exe is signed just before bundling (scripts/sign-build.mjs);
+          # binary patching would change it after that and break the signature.
+          args: --no-binary-patching
+
+      # Checks the published installer: the app inside must carry a signature
+      # it accepts, or the title bar would show it as unofficial or modified.
+      # The release is already out by now; a failed run here is the alert.
+      - name: Check the build signature in the installer
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *-setup.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $setup) { throw "No installer found" }
+          $out = Join-Path $env:RUNNER_TEMP setup
+          7z x $setup.FullName "-o$out" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z couldn't open the installer" }
+          $exe = Get-ChildItem $out -Recurse -Filter "FX Launcher.exe" | Select-Object -First 1
+          $sig = Get-ChildItem $out -Recurse -Filter build.sig | Select-Object -First 1
+          if (-not $exe -or -not $sig) { throw "FX Launcher.exe or build.sig is missing from the installer" }
+          node scripts/verify-build.mjs $exe.FullName $sig.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -14,6 +14,13 @@ export interface Toast {
   action?: { label: string; run: () => void };
 }
 
+export interface AppUpdateState {
+  kind: "idle" | "uptodate" | "available" | "downloading" | "error";
+  version?: string;
+  /** Download progress, 0-100; null while the size is unknown. */
+  percent?: number | null;
+}
+
 interface MenuState {
   item: Item;
   x: number;
@@ -57,6 +64,8 @@ interface State {
   versionMenu: MenuState | null;
   /** Asked before starting a game that has an update waiting. */
   updatePrompt: Item | null;
+  /** FX Launcher's own update, for the title-bar chip (appUpdate.ts). */
+  appUpdate: AppUpdateState;
 
   set: (p: Partial<State>) => void;
   upsertItem: (item: Item) => void;
@@ -114,6 +123,7 @@ export const useStore = create<State>((set, get) => ({
   info: {},
   versionMenu: null,
   updatePrompt: null,
+  appUpdate: { kind: "idle" },
 
   set: (p) => set(p),
 

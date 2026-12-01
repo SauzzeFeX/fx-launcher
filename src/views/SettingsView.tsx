@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Eye, EyeOff, ImageDown, KeyRound, RefreshCw, RotateCcw } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
 import Logo from "../components/Logo";
+import { BuildBadge } from "../components/BuildChip";
 import { checkAppUpdate } from "../lib/appUpdate";
 import { Section, Toggle } from "../components/ui";
 import AppearanceSettings from "./AppearanceSettings";
@@ -152,7 +153,9 @@ export default function SettingsView() {
           <div className="flex items-center gap-4 rounded-xl bg-white/[0.03] p-4 inner-line">
             <Logo size={40} />
             <div className="min-w-0 flex-1">
-              <p className="text-lead font-semibold text-zinc-100">{appName}</p>
+              <p className="flex items-center gap-2 text-lead font-semibold text-zinc-100">
+                {appName} <BuildBadge />
+              </p>
               <p className="text-small text-zinc-400">{version ? `Version ${version}` : ""} · Updates install automatically when you accept them.</p>
               <p className="text-small text-zinc-500">MIT licence. Includes Intel PresentMon (MIT) and other open-source software; see THIRD_PARTY_NOTICES.md in the install folder.</p>
             </div>
