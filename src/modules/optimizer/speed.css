@@ -1,0 +1,36 @@
+/* Speed test dial (SpeedDial.tsx). The loops run only while a test runs and
+   motion is on (the component leaves the classes off otherwise); calm mode
+   pauses them like every other CSS animation (index.css). */
+@keyframes speed-ripple {
+  from { transform: scale(0.3); opacity: 1; }
+  to { transform: scale(1); opacity: 0; }
+}
+@keyframes speed-mote {
+  0% { transform: translate(0, 0); opacity: 0; }
+  30% { opacity: 0.85; }
+  100% { transform: translate(16px, -70px); opacity: 0; }
+}
+@keyframes speed-flicker {
+  0%, 100% { opacity: 1; }
+  46% { opacity: 0.93; }
+  50% { opacity: 0.82; }
+  54% { opacity: 0.96; }
+}
+@keyframes speed-blink {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+.speed-ripple {
+  transform-box: view-box;
+  transform-origin: 150px 150px;
+  animation: speed-ripple 1.6s ease-out infinite;
+}
+.speed-mote { animation: speed-mote 8s linear infinite; }
+.speed-flicker { animation: speed-flicker 3.4s infinite; }
+.speed-blink { animation: speed-blink 1.2s ease-in-out infinite; }
+[data-motion="off"] .speed-ripple,
+[data-motion="off"] .speed-mote,
+[data-motion="off"] .speed-flicker,
+[data-motion="off"] .speed-blink {
+  animation: none;
+}

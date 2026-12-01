@@ -80,6 +80,19 @@ const matrix = [
   ["healthy-servers", "state=healthy&view=optimizer&tab=servers", [BIG, SMALL], [false]],
   ["empty-servers", "state=empty&view=optimizer&tab=servers", ...ONE],
   ["learning-servers", "state=learning&view=optimizer&tab=servers", ...ONE],
+  // Speed test UI: idle (metered, no history), running, done (+ details), stopped by the server, blocked by a game,
+  // a rough Wi-Fi result, failed reads; then "Your connection" with the public address and times shown.
+  ["empty-speed-test", "state=empty&view=optimizer&tab=network&scroll=speed-test", ...ONE],
+  ["learning-speed-test", "state=learning&view=optimizer&tab=network&scroll=speed-test", [BIG, SMALL], [false, true]],
+  ["healthy-speed-test", "state=healthy&view=optimizer&tab=network&scroll=speed-test", [BIG, SMALL], [false]],
+  ["healthy-speed-details", "state=healthy&view=optimizer&tab=network&expand=Details%20and%20raw", ...ONE],
+  ["history-speed-test", "state=history&view=optimizer&tab=network&scroll=speed-test", ...ONE],
+  ["live-speed-test", "state=live&view=optimizer&tab=network&scroll=speed-test", ...ONE],
+  ["worse-speed-test", "state=worse&view=optimizer&tab=network&scroll=speed-test", ...ONE],
+  ["errors-speed-test", "state=errors&view=optimizer&tab=network&scroll=speed-test", ...ONE],
+  ["healthy-your-connection", "state=healthy&view=optimizer&tab=network&expand=Show%20my%20public,Measure%20router&scroll=your-connection", ...ONE],
+  ["worse-your-connection", "state=worse&view=optimizer&tab=network&expand=Show%20my%20public,Measure%20router&scroll=your-connection", ...ONE],
+  ["healthy-speed-history", "state=healthy&view=optimizer&tab=network&scroll=speed-history", ...ONE],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

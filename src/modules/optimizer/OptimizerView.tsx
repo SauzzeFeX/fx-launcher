@@ -28,6 +28,8 @@ import MoreTools from "../MoreTools";
 import PcSpeed from "./PcSpeed";
 // Game status
 import Servers from "./Servers";
+// Speed test UI
+import SpeedTest from "./SpeedTest";
 
 /**
  * The PC Health page. Backend: src-tauri/src/modules/health.rs
@@ -464,6 +466,8 @@ function NetworkPanel({
           </div>
         )}
       </Section>
+      {/* Speed test UI */}
+      <SpeedTest />
     </>
   );
 }

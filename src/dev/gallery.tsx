@@ -229,6 +229,13 @@ async function main() {
       // Bring what was opened into view (an opened report often sits below the fold).
       b?.scrollIntoView({ block: "start" });
     }
+    // Speed test UI: ?scroll=<data-find id> (speed-test, your-connection, speed-history) brings that section to the top.
+    const scrollTo = q.get("scroll");
+    if (scrollTo) {
+      const el = await waitFor(() => document.querySelector(`[data-find="${CSS.escape(scrollTo)}"]`));
+      await sleep(400); // let the fixtures' answers render first, so the page is its full height
+      el?.scrollIntoView({ block: "start" });
+    }
   }
   if (DEMO) demoLabel();
   await sleep(300);
