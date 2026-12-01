@@ -28,7 +28,7 @@ fn game_running(state: &AppState) -> bool {
 }
 
 fn cooldown_text(s: u32) -> String {
-    format!("The last test just finished. You can run another in {s} seconds, so the test server isn't asked too often.")
+    format!("You can run another test in {s} seconds, so the test server isn't asked too often.")
 }
 
 /// Why a test can't start now, or None.
@@ -112,6 +112,7 @@ pub async fn speed_start(app: AppHandle, state: State<'_, AppState>, mode: Mode)
     }
     let plan = Plan::of(mode);
     let (id, stop) = super::begin(mode, plan, conn.link.as_ref().map(|l| l.kind));
+    let stopped = stop.clone();
     let (a, b) = (app.clone(), app.clone());
     let cx = Cx {
         server: Arc::new(Cloudflare::new()),
@@ -122,7 +123,7 @@ pub async fn speed_start(app: AppHandle, state: State<'_, AppState>, mode: Mode)
             super::progress(live);
             let _ = b.emit(EVENT, Status::Running(live.clone()));
         }),
-        dns_server: conn.dns.iter().find_map(|d| d.address.parse().ok()),
+        dns_server: netinfo::dns_target(&conn),
         link: conn.link,
     };
     let db = state.db.clone();
@@ -132,6 +133,8 @@ pub async fn speed_start(app: AppHandle, state: State<'_, AppState>, mode: Mode)
         let _claim = claim;
         let out = tauri::async_runtime::spawn(async move { run::run(&cx, id, mode).await }).await;
         let status = match out {
+            // Stop pressed as the last phase ended: still nothing is saved.
+            Ok(Ok(_)) if stopped.load(std::sync::atomic::Ordering::Relaxed) => Status::Stopped { id, why: run::Stop::User.text().into() },
             Ok(Ok(result)) => Status::Done { id, run_id: super::save(&db, &result), result: Box::new(result) },
             Ok(Err(stop)) => Status::Stopped { id, why: stop.text().into() },
             Err(_) => Status::Stopped { id, why: CRASHED.into() },

@@ -289,8 +289,9 @@ pub fn connection() -> Connection {
 
 // ---------- public address (on click) ----------
 
-/// What the internet sees. Returned to the page only.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+/// What the internet sees. Returned to the page only. Debug hides the
+/// addresses, so a stray `{:?}` can't put them in a log.
+#[derive(Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Public {
     pub ipv4: Option<String>,
@@ -539,7 +540,7 @@ pub fn hops() -> Hops {
 /// The router and provider times (blocking ICMP, off the async workers)
 /// and the DNS lookup time, together.
 pub async fn times() -> Hops {
-    let dns = tokio::task::spawn_blocking(|| connection().dns.iter().find_map(|d| d.address.parse::<IpAddr>().ok())).await.ok().flatten();
+    let dns = tokio::task::spawn_blocking(|| dns_target(&connection())).await.ok().flatten();
     let lookup = async {
         match dns {
             Some(s) => dns_ms(s, "speed.cloudflare.com").await,
@@ -552,7 +553,26 @@ pub async fn times() -> Hops {
     out
 }
 
+impl std::fmt::Debug for Public {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Public")
+            .field("ipv4", &self.ipv4.as_ref().map(|_| "hidden"))
+            .field("ipv6", &self.ipv6.as_ref().map(|_| "hidden"))
+            .field("country", &self.country)
+            .field("asn", &self.asn)
+            .field("site", &self.site)
+            .field("full", &self.full)
+            .finish_non_exhaustive()
+    }
+}
+
 // ---------- DNS lookup time ----------
+
+/// The DNS server to time: the first one Windows uses, skipping link-local
+/// IPv6 ones, which can't be reached without a scope id.
+pub fn dns_target(c: &Connection) -> Option<IpAddr> {
+    c.dns.iter().filter_map(|d| d.address.parse::<IpAddr>().ok()).find(|ip| !matches!(ip, IpAddr::V6(v) if v.is_unicast_link_local()))
+}
 
 /// A DNS question for `name`'s IPv4 address, recursion wanted.
 pub fn dns_query(id: u16, name: &str) -> Vec<u8> {
@@ -581,12 +601,13 @@ pub async fn dns_ms(server: IpAddr, name: &str) -> Option<f64> {
         loop {
             let n = sock.recv(&mut buf).await.ok()?;
             if n >= 12 && buf[..2] == id.to_be_bytes() && buf[2] & 0x80 != 0 {
-                return Some(());
+                // An error answer (SERVFAIL, REFUSED...) isn't a lookup time.
+                return Some(buf[3] & 0x0f == 0);
             }
         }
     })
     .await;
-    matches!(answered, Ok(Some(()))).then(|| (started.elapsed().as_secs_f64() * 10_000.0).round() / 10.0)
+    matches!(answered, Ok(Some(true))).then(|| (started.elapsed().as_secs_f64() * 10_000.0).round() / 10.0)
 }
 
 #[cfg(test)]
@@ -638,6 +659,22 @@ mod tests {
         assert_eq!(dns_label(ip("94.140.14.14"), gw), "AdGuard");
         assert_eq!(dns_label(ip("192.168.1.2"), gw), "On your network");
         assert_eq!(dns_label(ip("198.51.100.53"), gw), "Not a public one FX knows; often your provider's");
+    }
+
+    #[test]
+    fn dns_target_skips_link_local() {
+        let d = |a: &str| Dns { address: a.into(), label: String::new() };
+        let mut c = Connection { link: None, gateway: None, dns: vec![d("fe80::1"), d("192.168.1.1")], ipv6: false, wifi_band: None };
+        assert_eq!(dns_target(&c), Some(ip("192.168.1.1")));
+        c.dns = vec![d("fe80::1")];
+        assert_eq!(dns_target(&c), None);
+    }
+
+    #[test]
+    fn debug_hides_the_address() {
+        let p = Public { ipv4: Some("203.0.113.9".into()), ipv6: Some("2001:db8::9".into()), ..Default::default() };
+        let s = format!("{p:?}");
+        assert!(!s.contains("203.0.113.9") && !s.contains("2001:db8::9") && s.contains("hidden"));
     }
 
     #[test]

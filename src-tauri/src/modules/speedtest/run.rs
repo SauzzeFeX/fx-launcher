@@ -93,6 +93,9 @@ pub struct Cx {
 
 const UA: &str = "FXLauncher-speedtest";
 const PING_TIMEOUT: Duration = Duration::from_secs(2);
+/// Loaded pings wait longer: on a badly queued line the answer is the result.
+/// One that runs out is kept at this value, a floor, not left out.
+const LOADED_TIMEOUT: Duration = Duration::from_secs(3);
 const PING_EVERY: Duration = Duration::from_millis(250);
 /// No new bytes for this long fails the run.
 const STALL_S: f64 = 5.0;
@@ -228,6 +231,8 @@ struct Pinger {
     /// The last answer's connection id; None while there's no warm connection.
     last: Mutex<Option<Option<String>>>,
     site: Mutex<Option<String>>,
+    /// The server answered with an error (not a refusal) at least once.
+    server_err: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -236,7 +241,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Pinger {
     fn new(server: Arc<dyn Server>) -> Result<Pinger, Stop> {
-        Ok(Pinger { client: client()?, url: server.ping_url(), server, last: Mutex::new(None), site: Mutex::new(None) })
+        Ok(Pinger { client: client()?, url: server.ping_url(), server, last: Mutex::new(None), site: Mutex::new(None), server_err: AtomicBool::new(false) })
     }
 
     fn site(&self) -> Option<String> {
@@ -244,9 +249,9 @@ impl Pinger {
     }
 
     /// One ping in ms; None when it timed out, failed, or opened a new connection.
-    async fn once(&self) -> Result<Option<f64>, Stop> {
+    async fn once(&self, limit: Duration) -> Result<Option<f64>, Stop> {
         let t0 = Instant::now();
-        let resp = match timeout(PING_TIMEOUT, self.client.get(&self.url).send()).await {
+        let resp = match timeout(limit, self.client.get(&self.url).send()).await {
             Ok(Ok(r)) => r,
             _ => {
                 *lock(&self.last) = None;
@@ -257,6 +262,9 @@ impl Pinger {
         let status = resp.status();
         if refused(status.as_u16()) {
             return Err(Stop::Refused);
+        }
+        if !status.is_success() {
+            self.server_err.store(true, Relaxed);
         }
         let (server_ms, cid, site) = {
             let h = resp.headers();
@@ -284,14 +292,14 @@ impl Pinger {
 async fn idle_pings(cx: &Cx, p: &Pinger, live: &mut Live) -> Result<Vec<f64>, Stop> {
     let t0 = Instant::now();
     // Opens the connection and learns the server's site; never counted.
-    p.once().await?;
+    p.once(PING_TIMEOUT).await?;
     live.site = p.site();
     let want = cx.plan.pings;
     let mut out = Vec::with_capacity(want);
     let mut tries = 0;
     while out.len() < want && tries < want + 10 && t0.elapsed() < IDLE_MAX {
         tries += 1;
-        if let Some(ms) = p.once().await? {
+        if let Some(ms) = p.once(PING_TIMEOUT).await? {
             out.push(ms);
         }
         live.idle_pings = out.clone();
@@ -301,7 +309,7 @@ async fn idle_pings(cx: &Cx, p: &Pinger, live: &mut Live) -> Result<Vec<f64>, St
         sleep(Duration::from_millis(30)).await;
     }
     if out.len() < (want / 4).max(1) {
-        return Err(Stop::Failed(NO_NET));
+        return Err(Stop::Failed(if p.server_err.load(Relaxed) { SERVER } else { NO_NET }));
     }
     Ok(out)
 }
@@ -323,8 +331,9 @@ impl Loaded {
         let task = tokio::spawn(async move {
             while !s.load(Relaxed) {
                 let began = Instant::now();
-                match p.once().await {
+                match p.once(LOADED_TIMEOUT).await {
                     Ok(Some(ms)) => lock(&o).push(ms),
+                    Ok(None) if began.elapsed() >= LOADED_TIMEOUT => lock(&o).push(ms(LOADED_TIMEOUT)),
                     Ok(None) => {}
                     Err(_) => {
                         r.store(true, Relaxed);
@@ -353,7 +362,7 @@ impl Loaded {
         self.stop.store(true, Relaxed);
         if let Some(task) = self.task.take() {
             let abort = task.abort_handle();
-            if timeout(PING_TIMEOUT + Duration::from_millis(500), task).await.is_err() {
+            if timeout(LOADED_TIMEOUT + Duration::from_millis(500), task).await.is_err() {
                 abort.abort();
             }
         }
@@ -625,7 +634,8 @@ mod tests {
         received: Arc<AtomicU64>,
     }
 
-    fn stand(refuse: bool, slow: bool) -> Stand {
+    /// `fail`: a status line every request gets instead of the data.
+    fn stand(fail: Option<&'static str>, slow: bool) -> Stand {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let (requests, received) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
@@ -635,14 +645,14 @@ mod tests {
                 let Ok(conn) = conn else { continue };
                 let (rq, rc) = (rq.clone(), rc.clone());
                 std::thread::spawn(move || {
-                    let _ = serve(conn, cid, refuse, slow, &rq, &rc);
+                    let _ = serve(conn, cid, fail, slow, &rq, &rc);
                 });
             }
         });
         Stand { port, requests, received }
     }
 
-    fn serve(conn: std::net::TcpStream, cid: usize, refuse: bool, slow: bool, rq: &AtomicU64, rc: &AtomicU64) -> std::io::Result<()> {
+    fn serve(conn: std::net::TcpStream, cid: usize, fail: Option<&str>, slow: bool, rq: &AtomicU64, rc: &AtomicU64) -> std::io::Result<()> {
         let mut w = conn.try_clone()?;
         let mut r = BufReader::new(conn);
         loop {
@@ -661,8 +671,8 @@ mod tests {
                 chunked |= h.to_ascii_lowercase().starts_with("transfer-encoding: chunked");
             }
             rq.fetch_add(1, Relaxed);
-            if refuse {
-                w.write_all(b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\n\r\n")?;
+            if let Some(f) = fail {
+                w.write_all(format!("HTTP/1.1 {f}\r\ncontent-length: 0\r\n\r\n").as_bytes())?;
                 continue;
             }
             if chunked {
@@ -725,7 +735,7 @@ mod tests {
 
     #[test]
     fn a_whole_run_counts_every_byte() {
-        let s = stand(false, false);
+        let s = stand(None, false);
         let plan = Plan { rule: QUICK, down1: 3_000_000, down6: 6_000_000, up: 4_000_000, pings: 5 };
         let r = rt().block_on(run(&cx(s.port, plan), 1, Mode::Light)).unwrap();
         // A fast local server runs out of data before the speed settles: "at least".
@@ -742,7 +752,7 @@ mod tests {
 
     #[test]
     fn a_refusal_ends_the_run_without_a_retry() {
-        let s = stand(true, false);
+        let s = stand(Some("429 Too Many Requests"), false);
         let plan = Plan { rule: QUICK, down1: 1_000_000, down6: 1_000_000, up: 1_000_000, pings: 5 };
         let r = rt().block_on(run(&cx(s.port, plan), 1, Mode::Light));
         assert_eq!(r.unwrap_err(), Stop::Refused);
@@ -751,8 +761,16 @@ mod tests {
     }
 
     #[test]
+    fn a_server_error_says_so() {
+        let s = stand(Some("503 Service Unavailable"), false);
+        let plan = Plan { rule: QUICK, down1: 1_000_000, down6: 1_000_000, up: 1_000_000, pings: 2 };
+        let r = rt().block_on(run(&cx(s.port, plan), 1, Mode::Light));
+        assert_eq!(r.unwrap_err(), Stop::Failed(SERVER));
+    }
+
+    #[test]
     fn stop_ends_the_run_at_once() {
-        let s = stand(false, true);
+        let s = stand(None, true);
         let plan = Plan { rule: Rule { max: 30.0, ..QUICK }, down1: 10_000_000_000, down6: 1, up: 1, pings: 3 };
         let c = cx(s.port, plan);
         let stop = c.stop.clone();
@@ -770,7 +788,7 @@ mod tests {
 
     #[test]
     fn a_game_starting_halts_the_run() {
-        let s = stand(false, true);
+        let s = stand(None, true);
         let plan = Plan { rule: Rule { max: 30.0, ..QUICK }, down1: 10_000_000_000, down6: 1, up: 1, pings: 3 };
         let mut c = cx(s.port, plan);
         let t0 = Instant::now();

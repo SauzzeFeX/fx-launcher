@@ -376,4 +376,38 @@ mod tests {
         let d = serde_json::to_value(Status::Done { id: 1, run_id: Some(9), result: Box::new(result(LinkKind::Cable, 1, 1.0, 1.0)) }).unwrap();
         assert_eq!((d["state"].as_str(), d["runId"].as_i64()), (Some("done"), Some(9)));
     }
+
+    /// What's stored: numbers, the link kind, the Wi-Fi signal and the site.
+    /// A new field has to be added here on purpose, so nothing about the
+    /// address, provider or place slips into the saved results.
+    #[test]
+    fn a_stored_result_holds_only_these_fields() {
+        fn keys(v: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(m) => m.iter().for_each(|(k, v)| {
+                    out.insert(k.clone());
+                    keys(v, out);
+                }),
+                serde_json::Value::Array(a) => a.iter().for_each(|v| keys(v, out)),
+                _ => {}
+            }
+        }
+        let mut r = result(LinkKind::Wifi, 1, 1.0, 1.0);
+        r.down6.loaded = r.idle.clone().into();
+        let mut found = std::collections::BTreeSet::new();
+        keys(&serde_json::to_value(&r).unwrap(), &mut found);
+        let allowed = [
+            // SpeedResult
+            "v mode at hour link linkMbps wifiSignal server site dnsMs connectMs idle lagDown lagUp sqmHint",
+            "down1 down6 up bytesTotal secondsTotal",
+            // Throughput
+            "conns mbps perConn bytes seconds fromS toS warmupS steady spreadPct ended atLeast",
+            "p10 p50 p90 perSecond samples ifBytes otherMbps loaded",
+            // PingStats
+            "n min p95 p99 max mean jitter",
+        ];
+        let allowed: std::collections::BTreeSet<String> = allowed.iter().flat_map(|l| l.split_whitespace()).map(String::from).collect();
+        let extra: Vec<_> = found.difference(&allowed).collect();
+        assert!(extra.is_empty(), "new stored fields {extra:?}: check they hold nothing about the user, then add them here");
+    }
 }
