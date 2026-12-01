@@ -95,7 +95,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | A7 | Overlay and interferer inventory per session (process list, overlay settings) | done | See PAST.md. The user OK'd reading overlay settings (2026-11-30), but they can't be read reliably or safely: Discord keeps its overlay switch beside login tokens, which FX never reads, and the others change format between versions. Running processes stay the signal. Swap-chain heuristic only after a real capture shows it works |
 | C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | done | See PAST.md. Not checked by eye in the running app |
 | C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | done | See PAST.md. Not checked by eye; calm mode's focus signal untested in the real window |
-| A4 | Stutter labels in the black box | done | Display only, synthetic tests; no kernel trace until real sessions exist |
+| A4 | Stutter labels in the black box | done | Display only, synthetic tests. Labels come from counters: the kernel trace is denied without admin (G0 below), so it is off the table unless that changes |
 | A5 | Workload regimes | done | See PAST.md. Shadow only; shows after 5 new sessions |
 | A6 | Smoothness budget | done | See PAST.md. Display only |
 | W0 | Wi-Fi self-test: non-admin scan hold set/readback, revert on handle close, scans stop | done | Passed at medium integrity, 2026-11-30. See PAST.md |
