@@ -286,6 +286,10 @@ export type PerfVerdict = "gpu" | "cpu" | "capped" | "mixed" | "unknown" | "too_
 export interface Presentation {
   /** Share (0-1) of frames where the graphics card was busy for most of the frame. */
   gpuLimitedShare?: number | null;
+  /** Share (0-1) of frames where the card sat idle waiting on the game (its work or its own cap). */
+  cardWaitedShare?: number | null;
+  /** Share (0-1) of frames where the game was held back handing the frame over (V-Sync, a cap, a full queue). */
+  heldShare?: number | null;
   /** Share (0-1) of frames that never reached the screen. */
   droppedShare?: number | null;
   presentMode?: string | null;

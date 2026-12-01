@@ -84,6 +84,13 @@ pub struct Frame {
     pub ms: f32,
     /// MsGPUBusy: how long the graphics card worked on this frame.
     pub gpu_busy: Option<f32>,
+    /// MsGPUWait: how long the graphics card sat idle within this frame.
+    pub gpu_wait: Option<f32>,
+    /// MsCPUWait: how long the game spent inside Present, held back by V-Sync,
+    /// a driver cap or a full queue. MsCPUBusy (the rest of the frame) isn't
+    /// read: it includes a game's own frame-cap sleep, so it can't show
+    /// processor work.
+    pub cpu_wait: Option<f32>,
     /// MsBetweenDisplayChange, only for frames that reached the screen.
     pub shown_ms: Option<f32>,
     /// False when PresentMon reports the frame was never displayed.
@@ -137,6 +144,8 @@ struct Cols {
     ms: usize,
     n: usize,
     gpu_busy: Option<usize>,
+    gpu_wait: Option<usize>,
+    cpu_wait: Option<usize>,
     shown: Option<usize>,
     until_shown: Option<usize>,
     mode: Option<usize>,
@@ -149,6 +158,11 @@ struct Cols {
 /// at least this share of the frame. A first guess: not yet checked against
 /// real games (see docs/CURRENT.md, G0).
 pub const GPU_LIMIT_SHARE: f32 = 0.9;
+/// A frame where the card sat idle for at least this share counts as "the
+/// card waited on the game"; one where the game spent at least this share
+/// inside Present counts as "held back". First guesses, like GPU_LIMIT_SHARE.
+pub const GPU_IDLE_SHARE: f32 = 0.25;
+pub const HELD_SHARE: f32 = 0.25;
 
 /// Per-second summary of the extra PresentMon columns for the main swap chain.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -157,6 +171,12 @@ pub struct Presented {
     pub gpu_known: u32,
     /// ... of which the card was busy for most of the frame.
     pub gpu_limited: u32,
+    /// Frames with the card's busy and idle times and the game's time in Present.
+    pub split_known: u32,
+    /// ... of which the card sat idle waiting on the game (its work or its own cap).
+    pub card_waited: u32,
+    /// ... of which the game was held back handing the frame over.
+    pub held: u32,
     /// Frames known to be displayed or not.
     pub shown_known: u32,
     pub dropped: u32,
@@ -183,6 +203,17 @@ impl Presented {
                 self.gpu_limited += 1;
             }
         }
+        // Frames where the card was busy most of the frame are counted above, not here.
+        if let (Some(b), Some(w), Some(c)) = (f.gpu_busy, f.gpu_wait, f.cpu_wait) {
+            self.split_known += 1;
+            if b < f.ms * GPU_LIMIT_SHARE {
+                if c >= f.ms * HELD_SHARE {
+                    self.held += 1;
+                } else if w >= f.ms * GPU_IDLE_SHARE {
+                    self.card_waited += 1;
+                }
+            }
+        }
         if let Some(d) = f.displayed {
             self.shown_known += 1;
             if !d {
@@ -205,6 +236,9 @@ impl Presented {
     pub fn merge(&mut self, o: &Presented) {
         self.gpu_known += o.gpu_known;
         self.gpu_limited += o.gpu_limited;
+        self.split_known += o.split_known;
+        self.card_waited += o.card_waited;
+        self.held += o.held;
         self.shown_known += o.shown_known;
         self.dropped += o.dropped;
         for (a, b) in self.modes.iter_mut().zip(o.modes) {
@@ -226,6 +260,12 @@ impl Presented {
 pub struct Presentation {
     /// Share of frames (0-1) where the graphics card was busy for most of the frame.
     pub gpu_limited_share: Option<f32>,
+    /// Shares of frames (0-1) where the card sat idle waiting on the game (the
+    /// game's work or its own frame cap: the timing can't tell which), and
+    /// where the game was held back handing the frame over (V-Sync, a cap or
+    /// a full queue). Display only.
+    pub card_waited_share: Option<f32>,
+    pub held_share: Option<f32>,
     /// Share of frames (0-1) that never reached the screen.
     pub dropped_share: Option<f32>,
     /// Most common present mode and its share of frames.
@@ -271,6 +311,8 @@ pub fn presentation(p: &Presented) -> Option<Presentation> {
     let frame_gen = (gc >= MIN_FRAMES as u32 && gc as f32 >= typed as f32 * 0.02).then_some(gi);
     let out = Presentation {
         gpu_limited_share: share(p.gpu_limited, p.gpu_known),
+        card_waited_share: share(p.card_waited, p.split_known),
+        held_share: share(p.held, p.split_known),
         // Every frame "dropped" means display tracking didn't work, not a real result.
         dropped_share: share(p.dropped, p.shown_known).filter(|_| p.dropped < p.shown_known),
         present_mode: (total_modes >= MIN_FRAMES as u32).then(|| PRESENT_MODES[mi].to_string()),
@@ -315,6 +357,8 @@ impl Parser {
                     ms,
                     n: f.len(),
                     gpu_busy: at("MsGPUBusy"),
+                    gpu_wait: at("MsGPUWait"),
+                    cpu_wait: at("MsCPUWait"),
                     shown: at("MsBetweenDisplayChange"),
                     until_shown: at("MsUntilDisplayed"),
                     mode: at("PresentMode"),
@@ -341,6 +385,8 @@ impl Parser {
             swap: f[c.swap].trim().to_string(),
             ms,
             gpu_busy: num(c.gpu_busy),
+            gpu_wait: num(c.gpu_wait),
+            cpu_wait: num(c.cpu_wait),
             shown_ms: num(c.shown).filter(|v| *v > 0.0 && displayed != Some(false)),
             displayed,
             mode: c.mode.and_then(|i| mode_index(f[i])),
@@ -433,6 +479,8 @@ impl Fold {
             if let Some(c) = self.carry.take() {
                 f.ms += c.ms;
                 f.gpu_busy = add_opt(f.gpu_busy, c.gpu_busy);
+                f.gpu_wait = add_opt(f.gpu_wait, c.gpu_wait);
+                f.cpu_wait = add_opt(f.cpu_wait, c.cpu_wait);
                 // The frame's content stayed on screen for both presents.
                 f.shown_ms = add_opt(f.shown_ms, c.shown_ms);
                 f.displayed = match (f.displayed, c.displayed) {
@@ -803,6 +851,7 @@ mod tests {
         let first = &frames[0];
         assert_eq!(first.pid, 1268);
         assert_eq!(first.gpu_busy, Some(1.0752));
+        assert_eq!((first.gpu_wait, first.cpu_wait), (Some(14.4392), Some(0.0893)));
         assert_eq!(first.shown_ms, Some(16.6373));
         assert_eq!(first.displayed, Some(true));
         assert_eq!(first.mode, Some(2)); // Hardware: Legacy Flip
@@ -816,6 +865,37 @@ mod tests {
         p.line("Application,ProcessID,SwapChainAddress,MsBetweenPresents");
         let f = p.line("a.exe,1,0x1,10").unwrap();
         assert_eq!((f.gpu_busy, f.displayed, f.mode), (None, None, None));
+        assert_eq!((f.gpu_wait, f.cpu_wait), (None, None));
+    }
+
+    /// Each 10 ms frame lands in one bucket at most: card busy most of the
+    /// frame (counted as GPU-limited, even when also held back), card idle
+    /// waiting on the game, or game held back in Present.
+    #[test]
+    fn frame_split_shares() {
+        let mut p = Presented::default();
+        for i in 0..400 {
+            let (busy, wait, cpu_wait) = match i % 4 {
+                0 => (9.5, 0.3, 3.0), // card busy most of the frame
+                1 => (3.0, 6.5, 0.2), // card waited on the game
+                2 => (3.0, 6.5, 4.0), // held back in Present
+                _ => (6.0, 1.0, 0.5), // neither
+            };
+            p.add(&Frame { ms: 10.0, gpu_busy: Some(busy), gpu_wait: Some(wait), cpu_wait: Some(cpu_wait), ..Default::default() });
+        }
+        // Frames missing a column don't count either way.
+        for _ in 0..100 {
+            p.add(&Frame { ms: 10.0, gpu_busy: Some(3.0), gpu_wait: None, cpu_wait: Some(0.1), ..Default::default() });
+        }
+        let s = presentation(&p).unwrap();
+        assert_eq!((s.card_waited_share, s.held_share), (Some(0.25), Some(0.25)));
+        // Too few frames with all three columns: no shares.
+        let mut few = Presented::default();
+        for _ in 0..400 {
+            few.add(&Frame { ms: 10.0, gpu_busy: Some(3.0), ..Default::default() });
+        }
+        let s = presentation(&few).unwrap();
+        assert_eq!((s.card_waited_share, s.held_share), (None, None));
     }
 
     #[test]
@@ -979,6 +1059,18 @@ mod tests {
         let next = fold.frames(vec![fr(16.0, 15.0, 8.0)]);
         assert_eq!(next.len(), 1);
         assert!((next[0].ms - 16.3).abs() < 1e-4);
+    }
+
+    /// WoW's extra present adds its wait times to the real frame, like its time.
+    #[test]
+    fn folded_frame_sums_wait_times() {
+        let mut fold = Fold::default();
+        let a = Frame { gpu_wait: Some(1.0), cpu_wait: Some(0.5), ..fr(16.0, 15.0, 8.0) };
+        let b = Frame { gpu_wait: Some(0.2), cpu_wait: Some(0.1), ..fr(0.25, 0.1, 8.4) };
+        let c = Frame { gpu_wait: Some(1.5), cpu_wait: Some(3.0), ..fr(16.5, 15.5, 8.1) };
+        let got = fold.frames(vec![a, b, c]);
+        assert_eq!(got.len(), 2);
+        assert!((got[1].gpu_wait.unwrap() - 1.7).abs() < 1e-4 && (got[1].cpu_wait.unwrap() - 3.1).abs() < 1e-4, "{:?}", got[1]);
     }
 
     /// A game really above 1000 FPS keeps every frame (only the first short one

@@ -454,16 +454,11 @@ function ReportView({
               <div className="grid gap-1.5">
                 <div className={EYEBROW}>Share of your gameplay</div>
                 {shareRows.map(([label, v]) => (
-                  <div key={label} className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-body">
-                    <span className="truncate text-zinc-400">{label}</span>
-                    <div className="h-2 rounded-full bg-white/[0.05]">
-                      <div className="h-full rounded-full bg-zinc-300/70" style={{ width: `${Math.max(2, v * 100)}%` }} />
-                    </div>
-                    <span className="text-right text-zinc-200 tabular-nums">{Math.round(v * 100)}%</span>
-                  </div>
+                  <ShareBar key={label} label={label} v={v} />
                 ))}
               </div>
             )}
+            {p && r.verdict !== "too_short" && <FrameSplit p={p} />}
 
             {r.timeline.length > 1 && <Timeline points={r.timeline} />}
             {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} />}
@@ -485,9 +480,6 @@ function ReportView({
               {s.avgPerfLimit != null && <Stat label="Processor speed was limited by">{pct(s.avgPerfLimit)} on average</Stat>}
               {s.avgDpc != null && <Stat label="Processor time in drivers (DPC)">{s.avgDpc.toFixed(1)}%</Stat>}
               {s.avgHardFaults != null && <Stat label="Memory read back from disk">{Math.round(s.avgHardFaults)} pages/s</Stat>}
-              {p?.gpuLimitedShare != null && (
-                <Stat label="Graphics card busy most of the frame">{pct(p.gpuLimitedShare * 100)} of frames</Stat>
-              )}
               {p?.shownFps != null && (
                 <Stat label="Frames shown on screen">
                   {Math.round(p.shownFps)} FPS{p.shownLow1Fps != null ? `, 1% low ${Math.round(p.shownLow1Fps)}` : ""}
@@ -700,6 +692,42 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
             </table>
           </div>
         </Collapse>
+    </div>
+  );
+}
+
+function ShareBar({ label, v, dim }: { label: string; v: number; dim?: boolean }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-body">
+      <span className="truncate text-zinc-400">{label}</span>
+      <div className="h-2 rounded-full bg-white/[0.05]">
+        <div className={`h-full rounded-full ${dim ? "bg-zinc-400/40" : "bg-zinc-300/70"}`} style={{ width: `${Math.max(2, v * 100)}%` }} />
+      </div>
+      <span className="text-right text-zinc-200 tabular-nums">{Math.round(v * 100)}%</span>
+    </div>
+  );
+}
+
+/** A per-frame reading from frame timing, shown beside the load-based verdict. Display only. */
+function FrameSplit({ p }: { p: Presentation }) {
+  const rows = (
+    [
+      ["Graphics card busy most of the frame", p.gpuLimitedShare],
+      ["Graphics card waited on the game", p.cardWaitedShare],
+      ["Game held back handing frames over", p.heldShare],
+    ] as [string, number | null | undefined][]
+  ).filter((r): r is [string, number] => r[1] != null);
+  if (!rows.length) return null;
+  return (
+    <div className="grid gap-1.5">
+      <div className={EYEBROW}>Share of frames, from frame timing</div>
+      {rows.map(([label, v]) => (
+        <ShareBar key={label} label={label} v={v} dim />
+      ))}
+      <p className="text-cap text-zinc-500">
+        Measured only: the verdict above comes from load and doesn't use these, so the two can differ. “Waited on the game” can be the
+        game's own work or its frame-rate cap; the timing can't tell which. “Held back” means V-Sync, a cap or a full queue.
+      </p>
     </div>
   );
 }

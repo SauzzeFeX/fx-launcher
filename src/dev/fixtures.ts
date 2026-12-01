@@ -217,7 +217,7 @@ const STATS_BASE: PerfReport["stats"] = {
   frames: { avgFps: 118, low1Fps: 84, low01Fps: 66, medianMs: 8.4, stutters: 2, stuttersPerMin: 0.2, frames: 70800, over50PerMin: 0.1, over100PerMin: 0 },
   fxCpu: 0.6,
   fxMemMb: 182,
-  presentation: { gpuLimitedShare: 0.91, droppedShare: 0.002, presentMode: "Hardware: Independent Flip", presentModeShare: 0.99, shownFps: 117, shownLow1Fps: 83, pacingMs: 0.42 },
+  presentation: { gpuLimitedShare: 0.91, cardWaitedShare: 0.05, heldShare: 0.02, droppedShare: 0.002, presentMode: "Hardware: Independent Flip", presentModeShare: 0.99, shownFps: 117, shownLow1Fps: 83, pacingMs: 0.42 },
 };
 
 function report(id: number, itemId: number, game: string, createdAt: number, extra: Partial<PerfReport> = {}): PerfReport {
