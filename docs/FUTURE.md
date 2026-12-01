@@ -68,7 +68,7 @@ Debloat's admin helper and frame timing elevate code the per-user FX exe control
 - The same gate for frame timing's fix.
 - Installer: NSIS `installMode` is `currentUser` now. `both` lets the user pick an install for all users, which needs admin, and per-machine updates then ask for permission every time. Unconfirmed: whether an existing per-user install stays per-user under `both`.
 
-## Free up space (SP): plan (Fable, 2026-11-30; decisions waiting on the user)
+## Free up space (SP): plan (Fable, 2026-11-30; the user accepted every recommended default the same day)
 Four phases, each shippable alone. No new crate or npm package. Rust: `modules/space/` (`catalog`, `clean`, `cmds`; then `scan`, `classify`, `layout`; `games`; `admin`). Frontend: `spaceApi.ts`, `modules/space/SpaceView.tsx` (+ `DiskMap.tsx`), module id `space`, "Free up space", icon `HardDrive`. Changes.tsx labels `space:*` "Free up space". Tabs: "Clean up", "What's using space", "Games". The map never deletes; the UI sends ids, never paths.
 
 **Phase 1: Clean up, no admin.** Fixed catalog (`Mode::Clean` or `ShowOnly`; roots resolved in Rust, never from the UI):
