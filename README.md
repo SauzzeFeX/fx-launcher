@@ -7,6 +7,7 @@
   <a href="https://github.com/SauzzeFeX/fx-launcher/releases"><img src="https://img.shields.io/github/downloads/SauzzeFeX/fx-launcher/total?style=flat-square&color=22d3ee" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-18181b?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/built%20with-Tauri%202-18181b?style=flat-square&logo=tauri&logoColor=24C8DB" alt="Built with Tauri 2">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18181b?style=flat-square" alt="MIT licence"></a>
 </p>
 
 <p align="center">
@@ -21,6 +22,8 @@
   <a href="#install">Install</a>
   &nbsp;·&nbsp;
   <a href="#development">Development</a>
+  &nbsp;·&nbsp;
+  <a href="#legal">Legal</a>
 </p>
 
 ---
@@ -209,13 +212,13 @@ FX Launcher is built to be safe to leave running:
 - **Game folders are read, not written.** The one exception is the optional WoW addon: FX writes only its own `FXLauncher` folder, only when you click Install, Update or Remove, and never overwrites a folder that isn't its own.
 - **Stricter rules for anti-cheat games.** Games with anti-cheat (detected, likely or unknown) run in *Strict* mode, which skips your custom before/after commands.
 - **Health-check fixes are limited** to a fixed list of current-user settings, each with an undo record.
-- **Only talks to known sites** (Steam, Battle.net's version server, SteamGridDB, Wikipedia/Wikidata, GitHub for updates), over HTTPS only. Downloads are size-capped, redirects to other sites are refused, and images are checked to really be images.
+- **Only talks to known sites** (Steam, Battle.net's version server, SteamGridDB, Wikipedia/Wikidata, GitHub for updates), over HTTPS only. Downloads are size-capped, redirects to other sites are refused, and images are checked to really be images. [PRIVACY.md](PRIVACY.md) lists what each site receives.
 - **Signed updates.** An update installs only if it carries this project's signature.
 - **Strict content policy** in the app window: it loads no remote scripts.
 - **Custom commands need your OK.** Before/after-launch commands you add are confirmed in a Windows dialog, and game names are stripped of shell characters before they reach them.
 - **Dependencies are audited** automatically on every change and weekly.
 
-Found a security problem? Please open a private [security advisory](https://github.com/SauzzeFeX/fx-launcher/security/advisories/new) instead of a public issue.
+Found a security problem? Please report it privately, not in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Install
 
@@ -254,6 +257,24 @@ This sets the version, commits, tags `v0.2.0` and pushes. GitHub Actions then bu
 The build needs the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep a backup of the key: without it, installed copies can't be updated.
 
 </details>
+
+## Legal
+
+**Licence.** FX Launcher is released under the [MIT licence](LICENSE). The licence covers the code. It doesn't cover the name "FX Launcher" or the logo.
+
+**No warranty.** FX Launcher is provided "as is", without warranty of any kind, as the licence says. You use it at your own risk. Some features change Windows settings when you turn them on or click a fix: the power plan, a fixed list of current-user settings, and membership of the *Performance Log Users* group. Each change is listed under **What FX changed** with an undo.
+
+**Anti-cheat.** FX Launcher is built not to read, write or inject into games, and release builds are checked for this. That shows what FX does. It is not a promise that any anti-cheat system or game publisher accepts it, and it is not a guarantee against account action. If you are unsure, check the game's rules before you use the performance features with it.
+
+**Not affiliated.** FX Launcher is an independent project. It is not affiliated with, endorsed by or sponsored by Valve, Blizzard Entertainment, Epic Games, Microsoft, Intel, NVIDIA, AMD, SteamGridDB, the Wikimedia Foundation or any game publisher. Steam, Battle.net, World of Warcraft, Epic Games, Windows, PresentMon and other names are trademarks of their owners. They are used here only to say what FX Launcher works with.
+
+**Cover art.** FX Launcher ships no game artwork. It downloads covers to your PC from Steam, SteamGridDB (with your own API key) and Wikipedia, for your own library. Covers belong to their publishers or artists.
+
+**Third-party software.** FX Launcher includes Intel PresentMon (MIT licence) and other open-source libraries. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**Privacy.** FX Launcher has no accounts, analytics or crash reporting, and what it measures stays on your PC. See [PRIVACY.md](PRIVACY.md) for the sites it contacts and what each one receives.
+
+**Contributions.** This is a one-person project. Bug reports and ideas are welcome in [Issues](https://github.com/SauzzeFeX/fx-launcher/issues). Pull requests aren't accepted for now.
 
 ---
 

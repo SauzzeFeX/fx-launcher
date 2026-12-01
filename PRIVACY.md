@@ -1,0 +1,79 @@
+# Privacy
+
+FX Launcher has no accounts, no analytics and no crash reporting. It does not send your library, your sessions or your performance data anywhere. What it measures stays in a database on your PC.
+
+It does contact a few websites to do its job. This page lists them, and what each one receives.
+
+## What FX Launcher keeps on your PC
+
+FX Launcher's data is in `%APPDATA%\com.fxlauncher.app\`:
+
+- **`library.db`** (SQLite):
+  - **Your library.** Each game or app's name, file path, launch link, launch options, install folder, Steam app ID, play time, when you last played it, favourites and hidden items. Items you chose to ignore.
+  - **Your settings.** This includes your SteamGridDB API key if you add one. The key is stored as plain text.
+  - **Session reports**, only if you turn on **Measure my games while I play** (it is off by default) or run a check yourself. FX keeps the newest 30 reports per game, and at most 300 in total.
+  - **What FX changed.** A log of the changes FX made or skipped, with the reason and the undo. FX keeps the newest 2,000 entries.
+- **`artwork\`** and **`icons\`**: covers it downloaded and icons it read from your programs.
+
+The app window's browser engine (WebView2) keeps its own profile and cache in `%LOCALAPPDATA%\com.fxlauncher.app\EBWebView\`.
+
+If you used the app when it was called NexusLaunch, the old folder `%APPDATA%\com.nexuslaunch.app\` is copied once and left in place as a backup.
+
+### What a session report contains
+
+- The game's name and the time of the session.
+- Frame timing, and CPU, GPU, memory and disk load, second by second.
+- The names of your processor and graphics card, the graphics driver version, the display mode, the power plan and the Windows build.
+- The file names, sizes and modified times of the game's programs, so FX can notice a game update. Folder names are not kept.
+- Wi-Fi signal strength, resends and background scans, when you are on Wi-Fi. FX does not read the network name or the access point, and does not list nearby networks.
+- For the game's own network connections, second by second: the round-trip time, how often data had to be resent, and the longest wait for incoming data. FX reads these from Windows' built-in event tracing. It uses the connection details only to tell which connections belong to the game, and does not keep addresses, ports or any data the game sent or received.
+- Which programs from a fixed list (overlays, capture tools, lighting and wallpaper apps) ran beside the game for a minute or more.
+- For the session's worst stutters: the name of the busiest other program in that second.
+- World of Warcraft only: the names and timings of your loaded addons (if you installed the FX companion addon), and a fixed list of graphics settings from `Config.wtf`.
+
+While measuring, FX asks Windows how long ago the last keyboard or mouse input was, and whether a controller's state changed. It uses this only to leave idle time out of a report. It does not read which keys or buttons were pressed. PresentMon is started with input tracking off. FX does not read game memory.
+
+### The process list
+
+While a game it started is running, FX reads the list of running programs from Windows, to know when the game closes. While measuring, it reads the list once a second. It reads program names and resource use only. It does not open the programs. The PC Health Check also reads this list, your startup entries and recent Windows hardware-error events, to show its results.
+
+## What FX Launcher sends over the internet
+
+All requests use HTTPS. Every site below sees your IP address, as any website does. FX's own requests identify themselves as `FXLauncher`.
+
+| Site | When | What is sent |
+|---|---|---|
+| **GitHub** (`github.com`) | A few seconds after each start, and when you click **Check for updates**. This can't be turned off in the app. | A request for the latest version file. If you click **Update now**, the installer is downloaded from GitHub. |
+| **Steam** (`api.steampowered.com`, `store.steampowered.com`, Steam's image servers) | When FX looks for a cover: for new items, when you ask, and about once a week for covers FX picked. | The Steam app ID. For a game that isn't from Steam, the game's name. When you open **Change Artwork**, the name of any item without a Steam app ID. |
+| **SteamGridDB** (`www.steamgriddb.com` and its image servers) | Only if you add your own API key. Same times as above. | Your API key, and the Steam app ID or the item's name. This includes the names of non-game apps in your library. |
+| **Wikidata and Wikipedia** (`www.wikidata.org`, `en.wikipedia.org`, `upload.wikimedia.org`) | When no cover was found elsewhere for a game, and when you open **Change Artwork** for any item. | The item's name. |
+| **Battle.net version server** (`us.version.battle.net`) | If **Tell me when a game has an update** is on (it is on by default) and you have Battle.net games. At most every 2 hours, or when you ask. | The product code of each installed Battle.net game. |
+
+There is no switch for cover lookups. They happen for items that have no cover.
+
+The app window also loads some cover images straight from Steam's, SteamGridDB's and Wikimedia's image servers, for example in the **Change Artwork** picker. Those requests come from the WebView2 browser engine, not from FX's own code.
+
+Links in the PC Health Check (to NVIDIA, AMD or Intel driver pages) open in your browser only when you click them.
+
+The installer may download Microsoft's WebView2 runtime from Microsoft if your PC doesn't have it.
+
+## What FX Launcher does not do
+
+- It sends no performance data, session reports, process lists, network or Wi-Fi readings, file paths or hardware details to anyone, including this project.
+- The code contains a draft format for a future, opt-in "share a summary" feature. Nothing writes, exports or sends it today.
+
+## The WoW companion addon
+
+The addon is optional. It is installed only when you click **Install FX addon**. When you log out, it saves WoW's own per-addon timings, with addon names, to WoW's saved-variables file. FX reads that file after the game closes. The addon sends nothing over the network.
+
+## Deleting your data
+
+- You can delete a session report, or clear a cover, inside the app.
+- To delete everything, close FX Launcher and delete `%APPDATA%\com.fxlauncher.app\` and `%LOCALAPPDATA%\com.fxlauncher.app\` (and `%APPDATA%\com.nexuslaunch.app\` if it exists).
+- **Remove FX addon** on the performance pages deletes the addon's two files. The numbers the addon saved stay in WoW's `WTF` folder (`SavedVariables\FXLauncher.lua`) until you delete them.
+
+## Changes and contact
+
+This page describes the version it ships with.
+
+Questions: open an issue at <https://github.com/SauzzeFeX/fx-launcher/issues>.
