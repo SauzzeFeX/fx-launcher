@@ -71,6 +71,11 @@ const matrix = [
   ["dock-open", "state=healthy&window=dock", ...ONE],
   ["dock-live", "state=live&window=dock", ...ONE],
   ["dock-lite", "state=healthy&window=dock&docklite=1", ...ONE],
+  // Free up space: games and admin items
+  ["healthy-space-games", "state=healthy&view=module:space&tab=games", ...MAIN],
+  ["empty-space-games", "state=empty&view=module:space&tab=games", ...ONE],
+  ["live-space-games", "state=live&view=module:space&tab=games", ...ONE],
+  ["errors-space-games", "state=errors&view=module:space&tab=games", ...ONE],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

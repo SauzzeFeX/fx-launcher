@@ -24,6 +24,8 @@ import type {
 import type { BuildStatus } from "../lib/buildChip";
 import type { DebloatApp, DebloatGroup, DebloatItem, DebloatScan } from "../lib/debloatApi";
 import type { SpaceBlock, SpaceMapView, SpaceReport, SpaceScan, SpaceTarget } from "../lib/spaceApi";
+// Free up space: games and admin items
+import type { GameRow, SpaceAdminReport } from "../lib/spaceApi";
 import { DEFAULT_SETTINGS } from "../lib/store";
 // Art for six games, from the Marquee design prototype (invented, like the games). Used as both wide art and cover.
 import copperlineArt from "./art/copperline-racing.jpg";
@@ -72,6 +74,9 @@ export interface Responses {
   space_layout: SpaceMapView;
   debloat_scan: DebloatScan;
   debloat_apps: DebloatApp[];
+  // Free up space: games and admin items
+  space_games: GameRow[];
+  space_admin_measure: SpaceAdminReport;
 }
 export type Cmd = keyof Responses;
 
@@ -618,6 +623,85 @@ const DEBLOAT_WORSE: DebloatScan = {
   unreadableLists: ["undo"],
 };
 
+// ---------- free up space: games and admin items ----------
+// Invented games and sizes; texts match games.rs and admin.rs.
+
+const game = (id: string, name: string, store: string, bytes: number | null, extra: Partial<GameRow> = {}): GameRow => ({
+  id,
+  name,
+  store,
+  bytes,
+  sizeFrom: "steam",
+  partial: false,
+  lastPlayed: null,
+  playedViaFx: false,
+  running: false,
+  via: "steam",
+  ...extra,
+});
+
+const SPACE_GAMES: GameRow[] = [
+  game("steam:4001", "Starfall Tactics", "Steam", 86.4 * GiB, { lastPlayed: NOW - 2 * D }),
+  game("item:2", "Ember Road", "Epic Games", 61.2 * GiB, { sizeFrom: "epic", via: "epic", lastPlayed: NOW - 40 * D }),
+  game("steam:4002", "Northwind Rally", "Steam", 48.9 * GiB, { lastPlayed: NOW - 190 * D }),
+  game("item:3", "Hollow Signal", "GOG", 23.5 * GiB, { sizeFrom: "windows", via: "settings" }),
+  game("item:6", "Copperline Racing", "Other", 12.8 * GiB, { sizeFrom: "folder", partial: true, via: "settings", lastPlayed: NOW - 12 * D, playedViaFx: true }),
+  game("item:5", "Tidebreaker Online", "Xbox", null, { sizeFrom: "xbox", via: "settings", lastPlayed: NOW - 5 * D, playedViaFx: true }),
+];
+
+const SPACE_ADMIN: SpaceAdminReport = {
+  adminOk: true,
+  blocked: null,
+  items: [
+    {
+      id: "hibernate-off",
+      title: "Hibernation file",
+      what: "Windows keeps a file about the size of part of your memory so the PC can hibernate.",
+      after: "Turning hibernation off frees the file, but you lose Hibernate and Fast Startup. You can turn it back on here with one click.",
+      bytes: 12.7 * GiB,
+      unseen: null,
+      undo: true,
+    },
+    {
+      id: "delivery-opt",
+      title: "Update sharing cache",
+      what: "Windows updates and Store apps Windows keeps after downloading them, to share with other PCs (Delivery Optimization).",
+      after: "Windows downloads again whatever it needs.",
+      bytes: null,
+      unseen: "FX can't see this size without administrator rights. The result shows how much free space changed.",
+      undo: false,
+    },
+    {
+      id: "components",
+      title: "Old Windows update files",
+      what: "Older copies of Windows parts that updates replaced. Windows' own tool (DISM) removes the ones nothing needs any more.",
+      after: "Takes a few minutes, sometimes up to half an hour. Your installed updates stay.",
+      bytes: null,
+      unseen: "FX can't see this size: only Windows' tool can work it out, as it cleans. The result shows how much free space changed.",
+      undo: false,
+    },
+  ],
+};
+
+/** FX installed for one user only: every item locked; hibernation already off. */
+const SPACE_ADMIN_LOCKED: SpaceAdminReport = {
+  adminOk: false,
+  blocked:
+    "FX isn't installed in Program Files, so it can't safely change settings for the whole PC. To use these, uninstall FX, then install it again and choose all users.",
+  items: [
+    {
+      id: "hibernate-on",
+      title: "Turn hibernation back on",
+      what: "Hibernation is off on this PC, so Hibernate and Fast Startup aren't available.",
+      after: "Brings back Hibernate and Fast Startup. Windows makes the hibernation file again, so it uses that space again.",
+      bytes: null,
+      unseen: null,
+      undo: true,
+    },
+    ...SPACE_ADMIN.items.slice(1),
+  ],
+};
+
 // ---------- states ----------
 
 const BASE: Responses = {
@@ -649,6 +733,9 @@ const BASE: Responses = {
   space_layout: SPACE_MAP,
   debloat_scan: DEBLOAT,
   debloat_apps: DEBLOAT_APPS,
+  // Free up space: games and admin items
+  space_games: SPACE_GAMES,
+  space_admin_measure: SPACE_ADMIN,
 };
 
 const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({
@@ -726,3 +813,25 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
       { reject: ["perf_reports", "proof_results", "interventions_list", "optimizer_get_config", "health_scan", "perf_baselines", "ignored_count", "space_measure", "space_scan_status", "debloat_scan", "debloat_apps"] },
     ),
 };
+
+// Free up space: games and admin items, per state (kept apart so the lists above stay as they were).
+const SPACE_STATES: Partial<Record<GalleryState, (f: Fixture) => void>> = {
+  empty: (f) => {
+    f.responses.space_games = [];
+    f.responses.space_admin_measure = SPACE_ADMIN_LOCKED;
+  },
+  live: (f) => {
+    f.responses.space_games = SPACE_GAMES.map((g) => (g.name === "Starfall Tactics" ? { ...g, running: true } : g));
+  },
+  errors: (f) => {
+    f.reject.push("space_games", "space_admin_measure");
+  },
+};
+for (const [state, patch] of Object.entries(SPACE_STATES) as [GalleryState, (f: Fixture) => void][]) {
+  const make = FIXTURES[state];
+  FIXTURES[state] = () => {
+    const f = make();
+    patch(f);
+    return f;
+  };
+}

@@ -90,6 +90,66 @@ export type SpaceScan =
 
 export const SPACE_SCAN_EVENT = "space-scan";
 
+// ---------- games (src-tauri/src/modules/space/games.rs) ----------
+
+/** Where a game's size came from. "xbox": Windows shows it in Settings. */
+export type GameSizeFrom = "steam" | "epic" | "windows" | "folder" | "xbox" | "unknown";
+/** What FX opens to uninstall: Steam's own prompt, the Epic launcher, or Windows' Installed apps. */
+export type GameVia = "steam" | "epic" | "settings";
+
+export interface GameRow {
+  /** "steam:<appid>" or "item:<id>"; the only thing sent back. */
+  id: string;
+  name: string;
+  store: string;
+  bytes: number | null;
+  sizeFrom: GameSizeFrom;
+  /** Some folders couldn't be listed: the size is "at least". */
+  partial: boolean;
+  /** Unix seconds; null when nobody recorded it. */
+  lastPlayed: number | null;
+  /** The date is from games started from FX. */
+  playedViaFx: boolean;
+  running: boolean;
+  via: GameVia;
+}
+
+// ---------- admin items (src-tauri/src/modules/space/admin.rs) ----------
+
+export interface SpaceAdminItem {
+  id: string;
+  title: string;
+  what: string;
+  after: string;
+  bytes: number | null;
+  /** Why there's no size, when there isn't one. */
+  unseen: string | null;
+  /** A setting with a one-click way back (hibernation). */
+  undo: boolean;
+}
+
+export interface SpaceAdminReport {
+  adminOk: boolean;
+  /** Why every item is locked, when FX isn't installed for all users. */
+  blocked: string | null;
+  items: SpaceAdminItem[];
+}
+
+export interface SpaceAdminOutcome {
+  id: string;
+  title: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface SpaceAdminRun {
+  /** Free space on the Windows drive before and after. */
+  before: number | null;
+  after: number | null;
+  items: SpaceAdminOutcome[];
+  stillRunning: boolean;
+}
+
 export const spaceApi = {
   measure: () => invoke<SpaceReport>("space_measure"),
   clean: (ids: string[]) => invoke<SpaceOutcome[]>("space_clean", { ids }),
@@ -97,6 +157,10 @@ export const spaceApi = {
   scanCancel: () => invoke<void>("space_scan_cancel"),
   scanStatus: () => invoke<SpaceScan>("space_scan_status"),
   layout: (id: number, node: number, w: number, h: number) => invoke<SpaceMapView>("space_layout", { id, node, w, h }),
+  games: () => invoke<GameRow[]>("space_games"),
+  gameUninstall: (id: string) => invoke<void>("space_game_uninstall", { id }),
+  adminMeasure: () => invoke<SpaceAdminReport>("space_admin_measure"),
+  adminRun: (ids: string[]) => invoke<SpaceAdminRun>("space_admin_run", { ids }),
 };
 
 const MB = 1024 ** 2;

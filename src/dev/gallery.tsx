@@ -6,6 +6,7 @@
 // tab: health|sessions|changes|network|boost (view=optimizer), clean|map (module:space), settings|startup|apps|skip (module:debloat)  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
 // docklite=1 on the main window: the dock's plain look is saved, so Settings offers the full look again.
 // theme=<preset id>, e.g. marquee. search=<text>: the search dropdown open with that typed. card=<report id>: the card a finished check leaves. category=<item id>: the category dialog.
+// Free up space: tab=games (module:space) shows the Games tab; the admin items sit at the end of tab=clean.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
 import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
