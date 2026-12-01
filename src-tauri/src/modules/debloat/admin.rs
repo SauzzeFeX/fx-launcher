@@ -71,7 +71,7 @@ pub fn run(mut req: Request) -> Result<Outcome> {
     let out_path = out_path(&path);
     let _ = std::fs::remove_file(&out_path);
     let args = format!("{FLAG} \"{}\" {}", path.display(), sha256_hex(&bytes));
-    let r = crate::win::run_elevated(&exe.to_string_lossy(), &args, Duration::from_secs(180));
+    let r = crate::win::run_elevated(&exe.to_string_lossy(), &args, Duration::from_secs(600));
     let out: Option<Outcome> = std::fs::read(&out_path).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(&out_path);

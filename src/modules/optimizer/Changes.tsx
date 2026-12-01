@@ -178,7 +178,9 @@ function ChangeLog({ version }: { version: number }) {
       .catch((e) => setErr(errorText(e)));
   }, [version]);
   const name = (id: number | null) => (id == null ? null : (items.find((i) => i.id === id)?.name ?? null));
-  const label = (a: string) => ACTION_LABEL[a] ?? (a.startsWith("fix:") ? (FIX_LABEL[a.slice(4)] ?? "PC health fix") : a);
+  const label = (a: string) =>
+    ACTION_LABEL[a] ??
+    (a.startsWith("fix:") ? (FIX_LABEL[a.slice(4)] ?? "PC health fix") : a.startsWith("debloat-app:") ? "Debloat: app" : a.startsWith("debloat:") ? "Debloat" : a);
   const shown = all ? rows : rows.slice(0, 15);
   return (
     <Section title={err ? "What FX changed" : `What FX changed (${rows.length})`}>

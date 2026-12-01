@@ -109,7 +109,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W5 | Network judge | blocked | After W4 |
 | D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | done | See PAST.md. The cause was FX's Performance Mode being on (by design it cuts the animations); turn it off for the full fly-away and hover. Frame-loop costs fixed; not measured by eye here |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
-| DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Not verified by hand:** the admin batch (UAC prompt, restore point, services, tasks, all-accounts startup items) and real app removal/put-back ran only against scratch keys and parsers here. Deferred items are in FUTURE.md |
+| DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Not verified by hand:** the page was not opened in the running app (not checked by eye), and no real setting was changed on this PC, per-user items included: changes ran only against scratch keys and parsers. The admin batch (UAC prompt, restore point, services, tasks, all-accounts startup items) and real app removal/put-back are untested. Scans and task queries were checked live at medium integrity. Deferred items are in FUTURE.md |
 
 ## Ideas found along the way
 Added to the plan 2026-11-30: FUTURE.md "Proposed plan: ideas + GUI pass (Fable, awaiting OK)" turns these into phased work. Not approved until the user confirms.
