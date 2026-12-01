@@ -15,8 +15,10 @@ export interface Item {
   installDir: string | null;
   steamAppid: number | null;
   artworkPath: string | null;
-  /** Wide art for the reel (added with the hero column; absent on older builds). */
-  heroPath?: string | null;
+  /** Wide art for the library reel (games only; FX picks it). */
+  heroPath: string | null;
+  /** The user's category; null = uncategorised. */
+  category: string | null;
   iconPath: string | null;
   favorite: boolean;
   hidden: boolean;

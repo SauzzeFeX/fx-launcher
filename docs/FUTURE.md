@@ -143,4 +143,4 @@ Design reference from the user (made with ChatGPT): `Documents\Codex\2026-11-30\
 
 Not in scope (prototype shows them; recommend later): a three-tab PC Health, a "Your PC looks good" verdict card, a Changes headline card, a boost chooser sheet, accent swatches only.
 
-Status: step 1 done (Reel + Index; tall-cover fallback until step 2 adds wide art). Step 2 next.
+Status: steps 1-2 done (Reel + Index; wide art for games, filled once for the existing library). Step 3 next.

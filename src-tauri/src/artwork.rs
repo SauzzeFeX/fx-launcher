@@ -76,10 +76,23 @@ fn steam_cover_urls(appid: u32) -> Vec<String> {
     ]
 }
 
+/// Steam's wide library art (1920x620): the art behind a game's page in the Steam library.
+fn steam_hero_static_urls(appid: u32) -> Vec<String> {
+    vec![
+        format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{appid}/library_hero.jpg"),
+        format!("https://steamcdn-a.akamaihd.net/steam/apps/{appid}/library_hero.jpg"),
+    ]
+}
+
 /// Steam's current tall cover. The old unversioned asset paths keep serving
 /// whatever art a game launched with (e.g. last season's Diablo IV cover);
 /// the store API returns the hashed path of the art Steam shows today.
 async fn steam_current_cover(client: &reqwest::Client, appid: u32) -> Option<String> {
+    steam_current_asset(client, appid, &["library_capsule_2x", "library_capsule"]).await
+}
+
+/// The first of `keys` Steam's store lists for an app, as a checked URL.
+async fn steam_current_asset(client: &reqwest::Client, appid: u32, keys: &[&str]) -> Option<String> {
     let input = serde_json::json!({
         "ids": [{ "appid": appid }],
         "context": { "language": "english", "country_code": "US" },
@@ -92,7 +105,7 @@ async fn steam_current_cover(client: &reqwest::Client, appid: u32) -> Option<Str
         .send().await.ok().map(json_capped)?.await?;
     let a = &v["response"]["store_items"][0]["assets"];
     let fmt = a["asset_url_format"].as_str()?;
-    let file = a["library_capsule_2x"].as_str().or_else(|| a["library_capsule"].as_str())?;
+    let file = keys.iter().find_map(|k| a[*k].as_str())?;
     steam_asset_url(fmt, file)
 }
 
@@ -254,11 +267,20 @@ impl Artwork {
     /// SteamGridDB vertical grids. `strict` requires a confident title match
     /// for name lookups (used for automatic fetching).
     async fn sgdb_grids(&self, key: &str, item: &Item, strict: bool) -> Vec<SgdbGrid> {
+        self.sgdb_art(key, item, strict, "grids", "?dimensions=600x900").await
+    }
+
+    /// SteamGridDB wide heroes (the art behind a game's library page).
+    async fn sgdb_heroes(&self, key: &str, item: &Item) -> Vec<SgdbGrid> {
+        self.sgdb_art(key, item, true, "heroes", "").await
+    }
+
+    async fn sgdb_art(&self, key: &str, item: &Item, strict: bool, what: &str, query: &str) -> Vec<SgdbGrid> {
         if key.trim().is_empty() {
             return Vec::new();
         }
         if let Some(appid) = item.steam_appid {
-            if let Some(g) = self.sgdb_get::<SgdbGrid>(key, &format!("grids/steam/{appid}?dimensions=600x900")).await {
+            if let Some(g) = self.sgdb_get::<SgdbGrid>(key, &format!("{what}/steam/{appid}{query}")).await {
                 if !g.is_empty() {
                     return g;
                 }
@@ -274,7 +296,7 @@ impl Artwork {
             games.into_iter().next()
         };
         let Some(game) = game else { return Vec::new() };
-        self.sgdb_get::<SgdbGrid>(key, &format!("grids/game/{}?dimensions=600x900", game.id))
+        self.sgdb_get::<SgdbGrid>(key, &format!("{what}/game/{}{query}", game.id))
             .await
             .unwrap_or_default()
     }
@@ -283,11 +305,16 @@ impl Artwork {
     /// offline and is exactly what the Steam client shows. `tall_only` limits
     /// it to the full-size 600x900 art.
     fn steam_local_cover(&self, id: i64, appid: u32, tall_only: bool) -> Option<PathBuf> {
-        let cache = crate::scanners::steam::steam_root()?.join("appcache").join("librarycache");
         let mut names = vec!["library_600x900_2x.jpg", "library_600x900.jpg"];
         if !tall_only {
             names.push("library_capsule.jpg");
         }
+        self.steam_local(id, appid, &names)
+    }
+
+    /// Copies the first of `names` from Steam's library cache for this app.
+    fn steam_local(&self, id: i64, appid: u32, names: &[&str]) -> Option<PathBuf> {
+        let cache = crate::scanners::steam::steam_root()?.join("appcache").join("librarycache");
         let dir = cache.join(appid.to_string());
         // Newer Steam: <appid>/<name> or <appid>/<hash>/<name>. Older: <appid>_<name>.
         let found = names.iter().find_map(|name| {
@@ -389,6 +416,41 @@ impl Artwork {
             }
         }
         self.first_ok(item.id, &image.into_iter().collect::<Vec<_>>()).await
+    }
+
+    /// Wide art for the library reel. Games only, and only from places that
+    /// know the game for sure: Steam (its own cache first, then the store),
+    /// SteamGridDB on a confident title match, or Steam found by exact title.
+    pub async fn fetch_hero(&self, item: &Item, sgdb_key: &str) -> Option<PathBuf> {
+        if item.kind != "game" {
+            return None;
+        }
+        if let Some(appid) = item.steam_appid {
+            if let Some(p) = self.steam_local(item.id, appid, &["library_hero.jpg"]) {
+                return Some(p);
+            }
+            if let Some(p) = self.first_ok(item.id, &self.steam_hero_urls(appid).await).await {
+                return Some(p);
+            }
+        }
+        let urls: Vec<String> =
+            self.sgdb_heroes(sgdb_key, item).await.into_iter().take(3).map(|g| g.url).filter(|u| url_allowed(u)).collect();
+        if let Some(p) = self.first_ok(item.id, &urls).await {
+            return Some(p);
+        }
+        if item.steam_appid.is_some() {
+            return None;
+        }
+        let appid = self.steam_search(&item.name).await?;
+        self.first_ok(item.id, &self.steam_hero_urls(appid).await).await
+    }
+
+    /// Every wide-art URL to try for a Steam app, the store's current art first.
+    async fn steam_hero_urls(&self, appid: u32) -> Vec<String> {
+        let mut v: Vec<String> =
+            steam_current_asset(&self.client, appid, &["library_hero", "library_hero_2x"]).await.into_iter().collect();
+        v.extend(steam_hero_static_urls(appid));
+        v
     }
 
     /// Covers offered in the "Change Artwork" picker.

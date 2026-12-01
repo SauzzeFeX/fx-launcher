@@ -90,6 +90,8 @@ function item(id: number, name: string, extra: Partial<Item> = {}): Item {
     steamAppid: null,
     artworkPath: null,
     iconPath: null,
+    heroPath: null,
+    category: null,
     favorite: false,
     hidden: false,
     optimizeOnLaunch: false,

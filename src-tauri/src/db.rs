@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS interventions (
 
 const ITEM_COLS: &str = "id, name, kind, source, path, launch_uri, args, working_dir, install_dir, \
     steam_appid, artwork_path, icon_path, favorite, hidden, optimize_on_launch, \
-    total_playtime_seconds, last_played, added_at";
+    total_playtime_seconds, last_played, added_at, hero_path, category";
 
 fn row_to_item(r: &Row) -> rusqlite::Result<Item> {
     Ok(Item {
@@ -86,6 +86,8 @@ fn row_to_item(r: &Row) -> rusqlite::Result<Item> {
         total_playtime_seconds: r.get(15)?,
         last_played: r.get(16)?,
         added_at: r.get(17)?,
+        hero_path: r.get(18)?,
+        category: r.get(19)?,
     })
 }
 
@@ -114,6 +116,11 @@ impl Db {
         let has_auto: bool = conn.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'art_auto'")?.exists([])?;
         if !has_auto {
             conn.execute_batch("ALTER TABLE items ADD COLUMN art_auto INTEGER NOT NULL DEFAULT 0")?;
+        }
+        // v4: wide art for the library reel, and a category per item.
+        let has_hero: bool = conn.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'hero_path'")?.exists([])?;
+        if !has_hero {
+            conn.execute_batch("ALTER TABLE items ADD COLUMN hero_path TEXT; ALTER TABLE items ADD COLUMN category TEXT;")?;
         }
         Ok(Self { conn: Mutex::new(conn) })
     }
@@ -288,7 +295,7 @@ impl Db {
     /// Rewrites cached artwork/icon paths after the data folder moved.
     pub fn rebase_paths(&self, old: &str, new: &str) -> Result<()> {
         let conn = self.lock();
-        for col in ["artwork_path", "icon_path"] {
+        for col in ["artwork_path", "icon_path", "hero_path"] {
             conn.execute(
                 &format!("UPDATE items SET {col} = ?2 || substr({col}, length(?1) + 1) WHERE substr({col}, 1, length(?1)) = ?1"),
                 params![old, new],
@@ -310,6 +317,11 @@ impl Db {
         let mut st = c.prepare("SELECT id FROM items WHERE art_auto = 1 AND artwork_path IS NOT NULL")?;
         let ids = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
         Ok(ids)
+    }
+
+    pub fn set_hero(&self, id: i64, path: Option<&str>) -> Result<()> {
+        self.lock().execute("UPDATE items SET hero_path = ?1 WHERE id = ?2", params![path, id])?;
+        Ok(())
     }
 
     pub fn set_icon(&self, id: i64, path: Option<&str>) -> Result<()> {
@@ -587,6 +599,16 @@ mod tests {
             .unwrap();
         let db = Db::init(conn).unwrap();
         assert!(db.ignored_entries().unwrap()["old"].is_none());
+    }
+
+    #[test]
+    fn hero_roundtrips_and_moves_with_the_data_folder() {
+        let db = Db::open_in_memory().unwrap();
+        let item = db.insert_candidates(&[cand("h")]).unwrap().remove(0);
+        assert!(item.hero_path.is_none() && item.category.is_none());
+        db.set_hero(item.id, Some(r"C:\old\artwork\1-hero.jpg")).unwrap();
+        db.rebase_paths(r"C:\old", r"D:\new").unwrap();
+        assert_eq!(db.get_item(item.id).unwrap().unwrap().hero_path.as_deref(), Some(r"D:\new\artwork\1-hero.jpg"));
     }
 
     #[test]

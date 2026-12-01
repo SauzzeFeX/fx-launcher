@@ -221,6 +221,8 @@ mod tests {
             steam_appid: None,
             artwork_path: None,
             icon_path: None,
+            hero_path: None,
+            category: None,
             favorite: false,
             hidden: false,
             optimize_on_launch: true,

@@ -20,6 +20,12 @@ pub struct Item {
     pub steam_appid: Option<u32>,
     pub artwork_path: Option<String>,
     pub icon_path: Option<String>,
+    /// Wide art for the library reel. Games only; FX picks it.
+    #[serde(default)]
+    pub hero_path: Option<String>,
+    /// The user's category ("Work", "Media"…); None = uncategorised.
+    #[serde(default)]
+    pub category: Option<String>,
     pub favorite: bool,
     pub hidden: bool,
     pub optimize_on_launch: bool,

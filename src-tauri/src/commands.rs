@@ -71,6 +71,7 @@ pub fn remove_item(app: AppHandle, state: State<'_, AppState>, id: i64, ignore: 
     if let Some(item) = state.db.remove_item(id, ignore).map_err(err)? {
         state.art.discard(item.artwork_path.as_deref());
         state.art.discard(item.icon_path.as_deref());
+        state.art.discard(item.hero_path.as_deref());
     }
     crate::tray::refresh(&app);
     Ok(())
@@ -305,6 +306,12 @@ pub fn spawn_media_jobs(app: &AppHandle, ids: Vec<i64>, force_art: bool) {
                         let _ = st.db.set_artwork(id, Some(&p.to_string_lossy()), true);
                     }
                 }
+                if item.kind == "game" && (force_art || item.hero_path.is_none()) {
+                    if let Some(p) = st.art.fetch_hero(&item, &key).await {
+                        st.art.discard(item.hero_path.as_deref());
+                        let _ = st.db.set_hero(id, Some(&p.to_string_lossy()));
+                    }
+                }
                 if item.icon_path.is_none() {
                     let art = st.art.clone();
                     let it = item.clone();
@@ -362,19 +369,30 @@ pub fn refetch_artwork(app: AppHandle, id: i64) {
 
 /// Re-fetches covers FX picked itself about once a week, so seasonal and
 /// expansion art stays current. Covers the user chose are left alone.
+/// Once, also finds wide art for games added before the library reel existed.
 pub fn refresh_auto_artwork(app: &AppHandle) {
     let st = app.state::<AppState>();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
     let last: u64 = st.db.get_setting("art_refreshed_at").ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(0);
-    if now.saturating_sub(last) < 7 * 24 * 3600 {
-        return;
+    let mut weekly = Vec::new();
+    if now.saturating_sub(last) >= 7 * 24 * 3600 {
+        let _ = st.db.set_setting("art_refreshed_at", &now.to_string());
+        weekly = st.db.auto_art_ids().unwrap_or_default();
     }
-    let _ = st.db.set_setting("art_refreshed_at", &now.to_string());
-    if let Ok(ids) = st.db.auto_art_ids() {
-        if !ids.is_empty() {
-            spawn_media_jobs(app, ids, true);
-        }
+    let mut heroes = Vec::new();
+    if st.db.get_setting("heroes_filled").ok().flatten().is_none() {
+        let _ = st.db.set_setting("heroes_filled", "1");
+        heroes = st
+            .db
+            .list_items()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|i| i.kind == "game" && i.hero_path.is_none() && !weekly.contains(&i.id))
+            .map(|i| i.id)
+            .collect();
     }
+    spawn_media_jobs(app, weekly, true);
+    spawn_media_jobs(app, heroes, false);
 }
 
 /// Fetches art/icons for every item that is still missing them.
@@ -385,7 +403,7 @@ pub fn fill_missing_artwork(app: AppHandle, state: State<'_, AppState>) -> CmdRe
         .list_items()
         .map_err(err)?
         .into_iter()
-        .filter(|i| i.artwork_path.is_none() || i.icon_path.is_none())
+        .filter(|i| i.artwork_path.is_none() || i.icon_path.is_none() || (i.kind == "game" && i.hero_path.is_none()))
         .map(|i| i.id)
         .collect();
     let n = ids.len();
