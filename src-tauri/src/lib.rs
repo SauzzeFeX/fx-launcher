@@ -1,4 +1,5 @@
 mod artwork;
+mod buildcheck;
 mod commands;
 mod compat;
 mod db;
@@ -130,6 +131,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            buildcheck::build_status,
             commands::get_items,
             commands::update_item,
             commands::remove_item,

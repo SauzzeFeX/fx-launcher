@@ -7,6 +7,7 @@
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "node scripts/sign-build.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -45,7 +46,8 @@
     ],
     "resources": {
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
-      "../LICENSE": "LICENSE.txt"
+      "../LICENSE": "LICENSE.txt",
+      "official/build.sig": "build.sig"
     },
     "targets": [
       "nsis"

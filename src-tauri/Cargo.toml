@@ -14,6 +14,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 anyhow = "1.0.105"
+# Build check (buildcheck.rs); the same versions the updater already uses.
+base64 = "0.23"
+minisign-verify = "0.3"
 png = "0.18.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "query"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
