@@ -2,8 +2,9 @@ import { useState } from "react";
 import { fileUrl, type Item } from "../lib/api";
 import { hueFor, monogram } from "../lib/format";
 
-/** Tier 1/2 artwork, else tier 3 exe icon on a tinted plate, else tier 4 monogram. */
-export default function Cover({ item, className = "" }: { item: Item; className?: string }) {
+/** Tier 1/2 artwork, else tier 3 exe icon on a tinted plate, else tier 4 monogram.
+ *  `label={false}` drops the name on the plate where the name is already shown beside it. */
+export default function Cover({ item, className = "", label = true }: { item: Item; className?: string; label?: boolean }) {
   const [broken, setBroken] = useState<string | null>(null);
   const art = fileUrl(item.artworkPath);
   const icon = fileUrl(item.iconPath);
@@ -39,9 +40,11 @@ export default function Cover({ item, className = "" }: { item: Item; className?
       ) : (
         <span className="font-display text-[clamp(1.6rem,4vw,2.6rem)] font-bold tracking-tight text-white/85">{monogram(item.name)}</span>
       )}
-      <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/70 to-transparent px-3 pt-8 pb-3 text-center text-small font-medium text-white/90">
-        {item.name}
-      </span>
+      {label && (
+        <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/70 to-transparent px-3 pt-8 pb-3 text-center text-small font-medium text-white/90">
+          {item.name}
+        </span>
+      )}
     </div>
   );
 }

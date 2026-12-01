@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Clock, FolderSearch, Plus, Radar, Star } from "lucide-react";
+import { Clock, FolderSearch, GalleryHorizontal, LayoutGrid, Plus, Radar, Star } from "lucide-react";
 import GameCard from "./GameCard";
+import Reel from "./Reel";
 import { useStore, type View } from "../lib/store";
 import { fuzzyFilter } from "../lib/fuzzy";
 import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
@@ -14,6 +15,17 @@ const TITLES: Record<string, string> = {
   favorites: "Favorites",
   recent: "Recently Played",
 };
+
+type Layout = "reel" | "index";
+const LAYOUT_KEY = "fx-library-layout";
+
+function savedLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === "index" ? "index" : "reel";
+  } catch {
+    return "reel";
+  }
+}
 
 function itemsForView(items: Item[], view: View): Item[] {
   const visible = items.filter((i) => !i.hidden);
@@ -39,6 +51,17 @@ export default function Library() {
   const scanning = useStore((s) => s.scanning);
   const perfVersion = useStore((s) => s.perfVersion);
   const [warm, setWarm] = useState<Map<number, WarmHint["why"]>>(new Map());
+  const [layout, setLayout] = useState<Layout>(savedLayout);
+  // Apps have no wide art to browse; they stay in the Index until categories land.
+  const reel = layout === "reel" && view !== "apps";
+  const pickLayout = (l: Layout) => {
+    setLayout(l);
+    try {
+      localStorage.setItem(LAYOUT_KEY, l);
+    } catch {
+      /* a convenience only */
+    }
+  };
 
   // Read after the library shows and after each measured session, never on
   // the launch path. A quiet hint: if it can't be read, nothing is shown.
@@ -65,10 +88,35 @@ export default function Library() {
       <div className="flex items-baseline gap-3 px-8 pt-2 pb-5">
         <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">{query ? `Results for "${query}"` : TITLES[view]}</h1>
         <span className="text-sm tabular-nums text-zinc-500">{shown.length}</span>
+        {view !== "apps" && shown.length > 0 && (
+          <div role="group" aria-label="Layout" className="ml-auto flex self-center rounded-lg bg-white/[0.04] p-0.5 inner-line">
+            {(
+              [
+                ["reel", "Reel", GalleryHorizontal],
+                ["index", "Index", LayoutGrid],
+              ] as const
+            ).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                aria-pressed={layout === key}
+                onClick={() => pickLayout(key)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-small font-medium transition-colors ${
+                  layout === key ? "bg-white/10 text-zinc-50" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Icon size={13} /> {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {shown.length === 0 ? (
         <EmptyState view={view} hasItems={items.length > 0} query={query} scanning={scanning} onScan={() => runScan()} />
+      ) : reel ? (
+        <div className="flex min-h-0 flex-1 flex-col px-8 pb-5 [container-type:inline-size]">
+          <Reel items={shown} warm={warm} />
+        </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
           {/* Cards leaving a filter are popped out of the layout while they fade;

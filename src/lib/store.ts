@@ -47,6 +47,8 @@ interface State {
   hasNewDiscoveries: boolean;
 
   paletteOpen: boolean;
+  /** The item the library reel shows; search and the running bar set it too. */
+  selected: number | null;
   menu: MenuState | null;
   artworkFor: Item | null;
   profileFor: Item | null;
@@ -120,6 +122,7 @@ export const useStore = create<State>((set, get) => ({
   hasNewDiscoveries: false,
 
   paletteOpen: false,
+  selected: null,
   menu: null,
   artworkFor: null,
   profileFor: null,

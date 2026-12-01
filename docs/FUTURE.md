@@ -126,3 +126,21 @@ The Debloat page is built (PAST.md, "Debloat toolset"). Left for later:
 - Per-app "background activity off" for listed apps (`BackgroundAccessApplications\<family>`): how well Windows 11 still honours this key is unverified; removing the app covers the common case. Researched 2026-11-30: not being built. It affects Store apps only (Discord, Steam and other normal programs are untouched, per Microsoft), the store behind Always/Power optimized/Never is unconfirmed, and the documented policy needs admin and can break notifications.
 - Startup records for programs that were uninstalled after FX switched them off stay saved but aren't shown; a "clean up" or listing for them.
 - After a timed-out admin batch the helper's result file can be left in the temp folder (harmless clutter).
+
+## Marquee redesign (Fable plan, approved 2026-12-01)
+Design reference from the user (made with ChatGPT): `Documents\Codex\2026-11-30\fx-launcher-ui-review-notes-library\outputs\` — `FX Launcher - Marquee Prototype.html` (simulated data), `FX Launcher - Marquee Handoff.pdf/.png`. Answers the 2026-11-30 UI review (screenshots in `Pictures\FX Launcher\UI review 2026-11-30\`). The user accepted every recommended decision: top tabs last; Debloat and Free up space under PC Health; the page is called **PC Health** (its tabs stay); one category per item; ambient backdrop kept but still in the Marquee preset; "View session" on an unmeasured game offers "Measure this session" (`perf_start` attaches to a running game).
+
+**Spec taken from the prototype.** Tokens: ground #111110, chrome #171614, panel #1e1c19, edge #38332d, ink #f7f0e4, muted #bcb1a2, accent #edb98b (ink on accent #231811), running #23342b / #b3e7c5. Hero title in Georgia (a Windows font, nothing to ship), 400 weight, tight tracking; eyebrow in mono caps ("CATEGORY · GAME"). Hero: wide art with a left-to-right dark gradient behind the copy; Play now + Favorite. Filmstrip: four wide frames, paged by the selected index (floor(i/4)*4), ‹ › arrows, a scrubber with "01 / 08". The only animation is a 220 ms fade/settle of the art when the selection changes; none with reduced motion. Index is the dense grid. Search: the toolbar button and Ctrl+K open one dropdown anchored under it: up to 6 items (3 with no query) then commands; arrows, Enter, Esc returns focus. Running bar under the library: "Running <game> +N" and "View session ›". Report: plain-language verdict first, a few numbers, a trace with Replay and a scrubbable cursor, details collapsed.
+
+**Steps (smallest blast radius first; commit each, don't push without asking):**
+1. Reel + Index in the Library (frontend). Hero falls back to the tall cover (blurred fill + poster) when there is no wide art. Selected item in the store; Reel/Index remembered in localStorage. Index stays today's grid.
+2. Wide hero art + category column (Rust, one schema change): `hero_path`, `category`; Steam's local `librarycache/<appid>/[hash/]library_hero.jpg` first, then the Steam CDN; SteamGridDB heroes when a key is set.
+3. Anchored search: TopBar field + CommandPalette merged into one dropdown.
+4. Running bar + report card when a measured session ends; Replay on the report trace.
+5. Appearance page with live preview and a "Marquee" preset (warm neutrals).
+6. App categories: Apps view with category chips, "Set category" in the context menu.
+7. Top-tab shell (Library / Apps / PC Health / Appearance, Search, Settings gear); rename Performance to PC Health; Debloat and Free up space reached from PC Health.
+
+Not in scope (prototype shows them; recommend later): a three-tab PC Health, a "Your PC looks good" verdict card, a Changes headline card, a boost chooser sheet, accent swatches only.
+
+Status: step 1 done (Reel + Index; tall-cover fallback until step 2 adds wide art). Step 2 next.

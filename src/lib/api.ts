@@ -15,6 +15,8 @@ export interface Item {
   installDir: string | null;
   steamAppid: number | null;
   artworkPath: string | null;
+  /** Wide art for the reel (added with the hero column; absent on older builds). */
+  heroPath?: string | null;
   iconPath: string | null;
   favorite: boolean;
   hidden: boolean;

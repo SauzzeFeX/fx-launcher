@@ -18,6 +18,8 @@
   --color-accent2-400: #22d3ee;
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  /* Marquee hero title: a serif ships with Windows, so nothing is bundled. */
+  --font-hero: Georgia, "Times New Roman", serif;
   /* Type scale (font size only, so line heights stay as they are). */
   --text-cap: 11px;
   --text-small: 12px;
@@ -205,6 +207,48 @@ textarea {
   inset: 0;
   background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.22) 50%, transparent 70%);
   animation: shimmer 1.2s ease-in-out infinite;
+}
+
+/* Library reel (Reel.tsx). The shade keeps the title legible over any art:
+   dark from the left where the copy sits, and up from the bottom. */
+.hero-shade {
+  background:
+    linear-gradient(90deg, #121014 0%, rgb(18 16 20 / 0.94) 14%, rgb(18 16 20 / 0.57) 36%, rgb(18 16 20 / 0.08) 71%),
+    linear-gradient(0deg, rgb(16 14 16 / 0.7), transparent 51%);
+}
+.hero-title {
+  font-family: var(--font-hero);
+  font-weight: 400;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  max-width: 11ch;
+  text-wrap: balance;
+}
+.scrub {
+  appearance: none;
+  height: 1rem;
+  background: transparent;
+  cursor: pointer;
+}
+.scrub::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-accent-300) var(--progress), rgb(255 255 255 / 0.1) var(--progress));
+}
+.scrub::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin-top: -5.5px;
+  border-radius: 999px;
+  background: var(--color-accent-300);
+  box-shadow: 0 0 0 3px rgb(0 0 0 / 0.45);
+}
+.scrub:focus-visible {
+  outline: none;
+}
+.scrub:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgb(0 0 0 / 0.45), 0 0 0 5px var(--color-accent-200);
 }
 
 /* Calm mode (src/lib/calm.ts): loops pause while FX is hidden, or while a
