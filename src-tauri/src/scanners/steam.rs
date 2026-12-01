@@ -90,6 +90,50 @@ pub fn scan() -> Vec<Candidate> {
     out
 }
 
+/// One installed Steam game's size and last play, as Steam recorded it in
+/// its appmanifest. Read only; nothing in the game's folder is touched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestSize {
+    pub appid: u32,
+    pub name: String,
+    /// `SizeOnDisk`, in bytes; None when Steam didn't write it.
+    pub size: Option<u64>,
+    /// `LastPlayed`, in Unix seconds; 0 (unknown) becomes None.
+    pub last_played: Option<i64>,
+}
+
+/// Size and last play from one appmanifest. Tools and redistributables are
+/// skipped the same way `parse_manifest` skips them.
+pub fn parse_size(src: &str) -> Option<ManifestSize> {
+    let c = parse_manifest(src, Path::new(r"C:\"))?;
+    let v = vdf::parse(src);
+    let st = v.get("appstate")?;
+    let size = st.str("sizeondisk").and_then(|s| s.trim().parse::<u64>().ok()).filter(|&b| b > 0);
+    let last_played = st.str("lastplayed").and_then(|s| s.trim().parse::<i64>().ok()).filter(|&t| t > 0);
+    Some(ManifestSize { appid: c.steam_appid?, name: c.name, size, last_played })
+}
+
+/// Every installed Steam game's recorded size, from each library's
+/// appmanifests. Empty when Steam isn't installed.
+pub fn manifest_sizes() -> Vec<ManifestSize> {
+    let Some(root) = steam_root() else { return Vec::new() };
+    let mut out: Vec<ManifestSize> = Vec::new();
+    for lib in library_dirs(&root) {
+        let Ok(rd) = std::fs::read_dir(lib.join("steamapps")) else { continue };
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if !(n.starts_with("appmanifest_") && n.ends_with(".acf")) {
+                continue;
+            }
+            let Some(m) = std::fs::read_to_string(e.path()).ok().and_then(|s| parse_size(&s)) else { continue };
+            if !out.iter().any(|o| o.appid == m.appid) {
+                out.push(m);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,6 +145,19 @@ mod tests {
         assert_eq!(c.launch_uri.as_deref(), Some("steam://rungameid/570"));
         assert_eq!(c.install_dir.as_deref(), Some(r"D:\SteamLibrary\steamapps\common\dota 2 beta"));
         assert!(c.verified);
+    }
+
+    #[test]
+    fn manifest_sizes_read_size_and_last_play() {
+        let src = "\"AppState\" { \"appid\" \"4001\" \"name\" \"Copperline Racing\" \"installdir\" \"Copperline\" \"SizeOnDisk\" \"53687091200\" \"LastPlayed\" \"1790000000\" }";
+        let m = parse_size(src).unwrap();
+        assert_eq!(m, ManifestSize { appid: 4001, name: "Copperline Racing".into(), size: Some(53_687_091_200), last_played: Some(1_790_000_000) });
+        // Never played (or not recorded): 0 means unknown, not "never".
+        let src = "\"AppState\" { \"appid\" \"4002\" \"name\" \"Ember Road\" \"SizeOnDisk\" \"0\" \"LastPlayed\" \"0\" }";
+        let m = parse_size(src).unwrap();
+        assert_eq!((m.size, m.last_played), (None, None));
+        let tool = "\"AppState\" { \"appid\" \"228980\" \"name\" \"Steamworks Common Redistributables\" \"SizeOnDisk\" \"9\" }";
+        assert!(parse_size(tool).is_none());
     }
 
     #[test]

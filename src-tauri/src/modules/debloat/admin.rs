@@ -52,7 +52,7 @@ pub struct Outcome {
     pub errors: BTreeMap<String, String>,
 }
 
-fn sha256_hex(b: &[u8]) -> String {
+pub(crate) fn sha256_hex(b: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -82,7 +82,7 @@ pub fn run(mut req: Request) -> Result<Outcome> {
     Ok(out.unwrap_or(Outcome { restore_point: code.saturating_sub(OK_BASE as u32).min(3), errors: BTreeMap::new() }))
 }
 
-fn out_path(req: &Path) -> PathBuf {
+pub(crate) fn out_path(req: &Path) -> PathBuf {
     req.with_extension("out.json")
 }
 
@@ -140,13 +140,14 @@ fn helper(args: &[String]) -> Result<i32> {
 
 /// Writes a file that must not exist yet, and never through a link: the
 /// temp folder is the user's, and this process is elevated. If it can't,
-/// the app reads the result from the PC instead.
-fn write_new(path: &Path, bytes: &[u8]) {
+/// the app reads the result from the PC instead. True when it was written.
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> bool {
     use std::io::Write;
     use std::os::windows::fs::OpenOptionsExt;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path) {
-        let _ = f.write_all(bytes);
+    match std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path) {
+        Ok(mut f) => f.write_all(bytes).is_ok(),
+        Err(_) => false,
     }
 }
 

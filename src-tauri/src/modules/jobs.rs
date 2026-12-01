@@ -18,6 +18,8 @@ pub enum Kind {
     Net,
     /// PC Health > PC health: the PC speed check.
     Pc,
+    /// Free up space: Windows' own cleanup tools, run as administrator.
+    Clean,
 }
 
 impl Kind {
@@ -27,6 +29,7 @@ impl Kind {
             Kind::Map => "FX is mapping a drive. Try again when the map is done, or stop it in Free up space.",
             Kind::Net => "The internet speed test is running. Try again when it finishes, or stop it on the Network tab.",
             Kind::Pc => "The PC speed check is running. Try again when it finishes, or stop it on the PC health tab.",
+            Kind::Clean => "Windows' cleanup tools are running for Free up space. Try again when they finish; it can take up to half an hour.",
         }
     }
 }

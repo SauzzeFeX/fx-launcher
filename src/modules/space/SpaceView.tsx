@@ -4,7 +4,9 @@ import { Chip, Collapse, LoadError, PAGE_PAD_WIDE, Section, Tabs, tabPanel } fro
 import { api, errorText } from "../../lib/api";
 import { sizeText, spaceApi, type SpaceDrive, type SpaceOutcome, type SpaceReport, type SpaceTarget } from "../../lib/spaceApi";
 import { useStore } from "../../lib/store";
+import AdminPanel from "./AdminPanel";
 import DiskMap from "./DiskMap";
+import GamesPanel from "./GamesPanel";
 
 /**
  * Free up space. Backend: src-tauri/src/modules/space/ (catalog.rs lists
@@ -17,6 +19,7 @@ const selectable = (t: SpaceTarget) => t.files > 0 && !t.blocked;
 const TABS = [
   { id: "clean", label: "Clean up" },
   { id: "map", label: "What's using space" },
+  { id: "games", label: "Games" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -117,6 +120,12 @@ export default function SpaceView() {
         </div>
       )}
 
+      {tab === "games" && (
+        <div {...tabPanel("space", "games")} className="max-w-3xl">
+          <GamesPanel />
+        </div>
+      )}
+
       {tab === "clean" && (
         <div {...tabPanel("space", "clean")} className="grid max-w-3xl gap-8">
           {report && report.drives.length > 0 && <Drives drives={report.drives} />}
@@ -177,6 +186,8 @@ export default function SpaceView() {
               </div>
             </Section>
           )}
+
+          {report && <AdminPanel />}
 
           <p className="text-small text-zinc-500">
             Windows can clear old temporary files on its own with Storage Sense.{" "}
