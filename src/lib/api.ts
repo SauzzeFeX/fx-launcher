@@ -268,6 +268,8 @@ export interface PerfPoint {
   stutters?: number;
   /** Wi-Fi background scans that finished in this stretch. */
   scans?: number;
+  /** Part of this stretch was a wait for game data (only when such waits were rare that session). */
+  wait?: boolean;
 }
 
 /** Medians over a group of sessions. */
@@ -348,6 +350,10 @@ export interface StutterMoment {
   wifiScan?: boolean | null;
   /** What stood out in that second (fixed labels, blackbox.rs). Missing in older reports. */
   signs?: string[];
+  /** What that second's slowest frame was waiting on, when PresentMon said (frames.rs `FrameKind`). */
+  slowFrame?: "card_busy" | "card_waited" | "held" | "unclear";
+  /** It happened during a wait for game data this long, ms. Seen together; not a cause. */
+  waitMs?: number;
 }
 
 export interface BlackBox {

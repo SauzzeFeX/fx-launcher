@@ -284,12 +284,12 @@ const WORSE_REPORTS: PerfReport[] = [
       { id: "stutter", important: true, title: "Stutters every few seconds", detail: "41 frames took over 50 ms, far more than this game's usual 1 or 2.", steps: ["Close the overlay apps listed below.", "Check that background recording is off."], link: null },
       { id: "dpc", important: false, title: "Drivers kept the processor busy", detail: "3.4% of processor time went to drivers, which is high.", steps: [], link: null },
     ],
-    timeline: timeline(59, 95, 58, 104, 6),
+    timeline: timeline(59, 95, 58, 104, 6).map((p) => (p.t === 50 ? { ...p, wait: true } : p)),
     blackBox: {
       usual: { gpu: 95, cpu: 35, thread: 57, dpc: 0.8, ram: 48 },
       moments: [
-        { t: 50, stutters: 3, worstMs: 88, at: { gpu: 99, cpu: 52, thread: 71, dpc: 6.2, ram: 49 }, topProgram: "Gallery Sync Tool", topProgramCpu: 14, signs: ["driver time high"] },
-        { t: 110, stutters: 3, worstMs: 72, at: { gpu: 97, cpu: 48, thread: 66, dpc: 5.1, ram: 49 }, topProgram: "Gallery Sync Tool", topProgramCpu: 11, signs: ["driver time high"] },
+        { t: 50, stutters: 3, worstMs: 88, at: { gpu: 99, cpu: 52, thread: 71, dpc: 6.2, ram: 49 }, topProgram: "Gallery Sync Tool", topProgramCpu: 14, signs: ["driver time high"], slowFrame: "card_busy", waitMs: 800 },
+        { t: 110, stutters: 3, worstMs: 72, at: { gpu: 97, cpu: 48, thread: 66, dpc: 5.1, ram: 49 }, topProgram: "Gallery Sync Tool", topProgramCpu: 11, signs: ["driver time high"], slowFrame: "held" },
       ],
     },
     drift: { fpsChange: -0.11, perfLimitUp: 9 },

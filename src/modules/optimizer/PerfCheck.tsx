@@ -20,6 +20,7 @@ const CPU_COLOR = "#e76624";
 const STUTTER_COLOR = "#fbbf24";
 const FRAME_COLOR = "#a1a1aa";
 const SCAN_COLOR = "#38bdf8";
+const WAIT_COLOR = "#c4b5fd";
 const MIN_S = 120;
 const GOOD_S = 300;
 
@@ -615,12 +616,17 @@ function commonSign(moments: BlackBox["moments"]): { sign: string; n: number } |
   return best;
 }
 
+const SLOW_FRAME = { card_busy: "Card busy", card_waited: "Card waiting", held: "Held back", unclear: "Unclear" } as const;
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
 /** The worst stutter seconds, next to what was usual. Describes, doesn't diagnose. */
 function StutterMoments({ bb }: { bb: BlackBox }) {
   const [open, setOpen] = useState(false);
   const rows = READING_ROWS.filter(([k]) => bb.usual[k] != null || bb.moments.some((m) => m.at[k] != null));
   const cell = (v: number | null | undefined, f: (v: number) => string) => (v == null ? "–" : f(v));
   const common = commonSign(bb.moments);
+  const kinds = bb.moments.some((m) => m.slowFrame);
+  const waits = bb.moments.some((m) => m.waitMs != null);
   return (
     <div>
       <Disclosure open={open} onToggle={() => setOpen((o) => !o)} title="Around the worst stutters" />
@@ -668,6 +674,28 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
                     </td>
                   ))}
                 </tr>
+                {kinds && (
+                  <tr>
+                    <td className="pr-4 whitespace-nowrap text-zinc-500">Slowest frame was</td>
+                    <td className="pr-4 text-right">–</td>
+                    {bb.moments.map((m) => (
+                      <td key={m.t} className="pr-4 text-right whitespace-nowrap">
+                        {m.slowFrame ? SLOW_FRAME[m.slowFrame] : "–"}
+                      </td>
+                    ))}
+                  </tr>
+                )}
+                {waits && (
+                  <tr>
+                    <td className="pr-4 whitespace-nowrap text-zinc-500">Around a wait for game data</td>
+                    <td className="pr-4 text-right">–</td>
+                    {bb.moments.map((m) => (
+                      <td key={m.t} className="pr-4 text-right whitespace-nowrap">
+                        {m.waitMs != null ? `Yes, ${seconds(m.waitMs)} wait` : "–"}
+                      </td>
+                    ))}
+                  </tr>
+                )}
                 {rows.map(([k, label, f]) => (
                   <tr key={k}>
                     <td className="pr-4 whitespace-nowrap text-zinc-500">{label}</td>
@@ -709,6 +737,19 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
               </tbody>
             </table>
           </div>
+          {kinds && (
+            <p className="text-small text-zinc-500">
+              Card busy: the graphics card worked most of the frame. Card waiting: the card sat idle, waiting on the game.
+              Held back: the frame was ready but waited to be shown, for example by V-Sync, a frame cap or a full queue.
+              Freezes longer than 0.65 s aren't split.
+            </p>
+          )}
+          {waits && (
+            <p className="text-small text-zinc-500">
+              The game's connections also went quiet then: no data arrived for a while. FX saw both within about a
+              second; it can't tell which came first or whether one caused the other.
+            </p>
+          )}
         </Collapse>
     </div>
   );
@@ -1041,6 +1082,7 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
   }
   const marks = points.filter((p) => (p.stutters ?? 0) > 0 && p.worstMs != null);
   const scans = points.filter((p) => (p.scans ?? 0) > 0);
+  const waits = points.filter((p) => p.wait);
   const grid = [0, Math.round(yMax / 2), yMax];
 
 
@@ -1058,6 +1100,11 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
             <span className="h-2 w-0.5 rounded-full" style={{ background: SCAN_COLOR }} /> Wi-Fi searching for networks
           </span>
         )}
+        {waits.length > 0 && (
+          <span className="flex items-center gap-1.5">
+            <span className="h-2 w-0.5 rounded-full" style={{ background: WAIT_COLOR }} /> Waiting for game data
+          </span>
+        )}
       </div>
       <div className="relative">
         <svg
@@ -1065,12 +1112,15 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full touch-none select-none"
           role="img"
-          aria-label={`Slowest frame time over the session, with stutters${scans.length > 0 ? " and Wi-Fi searches" : ""} marked`}
+          aria-label={`Slowest frame time over the session, with stutters${scans.length > 0 ? ", Wi-Fi searches" : ""}${waits.length > 0 ? ", waits for game data" : ""} marked`}
         >
           <ChartAxes W={W} H={H} pad={pad} tMax={tMax} x={x} y={y} grid={grid} unit=" ms" />
           <DrawnPath d={d} stroke={FRAME_COLOR} />
           {scans.map((p) => (
             <line key={`s${p.t}`} x1={x(p.t)} x2={x(p.t)} y1={H - pad.b - 8} y2={H - pad.b} stroke={SCAN_COLOR} strokeWidth={2} strokeLinecap="round" />
+          ))}
+          {waits.map((p) => (
+            <line key={`w${p.t}`} x1={x(p.t)} x2={x(p.t)} y1={pad.t} y2={pad.t + 8} stroke={WAIT_COLOR} strokeWidth={2} strokeLinecap="round" />
           ))}
           {marks.map((p) => (
             <circle key={p.t} cx={x(p.t)} cy={y(p.worstMs!)} r={4} fill={STUTTER_COLOR} stroke="#141417" strokeWidth={2} />
@@ -1084,6 +1134,7 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
             {hp.worstMs != null && <div className="text-zinc-100">Slowest frame {hp.worstMs} ms</div>}
             {(hp.stutters ?? 0) > 0 && <div style={{ color: STUTTER_COLOR }}>{hp.stutters} stutter{hp.stutters === 1 ? "" : "s"}</div>}
             {(hp.scans ?? 0) > 0 && <div style={{ color: SCAN_COLOR }}>Wi-Fi searched for networks</div>}
+            {hp.wait && <div style={{ color: WAIT_COLOR }}>Around a wait for game data</div>}
             {!hp.counted && <div className="text-zinc-500">Not counted</div>}
           </ChartTip>
         )}

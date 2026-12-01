@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::{frames, Sample};
+use super::{frames, wait_at, Sample, Wait};
 
 /// At most this many stutter moments per report.
 pub const MAX_MOMENTS: usize = 5;
@@ -54,6 +54,13 @@ pub struct Moment {
     /// What stood out in that second (see `signs`). May be a coincidence.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub signs: Vec<String>,
+    /// What that second's slowest frame was waiting on, when PresentMon said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slow_frame: Option<frames::FrameKind>,
+    /// The stutter happened during a wait for game data this long (ms). Only
+    /// when such waits were rare this session. Seen together; not a cause.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -159,7 +166,8 @@ pub(super) fn median(mut v: Vec<f32>) -> Option<f32> {
 /// `stutters` is per sample (same indexes as `samples`); only `counted`
 /// samples are considered. None when no counted second had a stutter.
 /// `real_vram`: the game's graphics card has its own memory.
-pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32], real_vram: bool) -> Option<BlackBox> {
+/// `waits`: the session's rare waits for game data (empty when routine).
+pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32], real_vram: bool, waits: &[Wait]) -> Option<BlackBox> {
     let worst = |s: &Sample| s.frames.iter().max().map(|&w| w as f32 / frames::UNIT);
     let mut cands: Vec<(usize, f32)> = (0..samples.len())
         .filter(|i| counted.contains(i) && stutters.get(*i).copied().unwrap_or(0) > 0)
@@ -217,6 +225,8 @@ pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32],
                 top_program_cpu: s.top_bg.as_ref().map(|(_, c)| *c),
                 wifi_scan,
                 signs: signs(s, &all, real_vram, wifi_scan),
+                slow_frame: s.pres.slowest.and_then(|(_, k)| k),
+                wait_ms: wait_at(waits, s.t),
             }
         })
         .collect();
@@ -247,7 +257,7 @@ mod tests {
         }
         samples[30].top_bg = Some(("updater.exe".into(), 12.5));
         let counted: HashSet<usize> = (0..60).collect();
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         let ts: Vec<u32> = bb.moments.iter().map(|m| m.t).collect();
         assert_eq!(ts, vec![10, 20, 30, 40], "t=11 merges into t=10, sorted by time");
         assert_eq!(bb.moments[0].worst_ms, 80.0);
@@ -261,10 +271,10 @@ mod tests {
         let samples: Vec<Sample> = (0..100).map(|t| smp(t as f32, 30.0 + t as f32, 1.0)).collect();
         let stutters = vec![1u32; 100];
         let counted: HashSet<usize> = (0..50).collect();
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         assert_eq!(bb.moments.len(), MAX_MOMENTS);
         assert!(bb.moments.iter().all(|m| m.t < 50));
-        assert!(black_box(&samples, &counted, &[0; 100], true).is_none());
+        assert!(black_box(&samples, &counted, &[0; 100], true, &[]).is_none());
     }
 
     #[test]
@@ -285,7 +295,7 @@ mod tests {
         samples[25] = smp(25.0, 90.0, 2.0);
         stutters[25] = 1;
         let counted: HashSet<usize> = (0..30).collect();
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         let scans: Vec<Option<bool>> = bb.moments.iter().map(|m| m.wifi_scan).collect();
         assert_eq!(scans, vec![Some(true), Some(false), None]);
         assert_eq!(bb.moments[0].at.wifi_signal, Some(-75.0));
@@ -350,7 +360,7 @@ mod tests {
                 .iter()
                 .map(|&t| {
                     let one: Vec<u32> = (0..100).map(|i| if i == t { 1 } else { 0 }).collect();
-                    black_box(&samples, &counted, &one, real).unwrap().moments[0].signs.clone()
+                    black_box(&samples, &counted, &one, real, &[]).unwrap().moments[0].signs.clone()
                 })
                 .collect()
         };
@@ -370,7 +380,7 @@ mod tests {
         // Page reads 5x usual and over the floor are.
         let (samples, stutters) = session(60, &[(30, &|s| s.thread = Some(100.0)), (45, &|s| s.hard_faults = Some(2000.0))], &|s| s.thread = Some(98.0));
         let counted: HashSet<usize> = (0..60).collect();
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         assert!(bb.moments[0].signs.is_empty());
         assert_eq!(bb.moments[1].signs, ["Loading from disk"]);
 
@@ -378,21 +388,21 @@ mod tests {
         let wifi = |retry: f32, scans: u32| Some(Second { rssi: Some(-60), retry: Some(retry), scans });
         let (samples, stutters) = session(120, &[(10, &|s| s.wifi = wifi(40.0, 1))], &|s| s.wifi = wifi(3.0, 0));
         let counted: HashSet<usize> = (0..120).collect();
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         assert_eq!(bb.moments[0].signs, ["Wi-Fi searching for networks", "Wi-Fi resending data"]);
 
         // A search every 30 seconds: a fifth of all seconds are near one, so
         // it's routine here and not a sign.
         let (samples, stutters) = session(120, &[(45, &|_| {})], &|s| s.wifi = wifi(3.0, u32::from(s.t as usize % 30 == 15)));
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         assert_eq!(bb.moments[0].wifi_scan, Some(true));
         assert!(bb.moments[0].signs.is_empty());
         // Too few seconds on Wi-Fi to call searches routine: still a sign.
         let (samples, stutters) = session(120, &[(45, &|_| {})], &|s| s.wifi = (s.t >= 80.0).then_some(()).and(wifi(3.0, u32::from(s.t as usize == 45 || s.t as usize == 100))));
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         assert!(bb.moments[0].signs.is_empty(), "the stutter second has no Wi-Fi reading");
         let (samples, stutters) = session(120, &[(100, &|_| {})], &|s| s.wifi = (s.t >= 80.0).then_some(()).and(wifi(3.0, u32::from(s.t as usize == 100))));
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         assert_eq!(bb.moments[0].signs, ["Wi-Fi searching for networks"]);
     }
 
@@ -409,7 +419,7 @@ mod tests {
         };
         let (samples, stutters) = session(40, &[(20, &|s| hot(s, 2.0))], &|s| hot(s, 0.0));
         let counted: HashSet<usize> = (0..40).collect();
-        let bb = black_box(&samples, &counted, &stutters, true).unwrap();
+        let bb = black_box(&samples, &counted, &stutters, true, &[]).unwrap();
         assert!(bb.moments[0].signs.is_empty(), "{:?}", bb.moments[0].signs);
     }
 

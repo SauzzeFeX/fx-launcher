@@ -270,10 +270,18 @@ pub struct Point {
     /// Wi-Fi background scans that finished in this stretch.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub scans: u32,
+    /// A wait for game data covered part of this stretch (only when such
+    /// waits were rare this session; see `rare_waits`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wait: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn avg(v: impl Iterator<Item = f32>) -> Option<f32> {
@@ -286,7 +294,7 @@ fn avg(v: impl Iterator<Item = f32>) -> Option<f32> {
 }
 
 /// Averages the whole session into at most `max` points for the chart.
-pub fn downsample(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32], max: usize) -> Vec<Point> {
+pub fn downsample(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32], waits: &[Wait], max: usize) -> Vec<Point> {
     if samples.is_empty() || max == 0 {
         return Vec::new();
     }
@@ -308,6 +316,7 @@ pub fn downsample(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32]
                 worst_ms: all.iter().max().map(|&w| (w as f32 / frames::UNIT * 10.0).round() / 10.0),
                 stutters: stutters.get(ci * per..(ci * per + chunk.len()).min(stutters.len())).map_or(0, |s| s.iter().sum()),
                 scans: chunk.iter().filter_map(|s| s.wifi).map(|w| w.scans).sum(),
+                wait: chunk.iter().any(|s| in_wait(waits, s.t)),
             }
         })
         .collect()
@@ -589,6 +598,53 @@ fn scan_lift(samples: &[Sample], counted: &HashSet<usize>, stutter: &[u32]) -> f
 
 /// A wait for game data this long or longer counts as one (a first guess).
 const STALL_MS: u32 = 250;
+/// Waits are marked only when they covered less than this share of the
+/// counted seconds the network lane saw: a stutter would land in a routine
+/// wait by chance, so "happened during" would say nothing.
+const WAITS_RARE: f32 = 0.10;
+/// Counted seconds with the network lane needed to call waits rare.
+const WAITS_MIN_S: usize = 60;
+
+/// One wait for the game's incoming data: the seconds it spans (with a
+/// second of slack each side, as events come in batches) and its length.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wait {
+    pub from: f32,
+    pub to: f32,
+    pub ms: u32,
+}
+
+/// Every wait of STALL_MS or more. Each is reported in the second it ended
+/// and began `ms` earlier. Matched by each sample's time, so a skipped or
+/// late tick doesn't shift the spans.
+fn stalls(samples: &[Sample]) -> Vec<Wait> {
+    samples
+        .iter()
+        .filter_map(|s| s.net?.gap_ms.filter(|&g| g >= STALL_MS).map(|g| Wait { from: s.t - g as f32 / 1000.0 - 1.0, to: s.t + 1.0, ms: g }))
+        .collect()
+}
+
+/// Some wait covers time `t`.
+fn in_wait(waits: &[Wait], t: f32) -> bool {
+    waits.iter().any(|w| (w.from..=w.to).contains(&t))
+}
+
+/// The longest wait covering time `t`.
+pub fn wait_at(waits: &[Wait], t: f32) -> Option<u32> {
+    waits.iter().filter(|w| (w.from..=w.to).contains(&t)).map(|w| w.ms).max()
+}
+
+/// The session's waits, or none when they were routine or the network lane
+/// saw too little of the session to say.
+fn rare_waits(samples: &[Sample], counted: &HashSet<usize>) -> Vec<Wait> {
+    let all = stalls(samples);
+    let lane: Vec<f32> = samples.iter().enumerate().filter(|(i, s)| counted.contains(i) && s.net.is_some()).map(|(_, s)| s.t).collect();
+    if all.is_empty() || lane.len() < WAITS_MIN_S {
+        return Vec::new();
+    }
+    let covered = lane.iter().filter(|&&t| in_wait(&all, t)).count();
+    if covered as f32 / lane.len() as f32 >= WAITS_RARE { Vec::new() } else { all }
+}
 
 /// W3, shadow only (stored, not shown, nothing acts on it): while playing
 /// over Wi-Fi with the network lane on, how many Wi-Fi network searches
@@ -613,16 +669,11 @@ pub struct ScanShadow {
 /// skipped or late tick doesn't shift the spans. A wait in any second, counted
 /// or not, can cover a counted one next to it.
 fn scan_shadow(samples: &[Sample], counted: &HashSet<usize>) -> Option<ScanShadow> {
-    // A wait is reported in the second it ended and began `g` ms earlier;
-    // one second of slack each side, as events come in batches.
-    let stalls: Vec<(f32, f32)> = samples
-        .iter()
-        .filter_map(|s| s.net?.gap_ms.filter(|&g| g >= STALL_MS).map(|g| (s.t - g as f32 / 1000.0 - 1.0, s.t + 1.0)))
-        .collect();
+    let stalls = stalls(samples);
     let mut r = ScanShadow::default();
     for (_, s) in samples.iter().enumerate().filter(|(i, s)| counted.contains(i) && s.net.is_some()) {
         let Some(w) = s.wifi else { continue };
-        let covered = stalls.iter().any(|&(a, b)| (a..=b).contains(&s.t));
+        let covered = in_wait(&stalls, s.t);
         r.seconds += 1;
         r.stall_seconds += covered as u32;
         r.scans += w.scans;
@@ -643,6 +694,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
     };
     let runs: Vec<&[u16]> = samples.iter().map(|s| s.frames.as_slice()).collect();
     let stutter = frames::stutter_counts(&runs);
+    let waits = rare_waits(samples, &counted);
     let counted_frames: Vec<u16> = (0..samples.len()).filter(|i| counted.contains(i)).flat_map(|i| samples[i].frames.iter().copied()).collect();
     let fstats = frames::frame_stats(&counted_frames, (0..samples.len()).filter(|i| counted.contains(i)).map(|i| stutter[i]).sum());
 
@@ -923,10 +975,10 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         stats,
         findings,
         notes,
-        timeline: downsample(samples, &counted, &stutter, TIMELINE_POINTS),
+        timeline: downsample(samples, &counted, &stutter, &waits, TIMELINE_POINTS),
         frame_timing: ctx.frame_timing.clone(),
         fingerprint: ctx.fingerprint.clone(),
-        black_box: blackbox::black_box(samples, &counted, &stutter, real_vram),
+        black_box: blackbox::black_box(samples, &counted, &stutter, real_vram, &waits),
         frames_v: FRAMES_VERSION,
         auto: ctx.auto,
         addons: None,
@@ -1918,11 +1970,11 @@ mod tests {
     fn downsamples_to_limit() {
         let v: Vec<Sample> = (0..1000).map(|i| smp(i as f32, Some(50.0), Some(20.0), 10.0)).collect();
         let counted: HashSet<usize> = (0..1000).collect();
-        let pts = downsample(&v, &counted, &[], 240);
+        let pts = downsample(&v, &counted, &[], &[], 240);
         assert!(pts.len() <= 240 && pts.len() >= 200);
         assert_eq!(pts[0].gpu, Some(50));
         assert!(pts.iter().all(|p| p.counted));
-        assert!(downsample(&[], &counted, &[], 240).is_empty());
+        assert!(downsample(&[], &counted, &[], &[], 240).is_empty());
     }
 
     #[test]
@@ -2016,6 +2068,54 @@ mod tests {
         assert_eq!(s.wifi_signal, Some(-61.0));
         assert_eq!(s.wifi_retry, Some(5.0));
         assert_eq!(s.wifi_searches, Some(4));
+    }
+
+    /// Waits are marked on the chart and the moments only when rare, and
+    /// only with the network lane on for enough of the session.
+    #[test]
+    fn rare_waits_mark_points_and_moments() {
+        use crate::netlane::Second as Net;
+        let counted: HashSet<usize> = (0..120).collect();
+        let net = |gap: Option<u32>| Some(Net { rtt_ms: Some(40), resends: Some(0), gap_ms: gap });
+        let mut v: Vec<Sample> = (0..120).map(|i| Sample { net: net(Some(30)), ..smp(i as f32, Some(55.0), Some(50.0), 30.0) }).collect();
+        // One 800 ms wait that ended at 60: covers 58.2 through 61, so seconds 59 to 61.
+        v[60].net = net(Some(800));
+        let w = rare_waits(&v, &counted);
+        assert_eq!(w.len(), 1);
+        assert_eq!((wait_at(&w, 58.0), wait_at(&w, 59.0), wait_at(&w, 61.0), wait_at(&w, 62.0)), (None, Some(800), Some(800), None));
+        let pts = downsample(&v, &counted, &[], &w, 12);
+        assert_eq!(pts.iter().filter(|p| p.wait).map(|p| p.t).collect::<Vec<_>>(), vec![50, 60]);
+        // A stutter at 60 lands in it; the moment says so.
+        v[60].frames = vec![1000, 9000];
+        let mut st = vec![0u32; 120];
+        st[60] = 1;
+        let bb = blackbox::black_box(&v, &counted, &st, true, &w).unwrap();
+        assert_eq!(bb.moments[0].wait_ms, Some(800));
+        // Routine waits (one every 5 s covers well over 10% of seconds): none marked.
+        let mut routine = v.clone();
+        for i in (0..120).step_by(5) {
+            routine[i].net = net(Some(400));
+        }
+        assert!(rare_waits(&routine, &counted).is_empty());
+        // Too little of the session with the lane: none.
+        let short: HashSet<usize> = (0..50).collect();
+        assert!(rare_waits(&v, &short).is_empty());
+        // Without the lane: none.
+        let off: Vec<Sample> = v.iter().map(|s| Sample { net: None, ..s.clone() }).collect();
+        assert!(rare_waits(&off, &counted).is_empty());
+    }
+
+    /// Reports stored before slow-frame kinds and waits still load, and the
+    /// new fields stay out of the JSON when empty.
+    #[test]
+    fn old_points_and_moments_still_load() {
+        let p: Point = serde_json::from_value(serde_json::json!({"t": 10, "gpu": null, "thread": null, "cpu": null, "counted": true})).unwrap();
+        assert!(!p.wait);
+        assert!(serde_json::to_value(&p).unwrap().get("wait").is_none());
+        let m: blackbox::Moment = serde_json::from_value(serde_json::json!({"t": 50, "stutters": 3, "worstMs": 88.0})).unwrap();
+        assert_eq!((m.slow_frame, m.wait_ms), (None, None));
+        let j = serde_json::to_value(&m).unwrap();
+        assert!(j.get("slowFrame").is_none() && j.get("waitMs").is_none());
     }
 
     #[test]

@@ -164,6 +164,38 @@ pub const GPU_LIMIT_SHARE: f32 = 0.9;
 pub const GPU_IDLE_SHARE: f32 = 0.25;
 pub const HELD_SHARE: f32 = 0.25;
 
+/// What one frame's time went to, by the same rules as the session shares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameKind {
+    /// The graphics card was busy for most of the frame.
+    CardBusy,
+    /// The card sat idle waiting on the game (its work or its own cap).
+    CardWaited,
+    /// The game was held back handing the frame over (V-Sync, a cap, a full queue).
+    Held,
+    /// None of those.
+    Unclear,
+}
+
+impl FrameKind {
+    /// None when PresentMon didn't give the columns to tell.
+    fn of(f: &Frame) -> Option<FrameKind> {
+        let b = f.gpu_busy?;
+        if b >= f.ms * GPU_LIMIT_SHARE {
+            return Some(FrameKind::CardBusy);
+        }
+        let (w, c) = (f.gpu_wait?, f.cpu_wait?);
+        Some(if c >= f.ms * HELD_SHARE {
+            FrameKind::Held
+        } else if w >= f.ms * GPU_IDLE_SHARE {
+            FrameKind::CardWaited
+        } else {
+            FrameKind::Unclear
+        })
+    }
+}
+
 /// Per-second summary of the extra PresentMon columns for the main swap chain.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Presented {
@@ -188,6 +220,8 @@ pub struct Presented {
     /// Per-frame latency and animation error, in 1/100 ms.
     pub latency: Vec<u16>,
     pub anim_error: Vec<u16>,
+    /// The slowest frame (ms) and what its time went to, when known.
+    pub slowest: Option<(f32, Option<FrameKind>)>,
 }
 
 /// Milliseconds to the stored 1/100 ms, or None past what's stored.
@@ -204,15 +238,17 @@ impl Presented {
             }
         }
         // Frames where the card was busy most of the frame are counted above, not here.
-        if let (Some(b), Some(w), Some(c)) = (f.gpu_busy, f.gpu_wait, f.cpu_wait) {
+        let kind = FrameKind::of(f);
+        if f.gpu_wait.is_some() && f.cpu_wait.is_some() && f.gpu_busy.is_some() {
             self.split_known += 1;
-            if b < f.ms * GPU_LIMIT_SHARE {
-                if c >= f.ms * HELD_SHARE {
-                    self.held += 1;
-                } else if w >= f.ms * GPU_IDLE_SHARE {
-                    self.card_waited += 1;
-                }
+            match kind {
+                Some(FrameKind::Held) => self.held += 1,
+                Some(FrameKind::CardWaited) => self.card_waited += 1,
+                _ => {}
             }
+        }
+        if self.slowest.is_none_or(|(ms, _)| f.ms > ms) {
+            self.slowest = Some((f.ms, kind));
         }
         if let Some(d) = f.displayed {
             self.shown_known += 1;
@@ -250,6 +286,11 @@ impl Presented {
         }
         self.latency.extend_from_slice(&o.latency);
         self.anim_error.extend_from_slice(&o.anim_error);
+        if let Some((ms, k)) = o.slowest {
+            if self.slowest.is_none_or(|(m, _)| ms > m) {
+                self.slowest = Some((ms, k));
+            }
+        }
     }
 }
 
@@ -868,6 +909,27 @@ mod tests {
         assert_eq!((f.gpu_wait, f.cpu_wait), (None, None));
     }
 
+    /// The slowest frame keeps its own kind; one without the columns has none.
+    #[test]
+    fn slowest_frame_and_its_kind() {
+        let mut p = Presented::default();
+        p.add(&Frame { ms: 8.0, gpu_busy: Some(7.9), gpu_wait: Some(0.0), cpu_wait: Some(0.0), ..Default::default() });
+        p.add(&Frame { ms: 90.0, gpu_busy: Some(5.0), gpu_wait: Some(80.0), cpu_wait: Some(1.0), ..Default::default() });
+        p.add(&Frame { ms: 30.0, gpu_busy: Some(5.0), gpu_wait: Some(1.0), cpu_wait: Some(20.0), ..Default::default() });
+        assert_eq!(p.slowest, Some((90.0, Some(FrameKind::CardWaited))));
+        let mut q = Presented::default();
+        q.add(&Frame { ms: 120.0, ..Default::default() });
+        q.add(&Frame { ms: 40.0, gpu_busy: Some(5.0), gpu_wait: Some(1.0), cpu_wait: Some(30.0), ..Default::default() });
+        assert_eq!(q.slowest, Some((120.0, None)));
+        let mut m = q.clone();
+        m.merge(&p);
+        assert_eq!(m.slowest, Some((120.0, None)), "merge keeps the slower");
+        p.merge(&q);
+        assert_eq!(p.slowest, Some((120.0, None)));
+        assert_eq!(FrameKind::of(&Frame { ms: 30.0, gpu_busy: Some(5.0), gpu_wait: Some(1.0), cpu_wait: Some(20.0), ..Default::default() }), Some(FrameKind::Held));
+        assert_eq!(FrameKind::of(&Frame { ms: 30.0, gpu_busy: Some(15.0), gpu_wait: Some(1.0), cpu_wait: Some(2.0), ..Default::default() }), Some(FrameKind::Unclear));
+    }
+
     /// Each 10 ms frame lands in one bucket at most: card busy most of the
     /// frame (counted as GPU-limited, even when also held back), card idle
     /// waiting on the game, or game held back in Present.
@@ -889,6 +951,8 @@ mod tests {
         }
         let s = presentation(&p).unwrap();
         assert_eq!((s.card_waited_share, s.held_share), (Some(0.25), Some(0.25)));
+        // All 10 ms: the first frame seen stays the slowest.
+        assert_eq!(p.slowest, Some((10.0, Some(FrameKind::CardBusy))));
         // Too few frames with all three columns: no shares.
         let mut few = Presented::default();
         for _ in 0..400 {
