@@ -84,6 +84,8 @@ function special(cmd: string, args: Record<string, unknown>): { value: unknown }
     case "dock_patch":
     case "dock_focus":
     case "show_main_window":
+    case "health_apply_fix":
+    case "health_undo_fix":
       return { value: null };
     case "plugin:app|name":
       return { value: "FX Launcher" };
@@ -136,8 +138,8 @@ async function main() {
   pinClock(fixtures.NOW);
 
   // Same imports and order as main.tsx.
-  const [{ MotionConfig }, { emit }, { default: App }, { default: DockApp }, { useStore }] = await Promise.all([
-    import("motion/react"),
+  const [{ MotionRoot }, { emit }, { default: App }, { default: DockApp }, { useStore }] = await Promise.all([
+    import("../lib/motionOn"),
     import("@tauri-apps/api/event"),
     import("../App"),
     import("../dock/DockApp"),
@@ -145,14 +147,11 @@ async function main() {
   ]);
   await import("../index.css");
 
-  function Root() {
-    const reduced = useStore((s) => s.settings.reducedMotion);
-    return (
-      <MotionConfig reducedMotion={reduced ? "always" : "user"}>
-        <App />
-      </MotionConfig>
-    );
-  }
+  const Root = () => (
+    <MotionRoot>
+      <App />
+    </MotionRoot>
+  );
 
   if (!isDock) useStore.getState().set({ view: view as View, perfOpen: report ? Number(report) : null });
   const Top: ComponentType = isDock ? DockApp : Root;
@@ -183,7 +182,7 @@ async function main() {
   console.info(`[gallery] status ${JSON.stringify({ marker: MARKER, state, unmocked, errors })}`);
 }
 
-/** The PC page keeps its tab and health report in component state, so click through it. */
+/** Reach the PC page's tab and health check by clicking through it, the way a person would. */
 async function drivePcPage(state: GalleryState) {
   const tabBtn = (id: string) => document.getElementById(`pc-tab-${id}`);
   const wantsReport = fx!.autoCheck && (tab === "health" || tab === "network" || (!tab && !report && state !== "live"));

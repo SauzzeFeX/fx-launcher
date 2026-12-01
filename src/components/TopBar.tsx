@@ -14,6 +14,8 @@ export default function TopBar() {
   const runScan = useStore((s) => s.runScan);
   const view = useStore((s) => s.view);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Scan PC and Add act on the library, so they show only there; search works from anywhere.
+  const onLibrary = view !== "settings" && !view.startsWith("module:");
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -50,7 +52,7 @@ export default function TopBar() {
         )}
       </div>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className={`ml-auto flex items-center gap-2 ${onLibrary ? "" : "hidden"}`}>
         <button className="btn relative h-10" onClick={onScanClick} disabled={scanning}>
           <Radar size={15} className={scanning ? "animate-spin [animation-duration:2s]" : ""} />
           {scanning ? "Scanning…" : hasNew ? "Review Finds" : "Scan PC"}

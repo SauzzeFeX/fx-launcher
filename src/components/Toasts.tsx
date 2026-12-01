@@ -21,7 +21,7 @@ export default function Toasts() {
           >
             <span className="mt-0.5">
               {t.tone === "error" ? (
-                <TriangleAlert size={16} className="text-red-400" />
+                <TriangleAlert size={16} className="text-rose-400" />
               ) : t.tone === "success" ? (
                 <CheckCircle2 size={16} className="text-emerald-400" />
               ) : (

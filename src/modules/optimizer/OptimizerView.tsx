@@ -19,7 +19,7 @@ import {
 import { Collapse, Disclosure, LoadError, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
 import { api, errorText, type Compat, type CommandOutput, type HealthCheck, type HealthReport, type OptimizerConfig, type PerfReport } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
-import { useStore } from "../../lib/store";
+import { useStore, type PcTab } from "../../lib/store";
 import Changes from "./Changes";
 import PerfCheck from "./PerfCheck";
 
@@ -29,7 +29,7 @@ import PerfCheck from "./PerfCheck";
  * Tabs: PC health, game sessions (PerfCheck.tsx), changes (Changes.tsx), network.
  */
 
-type Tab = "health" | "sessions" | "changes" | "network";
+type Tab = PcTab;
 const TABS = [
   { id: "health", label: "PC health" },
   { id: "sessions", label: "Game sessions" },
@@ -48,6 +48,7 @@ const STEPS = [
 
 export default function OptimizerView() {
   const toast = useStore((s) => s.toast);
+  const set = useStore((s) => s.set);
   const items = useStore((s) => s.items);
   const updateItem = useStore((s) => s.updateItem);
   const perfRunning = useStore((s) => s.perfLive !== null);
@@ -59,17 +60,24 @@ export default function OptimizerView() {
       ? "Finish the bottleneck check first, so this check doesn't disturb its readings."
       : null;
   const perfOpen = useStore((s) => s.perfOpen);
-  // Open on the sessions while one is measured or a finished one is waiting to open.
-  const [tab, setTab] = useState<Tab>(() => (perfRunning || perfOpen != null ? "sessions" : "health"));
+  // The tab you last picked; before that, the sessions while one is measured or a finished one is waiting to open.
+  const [firstTab] = useState<Tab>(() => (perfRunning || perfOpen != null ? "sessions" : "health"));
+  const tab = useStore((s) => s.pcTab) ?? firstTab;
+  const setTab = (t: Tab) => set({ pcTab: t });
   useEffect(() => {
-    if (perfOpen != null) setTab("sessions");
-  }, [perfOpen]);
+    if (perfOpen != null) set({ pcTab: "sessions" });
+  }, [perfOpen, set]);
   const [config, setConfig] = useState<OptimizerConfig | null>(null);
   const [compat, setCompat] = useState<Record<number, Compat>>({});
-  const [report, setReport] = useState<HealthReport | null>(null);
-  const [scanning, setScanning] = useState(false);
+  // Kept in the store, so the last check is still there when you come back to the page.
+  const report = useStore((s) => s.healthReport);
+  const setReport = (r: HealthReport | null) => set({ healthReport: r });
+  const scanning = useStore((s) => s.healthScanning);
+  const setScanning = (v: boolean) => set({ healthScanning: v });
   const [step, setStep] = useState(0);
   const [busyFix, setBusyFix] = useState<string | null>(null);
+  // Cards fade in one by one after a check, not again on every return to the tab.
+  const [stagger, setStagger] = useState(false);
   // The card as it was before we fixed it, so Undo can put it back.
   const originals = useRef(new Map<string, HealthCheck>());
 
@@ -95,10 +103,12 @@ export default function OptimizerView() {
   };
 
   const runCheck = async () => {
+    if (useStore.getState().healthScanning) return;
     setScanning(true);
     try {
       originals.current.clear();
       setReport(await api.healthScan());
+      setStagger(true);
     } catch (e) {
       toast(`The check didn't finish: ${errorText(e)}`, "error");
     } finally {
@@ -106,8 +116,19 @@ export default function OptimizerView() {
     }
   };
 
-  const replace = (id: string, next: HealthCheck) =>
-    setReport((r) => (r ? { ...r, checks: r.checks.map((c) => (c.id === id ? next : c)) } : r));
+  // "Check my PC" from the palette. While a game is measured, the tab says why it can't run.
+  // Read from the store, not this render, so the request runs once even when effects run twice (dev).
+  const checkNow = useStore((s) => s.pcCheckNow);
+  useEffect(() => {
+    if (!useStore.getState().pcCheckNow) return;
+    set({ pcCheckNow: false });
+    if (!perfRunning) runCheck();
+  }, [checkNow]);
+
+  const replace = (id: string, next: HealthCheck) => {
+    const r = useStore.getState().healthReport;
+    if (r) setReport({ ...r, checks: r.checks.map((c) => (c.id === id ? next : c)) });
+  };
 
   const applyFix = async (c: HealthCheck) => {
     if (!c.fix) return;
@@ -116,7 +137,7 @@ export default function OptimizerView() {
       await api.healthApplyFix(c.fix.target);
       if (!originals.current.has(c.id)) originals.current.set(c.id, c);
       replace(c.id, { ...c, status: "good", value: "Fixed", why: "Done. You can undo this at any time.", fix: null, undo: c.fix.target, steps: [] });
-      toast(`${c.fix.label}: done`, "success");
+      toast(`${c.fix.label}: done`, "success", { label: "See in Changes", run: () => set({ view: "module:optimizer", pcTab: "changes" }) });
     } catch (e) {
       toast(`Couldn't change that: ${errorText(e)}`, "error");
     } finally {
@@ -181,7 +202,10 @@ export default function OptimizerView() {
         </p>
       </div>
 
-      <Tabs name="pc" tabs={TABS} value={tab} onChange={setTab} label="PC health sections" className="mb-6" />
+      <Tabs name="pc" tabs={TABS} value={tab} onChange={(t) => {
+          setTab(t);
+          setStagger(false);
+        }} label="PC health sections" className="mb-6" />
 
       <div {...tabPanel("pc", tab)} className="grid max-w-3xl gap-8">
         {tab === "sessions" && <PerfCheck healthBusy={scanning} />}
@@ -190,9 +214,7 @@ export default function OptimizerView() {
           <NetworkPanel
             check={report?.checks.find((c) => c.id === "network") ?? null}
             scanning={scanning}
-            onCheck={runCheck}
-            checkDisabled={scanning || perfRunning}
-            checkBlocked={checkBlocked}
+            onOpenHealth={() => setTab("health")}
             handlers={{ busy: busyFix, onFix: applyFix, onUndo: undoFix, onLink: openLink }}
             config={config}
             persist={persist}
@@ -246,13 +268,13 @@ export default function OptimizerView() {
             {report && (
               <>
                 {groups.attention.length > 0 && (
-                  <CheckGroup title="Needs attention" checks={groups.attention} busy={busyFix} onFix={applyFix} onUndo={undoFix} onLink={openLink} />
+                  <CheckGroup title="Needs attention" checks={groups.attention} stagger={stagger} busy={busyFix} onFix={applyFix} onUndo={undoFix} onLink={openLink} />
                 )}
                 {groups.tips.length > 0 && (
-                  <CheckGroup title="Good to know" checks={groups.tips} busy={busyFix} onFix={applyFix} onUndo={undoFix} onLink={openLink} />
+                  <CheckGroup title="Good to know" checks={groups.tips} stagger={stagger} busy={busyFix} onFix={applyFix} onUndo={undoFix} onLink={openLink} />
                 )}
                 {groups.good.length > 0 && (
-                  <CheckGroup title="Looking good" checks={groups.good} busy={busyFix} onFix={applyFix} onUndo={undoFix} onLink={openLink} collapsed />
+                  <CheckGroup title="Looking good" checks={groups.good} stagger={stagger} busy={busyFix} onFix={applyFix} onUndo={undoFix} onLink={openLink} collapsed />
                 )}
               </>
             )}
@@ -276,12 +298,11 @@ export default function OptimizerView() {
                 <div className="divide-y divide-white/[0.04] rounded-xl bg-white/[0.03] inner-line">
                   {games.map((g) => (
                     <div key={g.id} className="flex items-center gap-3 px-4 py-2.5">
-                      <span className="flex-1 truncate text-body text-zinc-200">{g.name}</span>
-                      {compat[g.id]?.policy === "strict" && (
-                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cap text-zinc-400" title={compat[g.id].reason}>
-                          Commands off
-                        </span>
-                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-body text-zinc-200">{g.name}</span>
+                        {compat[g.id]?.policy === "strict" && <span className="block text-cap text-zinc-500">{compat[g.id].reason}</span>}
+                      </span>
+                      {compat[g.id]?.policy === "strict" && <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-cap text-zinc-400">Commands off</span>}
                       <span className="text-cap text-zinc-500">{g.kind === "game" ? "Game" : "App"}</span>
                       <Switch checked={g.optimizeOnLaunch} label={`Boost ${g.name} on launch`} onChange={(v) => updateItem(g.id, { optimizeOnLaunch: v })} />
                     </div>
@@ -305,18 +326,14 @@ const signalWord = (dbm: number) => (dbm >= -60 ? "strong" : dbm >= -70 ? "fair"
 function NetworkPanel({
   check,
   scanning,
-  onCheck,
-  checkDisabled,
-  checkBlocked,
+  onOpenHealth,
   handlers,
   config,
   persist,
 }: {
   check: HealthCheck | null;
   scanning: boolean;
-  onCheck: () => void;
-  checkDisabled: boolean;
-  checkBlocked: string | null;
+  onOpenHealth: () => void;
   handlers: CardHandlers;
   config: OptimizerConfig | null;
   persist: (next: OptimizerConfig) => void;
@@ -353,11 +370,18 @@ function NetworkPanel({
           <CheckCard c={check} index={0} {...handlers} />
         ) : (
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.03] px-4 py-3 inner-line">
-            <span className="min-w-0 flex-1 text-body text-zinc-400">Check your PC to see whether it uses a cable or Wi-Fi, and how strong the signal is.</span>
-            <button className="btn !py-1 text-small" onClick={onCheck} disabled={checkDisabled}>
-              {scanning ? <Loader2 size={13} className="animate-spin" /> : <Stethoscope size={13} />} {scanning ? "Checking…" : "Check my PC"}
-            </button>
-            {!scanning && checkBlocked && <p className="basis-full text-small text-zinc-400">{checkBlocked}</p>}
+            <span className="min-w-0 flex-1 text-body text-zinc-400">
+              {scanning
+                ? "Checking your PC…"
+                : "Check my PC, on the PC health tab, shows whether this PC uses a cable or Wi-Fi, and how strong the signal is."}
+            </span>
+            {scanning ? (
+              <Loader2 size={15} className="animate-spin text-zinc-400" />
+            ) : (
+              <button className="btn !py-1 text-small" onClick={onOpenHealth}>
+                <Stethoscope size={13} /> Go to PC health
+              </button>
+            )}
           </div>
         )}
       </Section>
@@ -427,6 +451,7 @@ type CardHandlers = {
   onFix: (c: HealthCheck) => void;
   onUndo: (c: HealthCheck) => void;
   onLink: (target: string) => void;
+  stagger?: boolean;
 };
 
 function CheckGroup({ title, checks, collapsed, ...h }: { title: string; checks: HealthCheck[]; collapsed?: boolean } & CardHandlers) {
@@ -450,14 +475,14 @@ function StatusIcon({ status }: { status: HealthCheck["status"] }) {
   return <Info size={17} className="mt-0.5 shrink-0 text-sky-300" />;
 }
 
-function CheckCard({ c, index, busy, onFix, onUndo, onLink }: { c: HealthCheck; index: number } & CardHandlers) {
+function CheckCard({ c, index, busy, onFix, onUndo, onLink, stagger }: { c: HealthCheck; index: number } & CardHandlers) {
   const [showSteps, setShowSteps] = useState(false);
   const working = busy === c.id;
   const locked = busy !== null; // one change at a time
   const hasActions = c.fix || c.undo || c.link || c.steps.length > 0;
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
+      initial={stagger ? { opacity: 0, y: 6 } : false}
       animate={{ opacity: 1, y: 0, transition: { delay: Math.min(index, 10) * 0.03 } }}
       className="flex items-start gap-3 rounded-xl bg-white/[0.03] px-4 py-3 inner-line"
     >

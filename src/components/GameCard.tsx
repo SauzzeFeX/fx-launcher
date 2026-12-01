@@ -6,6 +6,7 @@ import { fileUrl, type Item } from "../lib/api";
 import { formatPlaytime } from "../lib/format";
 import { accentFor } from "../lib/color";
 import { useStore } from "../lib/store";
+import { useMotionOn } from "../lib/motionOn";
 import { launch, openStore, storeName, toggleFavorite } from "../lib/actions";
 import { currentVariant, hasPicker, pendingUpdate } from "./GameVersions";
 import { glide } from "../lib/motion";
@@ -15,7 +16,7 @@ const tiltSpring = { stiffness: 260, damping: 22, mass: 0.6 };
 
 // forwardRef: AnimatePresence mode="popLayout" measures the exiting card via its ref.
 const GameCard = forwardRef<HTMLDivElement, { item: Item }>(function GameCard({ item }, outerRef) {
-  const perf = useStore((s) => s.settings.reducedMotion);
+  const perf = !useMotionOn();
   const state = useStore((s) => s.launch[item.id]);
   const set = useStore((s) => s.set);
   const showTitles = useStore((s) => s.settings.appearance.showCardTitles);

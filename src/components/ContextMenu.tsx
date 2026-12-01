@@ -113,10 +113,10 @@ function Entry({ icon, label, onClick, danger, disabled }: { icon: React.ReactNo
       disabled={disabled}
       onClick={onClick}
       className={`flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-body disabled:opacity-40 ${
-        danger ? "text-red-300 hover:bg-red-500/15" : "text-zinc-200 hover:bg-white/[0.07]"
+        danger ? "text-rose-300 hover:bg-rose-500/15" : "text-zinc-200 hover:bg-white/[0.07]"
       }`}
     >
-      <span className={danger ? "text-red-300" : "text-zinc-400"}>{icon}</span>
+      <span className={danger ? "text-rose-300" : "text-zinc-400"}>{icon}</span>
       {label}
     </button>
   );

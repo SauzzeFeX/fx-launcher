@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
-import { Chip, Collapse, Disclosure, Section, Select, Toggle } from "../../components/ui";
+import { Chip, Collapse, Disclosure, EYEBROW, LoadError, Section, Select, Toggle } from "../../components/ui";
 import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
 import { formatRelative, formatWhen } from "../../lib/format";
 import { useStore } from "../../lib/store";
@@ -53,8 +53,12 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
   const [proofs, setProofs] = useState<ProofResult[]>([]);
   const [baselines, setBaselines] = useState<Baseline[]>([]);
   const [wow, setWow] = useState<WowAddonStatus[]>([]);
-  const loadWow = () => api.wowAddonStatus().then(setWow).catch(() => {});
-  const loadProofs = () => api.proofResults().then(setProofs).catch(() => {});
+  // What failed to load, shown where it would have been.
+  const [errs, setErrs] = useState<Partial<Record<"reports" | "proofs" | "baselines" | "wow", string>>>({});
+  const load = <T,>(key: keyof typeof errs, p: Promise<T>, put: (v: T) => void) =>
+    p.then((v) => (put(v), setErrs((e) => ({ ...e, [key]: undefined })))).catch((e) => setErrs((x) => ({ ...x, [key]: errorText(e) })));
+  const loadWow = () => load("wow", api.wowAddonStatus(), setWow);
+  const loadProofs = () => load("proofs", api.proofResults(), setProofs);
 
   const games = useMemo(
     () =>
@@ -67,16 +71,13 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
   const chosen = pick ?? games[0]?.id ?? null;
 
   useEffect(() => {
-    api
-      .perfReports()
-      // A finished check opens via perfOpen (set by the perf-done handler),
-      // so a failed check never pops open an older, unrelated report.
-      .then(setReports)
-      .catch((e) => toast(`Couldn't load past checks: ${errorText(e)}`, "error"));
+    // A finished check opens via perfOpen (set by the perf-done handler),
+    // so a failed check never pops open an older, unrelated report.
+    load("reports", api.perfReports(), setReports);
     loadProofs();
-    api.perfBaselines().then(setBaselines).catch(() => {});
+    load("baselines", api.perfBaselines(), setBaselines);
     loadWow();
-  }, [version, toast]);
+  }, [version]);
 
   useEffect(() => {
     if (perfOpen != null) {
@@ -147,9 +148,14 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
         </div>
       )}
 
+      {errs.wow && <LoadError what="the WoW addon status" error={errs.wow} />}
       <WowAddons statuses={wow} reload={loadWow} />
 
+      {errs.baselines && <LoadError what="each game's normal range" error={errs.baselines} />}
       <NormalRange baselines={baselines} />
+
+      {errs.reports && <LoadError what="your measured sessions" error={errs.reports} />}
+      {errs.proofs && <LoadError what="whether your changes helped" error={errs.proofs} />}
 
       {shown.length > 0 && (
         <div className="grid gap-2">
@@ -232,11 +238,11 @@ function LiveCard({ live }: { live: PerfLive }) {
           <div>
             <div className="mb-1 flex justify-between text-small text-zinc-500">
               <span>Gameplay counted: {mmss(live.measuredS)}</span>
-              <span>Aim for 5 min+</span>
+              <span>Needs 2 min, 5 min+ is best</span>
             </div>
             <div className="relative h-1.5 overflow-hidden rounded-full bg-white/[0.06]" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
               <div className="h-full rounded-full bg-accent-400 transition-[width] duration-700" style={{ width: `${progress * 100}%` }} />
-              <div className="absolute top-0 h-full w-px bg-zinc-400/60" style={{ left: `${(MIN_S / GOOD_S) * 100}%` }} title="Minimum for a result" />
+              <div className="absolute top-0 h-full w-px bg-zinc-400/60" style={{ left: `${(MIN_S / GOOD_S) * 100}%` }} />
             </div>
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-body">
@@ -317,7 +323,9 @@ function ReportRow({
         <span className="w-24 text-right text-small text-zinc-500">{formatRelative(r.createdAt)}</span>
         <ChevronDown size={14} className={`text-zinc-500 transition-transform ${open ? "" : "-rotate-90"}`} />
       </button>
-      {open && <ReportView r={r} proofs={proofs} wow={wow} reloadWow={reloadWow} onDelete={onDelete} />}
+      <Collapse open={open}>
+        <ReportView r={r} proofs={proofs} wow={wow} reloadWow={reloadWow} onDelete={onDelete} />
+      </Collapse>
     </div>
   );
 }
@@ -372,7 +380,7 @@ function ReportView({
 
       {important.length > 0 && (
         <div className="grid gap-2">
-          <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Fix this first</div>
+          <div className={EYEBROW}>Fix this first</div>
           {important.map((f) => (
             <FindingCard key={f.id} f={f} />
           ))}
@@ -405,7 +413,7 @@ function ReportView({
 
       {other.length > 0 && (
         <div className="grid gap-2">
-          <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Also found</div>
+          <div className={EYEBROW}>Also found</div>
           {other.map((f) => (
             <FindingCard key={f.id} f={f} />
           ))}
@@ -426,7 +434,7 @@ function ReportView({
         <Collapse open={details} className="grid gap-3 pt-3">
             {r.verdict !== "too_short" && shareRows.length > 0 && (
               <div className="grid gap-1.5">
-                <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Share of your gameplay</div>
+                <div className={EYEBROW}>Share of your gameplay</div>
                 {shareRows.map(([label, v]) => (
                   <div key={label} className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-body">
                     <span className="truncate text-zinc-400">{label}</span>
@@ -663,10 +671,10 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
                   <td className="pr-4 align-top whitespace-nowrap text-zinc-500">Busiest other program</td>
                   <td className="pr-4 text-right align-top">–</td>
                   {bb.moments.map((m) => (
-                    <td key={m.t} className="pr-4 text-right align-top" title={m.topProgram ?? undefined}>
+                    <td key={m.t} className="pr-4 text-right align-top">
                       {m.topProgram ? (
                         <>
-                          <div className="ml-auto max-w-[8rem] truncate">{m.topProgram}</div>
+                          <div className="ml-auto max-w-[8rem] break-words">{m.topProgram}</div>
                           <div className="text-zinc-500">{(m.topProgramCpu ?? 0).toFixed(1)}%</div>
                         </>
                       ) : (
@@ -725,14 +733,69 @@ function FindingCard({ f }: { f: PerfFinding }) {
   );
 }
 
+// Axis labels: zinc-400, readable at 10px on the dark panel (zinc-500 was too faint).
+const AXIS_COLOR = "#a1a1aa";
+type Pad = { l: number; r: number; t: number; b: number };
+
+/** The two session charts' frame: grid lines labelled on the left, five time labels along the bottom. */
+function ChartAxes({ W, H, pad, tMax, x, y, grid, unit }: { W: number; H: number; pad: Pad; tMax: number; x: (t: number) => number; y: (v: number) => number; grid: number[]; unit: string }) {
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * tMax);
+  return (
+    <>
+      {grid.map((v) => (
+        <g key={v}>
+          <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
+          <text x={pad.l - 6} y={y(v) + 3.5} textAnchor="end" fontSize={10} fill={AXIS_COLOR}>
+            {v}
+            {unit}
+          </text>
+        </g>
+      ))}
+      {ticks.map((t) => (
+        <text key={t} x={x(t)} y={H - 6} textAnchor={t === 0 ? "start" : t === tMax ? "end" : "middle"} fontSize={10} fill={AXIS_COLOR}>
+          {tMax < 180 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}` : `${Math.round(t / 60)} min`}
+        </text>
+      ))}
+    </>
+  );
+}
+
+/** The session point nearest the pointer; spread `svg` onto the chart's <svg>. */
+function useChartHover(points: PerfPoint[], W: number, pad: Pad, tMax: number) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const onPointerMove = (e: React.PointerEvent) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const t = ((((e.clientX - r.left) / r.width) * W - pad.l) / (W - pad.l - pad.r)) * tMax;
+    let best = 0;
+    points.forEach((p, i) => {
+      if (Math.abs(p.t - t) < Math.abs(points[best].t - t)) best = i;
+    });
+    setHover(best);
+  };
+  return { hp: hover != null ? points[hover] : null, svg: { ref, onPointerMove, onPointerLeave: () => setHover(null) } };
+}
+
+/** The readout beside the hovered point; `at` is its position across the chart (0 to 1). */
+function ChartTip({ at, children }: { at: number; children: React.ReactNode }) {
+  return (
+    <div
+      className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-small shadow-lg inner-line"
+      style={{ left: `${at * 100}%`, transform: `translateX(${at > 0.5 ? "calc(-100% - 8px)" : "8px"})` }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** Graphics card load and busiest-thread load over the session (one 0-100% axis). */
 function Timeline({ points }: { points: PerfPoint[] }) {
   const W = 640;
   const H = 150;
   const pad = { l: 34, r: 12, t: 10, b: 22 };
-  const ref = useRef<SVGSVGElement>(null);
-  const [hover, setHover] = useState<number | null>(null);
   const tMax = Math.max(1, points[points.length - 1].t);
+  const { hp, svg } = useChartHover(points, W, pad, tMax);
   const x = (t: number) => pad.l + (t / tMax) * (W - pad.l - pad.r);
   const y = (v: number) => pad.t + (1 - v / 100) * (H - pad.t - pad.b);
 
@@ -764,24 +827,12 @@ function Timeline({ points }: { points: PerfPoint[] }) {
   const hasGpu = points.some((p) => p.gpu != null);
   const hasThread = points.some((p) => p.thread != null);
   const lastWith = (k: "gpu" | "thread") => [...points].reverse().find((p) => p[k] != null);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * tMax);
 
-  const onMove = (e: React.PointerEvent) => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    const t = (((e.clientX - r.left) / r.width) * W - pad.l) / (W - pad.l - pad.r) * tMax;
-    let best = 0;
-    points.forEach((p, i) => {
-      if (Math.abs(p.t - t) < Math.abs(points[best].t - t)) best = i;
-    });
-    setHover(best);
-  };
-  const hp = hover != null ? points[hover] : null;
 
   return (
     <div className="grid gap-1.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-zinc-400">
-        <span className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">During your game</span>
+        <span className={EYEBROW}>During your game</span>
         {hasGpu && (
           <span className="flex items-center gap-1.5">
             <span className="h-0.5 w-3 rounded" style={{ background: GPU_COLOR }} /> Graphics card
@@ -798,30 +849,16 @@ function Timeline({ points }: { points: PerfPoint[] }) {
       </div>
       <div className="relative">
         <svg
-          ref={ref}
+          {...svg}
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full touch-none select-none"
           role="img"
           aria-label="Graphics card and busiest processor thread load over the session"
-          onPointerMove={onMove}
-          onPointerLeave={() => setHover(null)}
         >
           {gaps.map(([a, b]) => (
             <rect key={a} x={x(a)} y={pad.t} width={Math.max(1, x(b) - x(a))} height={H - pad.t - pad.b} fill="rgba(255,255,255,0.05)" />
           ))}
-          {[0, 50, 100].map((v) => (
-            <g key={v}>
-              <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
-              <text x={pad.l - 6} y={y(v) + 3.5} textAnchor="end" fontSize={10} fill="#71717a">
-                {v}%
-              </text>
-            </g>
-          ))}
-          {ticks.map((t) => (
-            <text key={t} x={x(t)} y={H - 6} textAnchor={t === 0 ? "start" : t === tMax ? "end" : "middle"} fontSize={10} fill="#71717a">
-              {tMax < 180 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}` : `${Math.round(t / 60)} min`}
-            </text>
-          ))}
+          <ChartAxes W={W} H={H} pad={pad} tMax={tMax} x={x} y={y} grid={[0, 50, 100]} unit="%" />
           {hasGpu && <DrawnPath d={path("gpu")} stroke={GPU_COLOR} />}
           {hasThread && <DrawnPath d={path("thread")} stroke={CPU_COLOR} />}
           {hp && (
@@ -848,16 +885,13 @@ function Timeline({ points }: { points: PerfPoint[] }) {
             );
           })}
         {hp && (
-          <div
-            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-small shadow-lg inner-line"
-            style={{ left: `${(x(hp.t) / W) * 100}%`, transform: `translateX(${x(hp.t) > W / 2 ? "calc(-100% - 8px)" : "8px"})` }}
-          >
+          <ChartTip at={x(hp.t) / W}>
             <div className="text-zinc-400">{mmss(hp.t)}</div>
             {hp.gpu != null && <div className="text-zinc-100">Graphics card {hp.gpu}%</div>}
             {hp.thread != null && <div className="text-zinc-100">Busiest thread {hp.thread}%</div>}
             {hp.cpu != null && <div className="text-zinc-400">Whole processor {hp.cpu}%</div>}
             {!hp.counted && <div className="text-zinc-500">Not counted</div>}
-          </div>
+          </ChartTip>
         )}
       </div>
     </div>
@@ -866,25 +900,28 @@ function Timeline({ points }: { points: PerfPoint[] }) {
 
 /** The headline frame numbers: average FPS, the lows, and stutters. */
 function FrameRow({ f }: { f: FrameStats }) {
-  const tiles: [string, string, string][] = [
+  const tiles: [string, string, string, string?][] = [
     ["Average FPS", `${Math.round(f.avgFps)}`, `Typical frame ${f.medianMs.toFixed(1)} ms`],
     ["1% low", `${Math.round(f.low1Fps)}`, "FPS in the slowest 1% of frames"],
     ["0.1% low", `${Math.round(f.low01Fps)}`, "FPS in the slowest 0.1%"],
     [
       "Stutters",
       `${f.stutters}`,
+      `${f.stuttersPerMin.toFixed(1)} a minute`,
       f.over50PerMin != null && f.over100PerMin != null
-        ? `${f.stuttersPerMin.toFixed(1)} a minute · over 50 ms ${f.over50PerMin.toFixed(1)}, over 100 ms ${f.over100PerMin.toFixed(1)} a minute`
-        : `${f.stuttersPerMin.toFixed(1)} a minute`,
+        ? `Over 50 ms: ${f.over50PerMin.toFixed(1)} a minute
+Over 100 ms: ${f.over100PerMin.toFixed(1)} a minute`
+        : undefined,
     ],
   ];
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {tiles.map(([label, value, sub]) => (
+      {tiles.map(([label, value, sub, more]) => (
         <div key={label} className="rounded-lg bg-black/20 px-3 py-2">
           <div className="text-cap text-zinc-500">{label}</div>
           <div className="text-[20px] leading-tight font-semibold text-zinc-50 tabular-nums">{value}</div>
           <div className="text-cap text-zinc-500">{sub}</div>
+          {more && <div className="text-cap whitespace-pre-line text-zinc-500">{more}</div>}
         </div>
       ))}
     </div>
@@ -896,9 +933,8 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
   const W = 640;
   const H = 130;
   const pad = { l: 40, r: 12, t: 10, b: 22 };
-  const ref = useRef<SVGSVGElement>(null);
-  const [hover, setHover] = useState<number | null>(null);
   const tMax = Math.max(1, points[points.length - 1].t);
+  const { hp, svg } = useChartHover(points, W, pad, tMax);
   const worst = points.map((p) => p.worstMs ?? 0).filter((v) => v > 0).sort((a, b) => a - b);
   // Scale to the 95th percentile so one huge spike doesn't flatten the rest.
   const yMax = Math.max(33, Math.ceil((worst[Math.floor(worst.length * 0.95)] ?? 33) * 1.25));
@@ -918,24 +954,12 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
   const marks = points.filter((p) => (p.stutters ?? 0) > 0 && p.worstMs != null);
   const scans = points.filter((p) => (p.scans ?? 0) > 0);
   const grid = [0, Math.round(yMax / 2), yMax];
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * tMax);
 
-  const onMove = (e: React.PointerEvent) => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    const t = ((((e.clientX - r.left) / r.width) * W - pad.l) / (W - pad.l - pad.r)) * tMax;
-    let best = 0;
-    points.forEach((p, i) => {
-      if (Math.abs(p.t - t) < Math.abs(points[best].t - t)) best = i;
-    });
-    setHover(best);
-  };
-  const hp = hover != null ? points[hover] : null;
 
   return (
     <div className="grid gap-1.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-zinc-400">
-        <span className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Slowest frame (ms, lower is smoother)</span>
+        <span className={EYEBROW}>Slowest frame (ms, lower is smoother)</span>
         {marks.length > 0 && (
           <span className="flex items-center gap-1.5">
             <span className="size-2 rounded-full" style={{ background: STUTTER_COLOR }} /> Stutter
@@ -949,27 +973,13 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
       </div>
       <div className="relative">
         <svg
-          ref={ref}
+          {...svg}
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full touch-none select-none"
           role="img"
           aria-label={`Slowest frame time over the session, with stutters${scans.length > 0 ? " and Wi-Fi searches" : ""} marked`}
-          onPointerMove={onMove}
-          onPointerLeave={() => setHover(null)}
         >
-          {grid.map((v) => (
-            <g key={v}>
-              <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
-              <text x={pad.l - 6} y={y(v) + 3.5} textAnchor="end" fontSize={10} fill="#71717a">
-                {v} ms
-              </text>
-            </g>
-          ))}
-          {ticks.map((t) => (
-            <text key={t} x={x(t)} y={H - 6} textAnchor={t === 0 ? "start" : t === tMax ? "end" : "middle"} fontSize={10} fill="#71717a">
-              {tMax < 180 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}` : `${Math.round(t / 60)} min`}
-            </text>
-          ))}
+          <ChartAxes W={W} H={H} pad={pad} tMax={tMax} x={x} y={y} grid={grid} unit=" ms" />
           <DrawnPath d={d} stroke={FRAME_COLOR} />
           {scans.map((p) => (
             <line key={`s${p.t}`} x1={x(p.t)} x2={x(p.t)} y1={H - pad.b - 8} y2={H - pad.b} stroke={SCAN_COLOR} strokeWidth={2} strokeLinecap="round" />
@@ -980,17 +990,14 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
           {hp && <line x1={x(hp.t)} x2={x(hp.t)} y1={pad.t} y2={H - pad.b} stroke="rgba(255,255,255,0.35)" strokeWidth={1} />}
         </svg>
         {hp && (
-          <div
-            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-zinc-900/95 px-2.5 py-1.5 text-small shadow-lg inner-line"
-            style={{ left: `${(x(hp.t) / W) * 100}%`, transform: `translateX(${x(hp.t) > W / 2 ? "calc(-100% - 8px)" : "8px"})` }}
-          >
+          <ChartTip at={x(hp.t) / W}>
             <div className="text-zinc-400">{mmss(hp.t)}</div>
             {hp.fps != null && <div className="text-zinc-100">{Math.round(hp.fps)} FPS</div>}
             {hp.worstMs != null && <div className="text-zinc-100">Slowest frame {hp.worstMs} ms</div>}
             {(hp.stutters ?? 0) > 0 && <div style={{ color: STUTTER_COLOR }}>{hp.stutters} stutter{hp.stutters === 1 ? "" : "s"}</div>}
             {(hp.scans ?? 0) > 0 && <div style={{ color: SCAN_COLOR }}>Wi-Fi searched for networks</div>}
             {!hp.counted && <div className="text-zinc-500">Not counted</div>}
-          </div>
+          </ChartTip>
         )}
       </div>
     </div>
@@ -1169,7 +1176,7 @@ function AddonTimes({ a }: { a: AddonStats }) {
   const rows = all ? a.addons : a.addons.slice(0, 8);
   return (
     <div className="grid gap-2">
-      <div className="text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Addons: time per frame</div>
+      <div className={EYEBROW}>Addons: time per frame</div>
       <p className="text-body text-zinc-300">
         All addons together: {ms(a.totalMs)} ms per frame
         {a.frameMs ? `, ${pct(a.totalMs)}% of the average frame (${ms(a.frameMs)} ms)` : ""}.
@@ -1186,7 +1193,7 @@ function AddonTimes({ a }: { a: AddonStats }) {
           <tbody className="text-zinc-300">
             {rows.map((x) => (
               <tr key={x.name} className="border-t border-white/[0.04]">
-                <td className="max-w-[16rem] truncate py-1 pr-3" title={x.name}>
+                <td className="max-w-[16rem] py-1 pr-3 break-words">
                   {x.name}
                 </td>
                 <td className="py-1 pr-3 text-right">

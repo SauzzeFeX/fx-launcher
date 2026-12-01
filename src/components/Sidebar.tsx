@@ -3,6 +3,7 @@ import { Clock, Gamepad2, LayoutGrid, AppWindow, Settings, Star, type LucideIcon
 import { useStore, type View } from "../lib/store";
 import { MODULES } from "../modules";
 import { snap } from "../lib/motion";
+import { EYEBROW } from "./ui";
 
 interface Entry {
   view: View;
@@ -57,13 +58,13 @@ export default function Sidebar() {
   return (
     <aside className="flex w-56 shrink-0 flex-col gap-6 px-3 pt-2 pb-4">
       <nav className="flex flex-col gap-0.5">
-        <p className="px-3 pb-1.5 text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Library</p>
+        <p className={`px-3 pb-1.5 ${EYEBROW}`}>Library</p>
         {library.map((e) => (
           <NavButton key={e.view} entry={e} active={view === e.view} />
         ))}
       </nav>
       <nav className="flex flex-col gap-0.5">
-        <p className="px-3 pb-1.5 text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase">Tools</p>
+        <p className={`px-3 pb-1.5 ${EYEBROW}`}>Tools</p>
         {MODULES.map((m) => (
           <NavButton key={m.id} entry={{ view: m.route as View, label: m.name, icon: m.icon }} active={view === m.route} />
         ))}

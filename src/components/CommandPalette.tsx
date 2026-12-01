@@ -1,12 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Clock, FolderSearch, Gamepad2, LayoutGrid, Plus, Radar, Search, Settings, Star, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  Clock,
+  FileText,
+  FolderSearch,
+  Gamepad2,
+  History,
+  LayoutGrid,
+  Plus,
+  Radar,
+  RotateCcw,
+  Search,
+  Settings,
+  Star,
+  Stethoscope,
+  Wifi,
+  type LucideIcon,
+} from "lucide-react";
 import Cover from "./Cover";
-import { useStore, type View } from "../lib/store";
+import { useStore, type PcTab, type View } from "../lib/store";
 import { fuzzyFilter } from "../lib/fuzzy";
 import { launch, pickAndAddApp, scanCustomFolder } from "../lib/actions";
 import { MODULES } from "../modules";
-import type { Item } from "../lib/api";
+import { api, errorText, type Item, type ProofResult } from "../lib/api";
 import { formatPlaytime } from "../lib/format";
 import { snap, glide, fast } from "../lib/motion";
 import { trapTab, useFocusReturn } from "../lib/focus";
@@ -15,11 +32,19 @@ type Entry =
   | { type: "item"; id: string; label: string; item: Item }
   | { type: "action"; id: string; label: string; icon: LucideIcon; run: () => void };
 
+/** Changes the palette knows how to undo: Windows fixes, per-game boost and fullscreen optimizations.
+ *  Any other kind hides the entry rather than claiming an undo it can't do. */
+const canUndoHere = (p: ProofResult) => p.experiment.itemId == null || p.experiment.fix === "boost" || p.experiment.fix === "fso";
+
 export default function CommandPalette() {
   const open = useStore((s) => s.paletteOpen);
   const items = useStore((s) => s.items);
   const set = useStore((s) => s.set);
   const runScan = useStore((s) => s.runScan);
+  const toast = useStore((s) => s.toast);
+  const updateItem = useStore((s) => s.updateItem);
+  // The newest change FX made that's still in effect, for "Undo last change".
+  const [lastChange, setLastChange] = useState<ProofResult | null>(null);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -29,14 +54,52 @@ export default function CommandPalette() {
   useFocusReturn(open, box);
 
   useEffect(() => {
-    if (open) {
-      setQ("");
-      setSel(0);
-    }
+    if (!open) return;
+    setQ("");
+    setSel(0);
+    setLastChange(null);
+    let live = true;
+    api
+      .proofResults()
+      .then((r) => {
+        const last = r.find((p) => p.canUndo);
+        if (live) setLastChange(last && canUndoHere(last) ? last : null);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, [open]);
 
   const close = () => set({ paletteOpen: false });
   const go = (view: View) => () => set({ view, query: "" });
+  const pc = (pcTab: PcTab) => () => set({ view: "module:optimizer", pcTab, query: "" });
+
+  const openLastSession = async () => {
+    try {
+      const reports = await api.perfReports();
+      if (reports.length === 0) return toast("No measured sessions yet. Measure a game on the Game sessions tab.", "info");
+      const last = reports.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
+      set({ view: "module:optimizer", pcTab: "sessions", perfOpen: last.id, query: "" });
+    } catch (e) {
+      toast(`Couldn't load your measured sessions: ${errorText(e)}`, "error");
+    }
+  };
+
+  const undoLastChange = async (p: ProofResult) => {
+    const { fix, itemId } = p.experiment;
+    try {
+      if (itemId == null) {
+        await api.healthUndoFix(fix);
+        // The last check may still show it as fixed.
+        set({ healthReport: null });
+      } else if (fix === "boost") await updateItem(itemId, { optimizeOnLaunch: false });
+      else await api.gameFsoSet(itemId, false);
+      toast(`Undone: ${p.experiment.label}`, "success", { label: "See in Changes", run: pc("changes") });
+    } catch (e) {
+      toast(`Couldn't undo: ${errorText(e)}`, "error");
+    }
+  };
 
   const entries = useMemo<Entry[]>(() => {
     const actions: Entry[] = [
@@ -48,6 +111,14 @@ export default function CommandPalette() {
       { type: "action", id: "v:fav", label: "Go to Favorites", icon: Star, run: go("favorites") },
       { type: "action", id: "v:recent", label: "Go to Recently Played", icon: Clock, run: go("recent") },
       ...MODULES.map<Entry>((m) => ({ type: "action", id: "m:" + m.id, label: `Open ${m.name}`, icon: m.icon, run: go(m.route as View) })),
+      { type: "action", id: "pc:check", label: "Check my PC", icon: Stethoscope, run: () => set({ view: "module:optimizer", pcTab: "health", pcCheckNow: true, query: "" }) },
+      { type: "action", id: "pc:last", label: "Open last measured session", icon: FileText, run: () => void openLastSession() },
+      { type: "action", id: "pc:sessions", label: "Go to Game sessions", icon: Activity, run: pc("sessions") },
+      { type: "action", id: "pc:changes", label: "Go to Changes", icon: History, run: pc("changes") },
+      { type: "action", id: "pc:network", label: "Go to Network", icon: Wifi, run: pc("network") },
+      ...(lastChange
+        ? [{ type: "action", id: "pc:undo", label: `Undo last change: ${lastChange.experiment.label}`, icon: RotateCcw, run: () => void undoLastChange(lastChange) } as Entry]
+        : []),
       { type: "action", id: "v:settings", label: "Open Settings", icon: Settings, run: go("settings") },
     ];
     const library: Entry[] = items
@@ -62,7 +133,7 @@ export default function CommandPalette() {
       return [...recent, ...actions];
     }
     return fuzzyFilter([...library, ...actions], q, (e) => e.label).slice(0, 40);
-  }, [items, q, runScan]);
+  }, [items, q, runScan, lastChange]);
 
   useEffect(() => setSel(0), [q]);
   useEffect(() => {

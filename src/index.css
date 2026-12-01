@@ -104,6 +104,7 @@ textarea {
   backdrop-filter: blur(var(--glass-blur)) saturate(140%);
 }
 
+/* Performance Mode (App.tsx): solid panels instead of blur. */
 .perf .glass {
   backdrop-filter: none;
   background: rgb(24 24 27 / 0.96);
@@ -214,8 +215,19 @@ textarea {
   animation-play-state: paused !important;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .shimmer::after {
-    animation: none;
-  }
+/* Reduced motion (MotionRoot in src/lib/motionOn.tsx: Performance Mode or
+   Windows' setting): nothing slides, scales or pulses. Spinners keep turning,
+   since they show that work is going on. */
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+[data-motion="off"] .animate-pulse,
+[data-motion="off"] .shimmer::after {
+  animation: none;
+}
+[data-motion="off"] .btn:active {
+  transform: none;
 }

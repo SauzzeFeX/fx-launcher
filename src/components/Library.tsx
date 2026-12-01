@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { FolderSearch, Plus, Radar } from "lucide-react";
+import { Clock, FolderSearch, Plus, Radar, Star } from "lucide-react";
 import GameCard from "./GameCard";
 import { useStore, type View } from "../lib/store";
 import { fuzzyFilter } from "../lib/fuzzy";
@@ -53,7 +53,7 @@ export default function Library() {
       </div>
 
       {shown.length === 0 ? (
-        <EmptyState hasItems={items.length > 0} query={query} scanning={scanning} onScan={() => runScan()} />
+        <EmptyState view={view} hasItems={items.length > 0} query={query} scanning={scanning} onScan={() => runScan()} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
           {/* Cards leaving a filter are popped out of the layout while they fade;
@@ -72,7 +72,20 @@ export default function Library() {
   );
 }
 
-function EmptyState({ hasItems, query, scanning, onScan }: { hasItems: boolean; query: string; scanning: boolean; onScan: () => void }) {
+function EmptyState({ view, hasItems, query, scanning, onScan }: { view: View; hasItems: boolean; query: string; scanning: boolean; onScan: () => void }) {
+  if (!query && hasItems && (view === "favorites" || view === "recent")) {
+    const fav = view === "favorites";
+    return (
+      <div className="flex items-start gap-3 px-8 text-sm text-zinc-400">
+        {fav ? <Star size={16} className="mt-0.5 shrink-0 text-zinc-500" /> : <Clock size={16} className="mt-0.5 shrink-0 text-zinc-500" />}
+        <p>
+          {fav
+            ? "No favorites yet. Point at a game in your library and click its star, or right-click it, to keep it here."
+            : "Nothing played yet. Games you start from FX Launcher or the dock show up here, newest first."}
+        </p>
+      </div>
+    );
+  }
   if (query || hasItems) {
     return <p className="px-8 text-sm text-zinc-500">{query ? "Nothing matches that search." : "Nothing here yet."}</p>;
   }

@@ -57,7 +57,9 @@ export function Toggle({
   );
 }
 
-const HEADING = "px-1 text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase";
+/** Small all-caps label over a group of things: the one heading style for sections, lists and charts. */
+export const EYEBROW = "text-cap font-semibold tracking-[0.08em] text-zinc-500 uppercase";
+const HEADING = `px-1 ${EYEBROW}`;
 
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (

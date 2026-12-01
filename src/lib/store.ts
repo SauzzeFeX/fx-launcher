@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { DEFAULT_APPEARANCE } from "./theme";
 import { DEFAULT_DOCK } from "../dock/paper";
-import { api, errorText, type AppSettings, type Candidate, type Item, type ItemInfo, type LaunchStateName, type PerfLive } from "./api";
+import { api, errorText, type AppSettings, type Candidate, type Item, type ItemInfo, type HealthReport, type LaunchStateName, type PerfLive } from "./api";
 
 export type DiscoveryTab = "new" | "ignored";
+export type PcTab = "health" | "sessions" | "changes" | "network";
 
 export type View = "all" | "games" | "apps" | "favorites" | "recent" | "settings" | `module:${string}`;
 
@@ -58,6 +59,13 @@ interface State {
   perfSkip: { message: string; at: number } | null;
   /** Report to open when the Health page shows. */
   perfOpen: number | null;
+  /** The PC page's tab (null until one is picked) and last health check, kept when you leave the page. */
+  pcTab: PcTab | null;
+  healthReport: HealthReport | null;
+  /** Set by the palette: the PC page runs "Check my PC" once when it sees this. */
+  pcCheckNow: boolean;
+  /** "Check my PC" is running (kept here so leaving and coming back can't start a second one). */
+  healthScanning: boolean;
   /** Versions and pending updates per item id. */
   info: Record<number, ItemInfo>;
   /** Game-version popover anchored at a point. */
@@ -120,6 +128,10 @@ export const useStore = create<State>((set, get) => ({
   perfVersion: 0,
   perfSkip: null,
   perfOpen: null,
+  pcTab: null,
+  healthReport: null,
+  pcCheckNow: false,
+  healthScanning: false,
   info: {},
   versionMenu: null,
   updatePrompt: null,

@@ -270,7 +270,7 @@ Passing these checks shows observed compatibility only; it is not proof that an 
   - the pinned-dock hover fix;
   - the stutter black box with real stutters.
 - **Phase 1 leftovers (2026-11-30):**
-  - The palette's "Undo last change" covers Windows fixes and per-game boost. When the Debloat session's per-game fullscreen optimizations change is committed, add it (`api.gameFsoSet(id, false)`); until then the entry hides when that is the newest change.
+  - The palette's "Undo last change" covers Windows fixes, per-game boost and per-game fullscreen optimizations. A new per-game change kind must be added to `canUndoHere` in `CommandPalette.tsx`, or the entry hides when it is the newest change.
   - On the PC page, the optimizer settings and compatibility loads still report failures only as toasts.
   - "PC Health Check" (page), "PC check" (dock) and "Check my PC" (button) still name the PC side three ways.
 - **Only games started from FX or the dock are measured.** A watcher for games started elsewhere would be new scope.
