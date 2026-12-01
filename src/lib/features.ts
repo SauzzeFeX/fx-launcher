@@ -152,9 +152,6 @@ export const featureById = (id: FindId): Entry => FEATURES.find((f) => f.id === 
 /** The id for a PC health card, so the card can carry data-find. */
 export const findForCheck = (checkId: string): FindId | undefined => FEATURES.find((f) => "card" in f && f.card === checkId)?.id;
 
-/** Spreads onto an element that has no `find` prop: `<div {...find("disk-map")}>`. */
-export const find = (id: FindId) => ({ "data-find": id });
-
 const split = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 /** "Wi-Fi" and "Battle.net" read as one word too, so "wifi" and "battlenet" find them. */
 const joined = (s: string) => s.replace(/(?<=[a-z0-9])[-.'’](?=[a-z0-9])/gi, "");
@@ -163,12 +160,14 @@ const words = (s: string) => [...new Set([...split(s), ...split(joined(s))])];
 /**
  * Settings and tools for what was typed. Every typed word must be a whole word or
  * the start of one in the label, keywords or place ("spe" finds "speed", "eed" finds
- * nothing). Label words count most, then keywords, then the place.
+ * nothing). Label words count most, then keywords, then the place. The place only
+ * adds to a match: "settings" alone opens the Settings page (a command), not every
+ * setting whose place reads "Windows settings". One-letter words are ignored.
  */
 export function matchFeatures(query: string, max = 5): Feature[] {
   if (query.trim().length < 2) return [];
   // "wi-fi" is tried as "wi fi" and as "wifi"; the better reading counts.
-  const readings = [split(query), split(joined(query))].filter((r) => r.length > 0);
+  const readings = [split(query), split(joined(query))].map((r) => r.filter((t) => t.length > 1)).filter((r) => r.length > 0);
   if (readings.length === 0) return [];
   const scored: { f: Feature; s: number; i: number }[] = [];
   FEATURES.forEach((f, i) => {
@@ -179,18 +178,20 @@ export function matchFeatures(query: string, max = 5): Feature[] {
     ];
     const score = (typed: string[]) => {
       let s = 0;
+      let named = false;
       for (const t of typed) {
         let best = 0;
         for (const [ws, weight] of fields) {
           for (const w of ws) {
-            if (w === t) best = Math.max(best, weight * 2);
-            else if (w.startsWith(t)) best = Math.max(best, weight);
+            const hit = w === t ? weight * 2 : w.startsWith(t) ? weight : 0;
+            if (hit && weight > 1) named = true;
+            best = Math.max(best, hit);
           }
         }
         if (best === 0) return 0;
         s += best;
       }
-      return s;
+      return named ? s : 0;
     };
     const s = Math.max(...readings.map(score));
     if (s > 0) scored.push({ f, s, i });

@@ -229,7 +229,12 @@ function Row({ entry: e, idx, active, onHover, onChoose }: { entry: Entry; idx: 
       )}
       <span className="min-w-0 flex-1 truncate text-body">
         {e.label}
-        {e.type === "feature" && <span className="ml-2 text-small text-zinc-500">{e.feature.where}</span>}
+        {e.type === "feature" && (
+          <span className="ml-2 text-small text-zinc-500">
+            <span className="sr-only">, in </span>
+            {e.feature.where}
+          </span>
+        )}
       </span>
       <span className={`shrink-0 font-mono text-cap tracking-wide ${running ? "text-emerald-300" : active ? "text-accent-100" : "text-zinc-500"}`}>{tag}</span>
     </div>
