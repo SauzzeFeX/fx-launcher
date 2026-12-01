@@ -108,16 +108,16 @@ flowchart LR
 
     subgraph sources["While you play (read-only)"]
         direction TB
-        pm["Frame timing<br/><sub>PresentMon</sub>"]
-        cnt["CPU · GPU · memory<br/><sub>Windows counters</sub>"]
-        wifi["Wi-Fi signal and scans"]
-        net["Game connection lane<br/><sub>in progress</sub>"]
+        pm["Frame timing<br/>(PresentMon)"]
+        cnt["CPU, GPU, memory<br/>(Windows counters)"]
+        wifi["Wi-Fi signal<br/>and scans"]
+        net["Game connection lane<br/>(in progress)"]
     end
 
     sources --> session[("Session record")]
-    session --> report["Report<br/>bottleneck · smoothness<br/>stutter black box"]
-    session --> normal["Normal range<br/><sub>learned per game</sub>"]
-    ledger["Change ledger<br/><sub>driver · Windows · game<br/>settings · addons</sub>"] --> judge
+    session --> report["Report:<br/>bottleneck,<br/>smoothness,<br/>stutter black box"]
+    session --> normal["Normal range,<br/>learned per game"]
+    ledger["Change ledger:<br/>driver, Windows,<br/>game, settings,<br/>addons"] --> judge
     normal --> judge{"Did it help?"}
     report --> judge
     judge --> keep(["Keep"])
