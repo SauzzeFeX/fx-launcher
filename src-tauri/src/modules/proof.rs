@@ -972,18 +972,22 @@ fn game_build_now(item: &crate::models::Item, before: &str) -> String {
     }
     let install = item.install_dir.as_deref().map(PathBuf::from);
     dirs.extend(install.clone());
-    // The folders below the install folder are listed only if needed.
+    // The folders below the install folder are listed only if needed. Found
+    // in more than one (two editions side by side), it's left out: FX can't
+    // tell which one was played.
     let mut below: Option<Vec<PathBuf>> = None;
     let find = |n: &str, below: &mut Option<Vec<PathBuf>>| {
         let token = |d: &PathBuf| exe_token(&d.join(n).to_string_lossy());
         dirs.iter().find_map(token).or_else(|| {
             let d = install.as_ref()?;
-            below
+            let mut found = below
                 .get_or_insert_with(|| {
                     std::fs::read_dir(d).map(|rd| rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).take(64).map(|e| e.path()).collect()).unwrap_or_default()
                 })
                 .iter()
-                .find_map(token)
+                .filter_map(token)
+                .collect::<Vec<_>>();
+            (found.len() == 1).then(|| found.remove(0))
         })
     };
     before
@@ -1332,6 +1336,12 @@ mod tests {
         // A program FX can't find, or a name that's a path, doesn't count.
         a.fingerprint = fp("1", "other.exe=1-1;..\\Game.exe=1-1");
         assert!(warm_up_hints(&[a], &[item(7)], "1").is_empty());
+        // The same program in two folders below the install folder: no game hint.
+        std::fs::create_dir_all(dir.join("_beta_")).unwrap();
+        std::fs::write(dir.join("_beta_").join("Game.exe"), b"x").unwrap();
+        let mut b = rep(3, 7, 30, 100.0, 70.0, 1.0);
+        b.fingerprint = fp("1", "game.exe=1-1");
+        assert!(warm_up_hints(&[b], &[item(7)], "1").is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
