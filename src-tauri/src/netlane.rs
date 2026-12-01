@@ -625,13 +625,20 @@ mod tests {
 
     /// Run by hand at medium integrity (not from an elevated shell):
     /// `cargo test netlane::tests::live_lane -- --ignored --nocapture`.
-    /// Watches a slow download that started before the lane (as a game's
+    /// Watches a connection that started before the lane (as a game's
     /// connection would), then compares system CPU with the lane off and on
     /// during full-speed downloads (off, on, on, off).
     #[test]
     #[ignore]
     fn live_lane() {
-        let mut slow = curl(&["-s", "-o", "NUL", "--limit-rate", "100k", "--max-time", "12", "https://ash-speed.hetzner.com/100MB.bin"]);
+        // Small requests, 4 a second, on one kept-alive connection: it
+        // sends, as a game does, so Windows has acks to time (a plain
+        // download sends almost nothing and gives no round-trip samples).
+        let mut args = vec!["-s", "--max-time", "12", "--rate", "4/s", "-r", "0-0"];
+        for _ in 0..40 {
+            args.extend(["-o", "NUL", "https://ash-speed.hetzner.com/100MB.bin"]);
+        }
+        let mut slow = curl(&args);
         std::thread::sleep(std::time::Duration::from_secs(3));
         let Some(lane) = Lane::start(&[slow.id()]) else {
             println!("lane didn't start (denied: {})", DENIED.load(Ordering::SeqCst));

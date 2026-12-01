@@ -376,6 +376,9 @@ pub struct Stats {
     /// Times the game's connections had to resend data. Shown only.
     #[serde(default)]
     pub net_resends: Option<u32>,
+    /// W3 shadow record: Wi-Fi searches against waits for game data. Not shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wifi_scan_shadow: Option<ScanShadow>,
     /// Frame stats by kind of moment; empty in older reports. Shown only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regimes: Vec<Regime>,
@@ -579,6 +582,50 @@ fn scan_lift(samples: &[Sample], counted: &HashSet<usize>, stutter: &[u32]) -> f
     if share >= 2.0 * base { share } else { 0.0 }
 }
 
+/// A wait for game data this long or longer counts as one (a first guess).
+const STALL_MS: u32 = 250;
+
+/// W3, shadow only (stored, not shown, nothing acts on it): while playing
+/// over Wi-Fi with the network lane on, how many Wi-Fi network searches
+/// finished during a wait for game data, next to how much of the session
+/// such waits covered. One session proves nothing; a later judge compares
+/// many. Never leaves the PC (not in the upload schema).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanShadow {
+    /// Counted seconds with both Wi-Fi readings and the network lane.
+    pub seconds: u32,
+    /// Of those, seconds inside a wait for game data.
+    pub stall_seconds: u32,
+    /// Network searches that finished in those seconds.
+    pub scans: u32,
+    /// Searches that finished inside a wait.
+    pub scans_in_stall: u32,
+}
+
+/// None unless some counted second had both Wi-Fi readings (so traffic went
+/// over Wi-Fi) and the network lane. Matched by each sample's time, so a
+/// skipped or late tick doesn't shift the spans. A wait in any second, counted
+/// or not, can cover a counted one next to it.
+fn scan_shadow(samples: &[Sample], counted: &HashSet<usize>) -> Option<ScanShadow> {
+    // A wait is reported in the second it ended and began `g` ms earlier;
+    // one second of slack each side, as events come in batches.
+    let stalls: Vec<(f32, f32)> = samples
+        .iter()
+        .filter_map(|s| s.net?.gap_ms.filter(|&g| g >= STALL_MS).map(|g| (s.t - g as f32 / 1000.0 - 1.0, s.t + 1.0)))
+        .collect();
+    let mut r = ScanShadow::default();
+    for (_, s) in samples.iter().enumerate().filter(|(i, s)| counted.contains(i) && s.net.is_some()) {
+        let Some(w) = s.wifi else { continue };
+        let covered = stalls.iter().any(|&(a, b)| (a..=b).contains(&s.t));
+        r.seconds += 1;
+        r.stall_seconds += covered as u32;
+        r.scans += w.scans;
+        r.scans_in_stall += if covered { w.scans } else { 0 };
+    }
+    (r.seconds > 0).then_some(r)
+}
+
 pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
     let (chosen, sel) = select(samples);
     let measured = chosen.len();
@@ -623,6 +670,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         net_rtt_ms: blackbox::median(chosen.iter().filter_map(|s| s.net?.rtt_ms).map(|v| v as f32).collect()),
         net_pause_ms: chosen.iter().filter_map(|s| s.net?.gap_ms).max(),
         net_resends: chosen.iter().filter_map(|s| s.net?.resends).reduce(|a, b| a + b),
+        wifi_scan_shadow: scan_shadow(samples, &counted),
     };
 
     let mut findings = Vec::new();
@@ -1942,6 +1990,44 @@ mod tests {
         assert_eq!(s.wifi_signal, Some(-61.0));
         assert_eq!(s.wifi_retry, Some(5.0));
         assert_eq!(s.wifi_searches, Some(4));
+    }
+
+    #[test]
+    fn wifi_searches_are_matched_against_waits_for_game_data() {
+        use crate::netlane::Second as Net;
+        use crate::wifi::Second as Wifi;
+        let counted: HashSet<usize> = (0..60).collect();
+        let net = |gap: Option<u32>| Some(Net { rtt_ms: Some(40), resends: Some(0), gap_ms: gap });
+        let wifi = |scans: u32| Some(Wifi { rssi: Some(-60), retry: None, scans });
+        let mut v: Vec<Sample> = (0..60).map(|i| Sample { net: net(Some(30)), wifi: wifi(0), ..smp(i as f32, Some(55.0), Some(50.0), 30.0) }).collect();
+        // A search at 10 inside a 2.5 s wait that ended at 12; one at 40
+        // with no wait near it.
+        v[10].wifi = wifi(1);
+        v[12].net = net(Some(2500));
+        v[40].wifi = wifi(2);
+        let r = scan_shadow(&v, &counted).unwrap();
+        // The wait covers 12 - 2.5 - 1 = 8.5 through 13: seconds 9 to 13.
+        assert_eq!(r, ScanShadow { seconds: 60, stall_seconds: 5, scans: 3, scans_in_stall: 1 });
+        // Times, not positions: with second 5 missing (a skipped tick) the
+        // same wait covers the same seconds.
+        let mut gap: Vec<Sample> = v.clone();
+        gap.remove(5);
+        let counted59: HashSet<usize> = (0..59).collect();
+        assert_eq!(scan_shadow(&gap, &counted59).unwrap(), ScanShadow { seconds: 59, ..r });
+        // A wait at the very start is clipped, not out of range.
+        let mut early = v.clone();
+        early[0].net = net(Some(5000));
+        assert_eq!(scan_shadow(&early, &counted).unwrap().stall_seconds, 7);
+        // A wait under STALL_MS isn't one.
+        v[12].net = net(Some(STALL_MS - 1));
+        assert_eq!(scan_shadow(&v, &counted).unwrap().scans_in_stall, 0);
+        // Uncounted seconds are left out.
+        assert_eq!(scan_shadow(&v, &(0..30).collect()).unwrap().seconds, 30);
+        // Over Ethernet (no Wi-Fi readings) or without the lane: nothing.
+        let wired: Vec<Sample> = v.iter().map(|s| Sample { wifi: None, ..s.clone() }).collect();
+        assert_eq!(scan_shadow(&wired, &counted), None);
+        let no_lane: Vec<Sample> = v.iter().map(|s| Sample { net: None, ..s.clone() }).collect();
+        assert_eq!(scan_shadow(&no_lane, &counted), None);
     }
 
     #[test]

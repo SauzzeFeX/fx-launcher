@@ -100,9 +100,9 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | A6 | Smoothness budget | done | See PAST.md. Display only |
 | W0 | Wi-Fi self-test: non-admin scan hold set/readback, revert on handle close, scans stop | done | Passed at medium integrity, 2026-11-30. See PAST.md |
 | W2 | Stall/RTT lane | done | See PAST.md. TCP/IP events only (Kernel-Network needs admin). Shows round trip, longest wait for game data and resends; display only. Not yet seen in a real game session |
-| W3 | Per-network shadow analysis (scans vs stalls) | pending | Needs W1 + W2 data |
-| W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | pending | Needs W0 passed, W3 evidence, and the Strict decision |
-| W5 | Network judge | pending | After W4 |
+| W3 | Per-network shadow analysis (scans vs stalls) | built; evidence gate unmet | See PAST.md. Each report stores, unseen, how many Wi-Fi searches fell inside waits for game data versus how much of the session such waits covered. Per PC, not per network: telling networks apart needs a network identifier, which FX doesn't read (open question for the user). Evidence needs real play over Wi-Fi |
+| W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | blocked | W0 passed. Waits on W3 evidence and the Strict decision. Recommended default: don't hold scans for Strict games (same caution as the user's commands); offer it for Standard games only. No hold code built |
+| W5 | Network judge | blocked | After W4 |
 | D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | done | See PAST.md. The cause was FX's Performance Mode being on (by design it cuts the animations); turn it off for the full fly-away and hover. Frame-loop costs fixed; not measured by eye here |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 
@@ -114,6 +114,10 @@ Added to the plan 2026-11-30: FUTURE.md "Proposed plan: ideas + GUI pass (Fable,
 - **Which apps go with worse sessions.** A7 records what runs beside each game. Over many sessions FX could say "sessions with X running had about twice the hitches" (worded as a pattern, not a cause), using A6's hitch counts.
 - **The dock checks its own smoothness.** The dock's frame loop already times every frame. If a PC can't hold 60 fps, it could drop its costliest touches (paper texture blend, sheen) by itself, instead of the user having to find Performance Mode.
 - **Latency without watching input.** `MsPCLatency` comes from the game's own Reflex markers (WoW has a low-latency setting), so FX can show latency without tracking keyboard or mouse at all. Click-to-photon needs input tracking, which FX keeps off.
+- **GUI/UX, second round (2026-11-30, not in the Fable plan yet):**
+  - **"Was that freeze my PC or the connection?"** W2 now knows when the game waited for data. On the timeline and in the black box, mark hitches that fell inside a wait for game data apart from frame-only hitches. Players usually blame their PC; this tells them when it was the connection or server instead. Display only, worded as "happened during", not "caused by".
+  - **"What FX can see on this PC" card.** One plain checklist in Health: frame timing (on), game connection (on), Wi-Fi readings (not on Wi-Fi), kernel trace (needs admin; not needed). It turns hidden permission states into something a player can read, which matters across very different PCs. Each line says what it adds and how to turn it on, if it can be.
+  - **A connection line on the live card.** One quiet line while a game runs, for example "Connection steady · 42 ms", that changes only on a real wait. No graph, so it keeps the "one small live line" decision.
 
 ## Roadmap phases and gates
 | Phase | Content | Status |
@@ -131,7 +135,7 @@ Added to the plan 2026-11-30: FUTURE.md "Proposed plan: ideas + GUI pass (Fable,
 - **G0 noise floor:** built, learned from normal play. 3 usable sessions per game at the same settings, frame-count version 3.
 - **G0 dock and present mode:** waits on one session with the dock showing.
 - **G0 sysinfo access rights:** resolved; sysinfo removed.
-- **G0 non-admin kernel trace:** works with Performance Log Users, but that check ran from the elevated shell; not rechecked at medium integrity.
+- **G0 non-admin kernel trace:** no. Rechecked at medium integrity 2026-11-30: "NT Kernel Logger" (dpc, cswitch) is denied even with Performance Log Users (the earlier pass was from the elevated shell). FX doesn't need it: DPC time comes from the PDH counter. PresentMon, which frame timing rests on, works at medium integrity (5 s capture, 563 frames, exit 0).
 - **G0 DxTimingCaptureLibrary on other processes:** open research question.
 - **G0 PresentMon overhead:** passed in practice (1.3–1.5% CPU, debug build). A release-build figure is still to come.
 - **G0 GPU-limited threshold** (MsGPUBusy ≥ 0.9 × frame time): first guess, shown only.
