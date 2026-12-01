@@ -31,10 +31,10 @@ const lanes = [
     ['A6', 'done', 'Smoothness', 'budget'],
     ['NEXT', 'proposed', 'Per-frame', 'CPU vs GPU'],
   ]},
-  { title: 'Network', sub: '1 done · 1 building · 1 blocked', frac: 1.5 / 6, y: 460, stops: [
+  { title: 'Network', sub: '3 done · 3 planned', frac: 3 / 6, y: 460, stops: [
     ['W1', 'done', 'Wi-Fi', 'sensing'],
-    ['W2', 'active', 'Connection', 'lane'],
-    ['W0', 'blocked', 'Wi-Fi', 'self-test'],
+    ['W2', 'done', 'Connection', 'lane'],
+    ['W0', 'done', 'Wi-Fi', 'self-test'],
     ['W3', 'planned', 'Scans vs', 'stalls'],
     ['W4', 'planned', 'Wi-Fi', 'scan hold'],
     ['W5', 'planned', 'Network', 'judge'],
@@ -82,7 +82,7 @@ const css = `
 let s = '';
 s += `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">\n`;
 s += `<title id="t">FX Launcher roadmap</title>\n`;
-s += `<desc id="d">Four tracks. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing done, connection lane being built, Wi-Fi self-test blocked, then scans vs stalls, scan hold and network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
+s += `<desc id="d">Four tracks. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done; scans vs stalls, scan hold and network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
 s += `<style>${css}\n</style>\n<defs>
   <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
   <linearGradient id="gt" gradientUnits="userSpaceOnUse" x1="${X0}" y1="0" x2="${X1}" y2="0"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
@@ -108,8 +108,10 @@ s += `  <g class="lane">
   </g>\n`;
 
 // legend
-const legend = [['done', 'Done'], ['active', 'In progress'], ['blocked', 'Blocked'], ['planned', 'Planned'], ['proposed', 'Awaiting OK']];
-let lx = 640;
+// Only statuses that appear on the map are listed.
+const used = new Set(lanes.flatMap(L => L.stops.map(st => st[1])));
+const legend = [['done', 'Done'], ['active', 'In progress'], ['blocked', 'Blocked'], ['planned', 'Planned'], ['proposed', 'Awaiting OK']].filter(([st]) => used.has(st));
+let lx = 1232 - legend.reduce((w, [, name]) => w + 40 + name.length * 7.4, 0) + 10;
 s += `  <g class="lane" style="animation-delay:.15s" font-family="${FONT}" font-size="14" fill="#d4d4d8">\n`;
 for (const [st, name] of legend) {
   s += `    <g transform="translate(${lx} 84)">${dot(st, 7, false)}<text x="14" y="5">${name}</text></g>\n`;

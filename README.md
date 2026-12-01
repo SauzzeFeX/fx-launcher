@@ -62,8 +62,8 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
   </tr>
   <tr>
     <td valign="top">
-      <h3>📶 Wi-Fi sensing</h3>
-      Signal, resends and background Wi-Fi scans go on the session timeline, so you can see whether a stutter lined up with the network. Passive only: FX changes no adapter settings.
+      <h3>📶 Network sensing</h3>
+      Wi-Fi signal, resends and background scans go on the session timeline, along with the game's own connection: round trip, longest wait for game data, and resent data. You can see whether a stutter came from your PC or from the network. FX only watches: it changes no network settings, and it keeps numbers only, with no addresses or packet contents.
     </td>
     <td valign="top">
       <h3>🧩 WoW companion addon (optional)</h3>
@@ -111,7 +111,7 @@ flowchart LR
         pm["Frame timing<br/>(PresentMon)"]
         cnt["CPU, GPU, memory<br/>(Windows counters)"]
         wifi["Wi-Fi signal<br/>and scans"]
-        net["Game connection lane<br/>(in progress)"]
+        net["Game connection<br/>(round trip, waits)"]
     end
 
     sources --> session[("Session record")]
@@ -122,9 +122,6 @@ flowchart LR
     report --> judge
     judge --> keep(["Keep"])
     judge --> undo(["Undo"])
-
-    classDef wip stroke-dasharray: 5 5
-    class net wip
 ```
 
 Only games started from FX or the dock are measured. Measuring is opt-in and FX counts its own CPU use, which stays small. Frame timing needs a one-time **Enable frame timing** click, which adds you to Windows' *Performance Log Users* group after a Windows prompt. You can undo it.
@@ -132,7 +129,7 @@ Only games started from FX or the dock are measured. Measuring is opt-in and FX 
 ## Roadmap
 
 <p align="center">
-  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing done, connection lane being built now, Wi-Fi self-test blocked, three steps planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
+  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 5 steps done, a polish pass proposed. Performance insight: 7 steps done, per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane and Wi-Fi self-test done, three steps planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
 </p>
 
 FX grows in four tracks. Each step is built, tested and reviewed on its own, and anything that changes your PC has to prove it's safe before it ships. Open a track below to see what each step does and why it matters. The full working record is in [`docs/CURRENT.md`](docs/CURRENT.md).
@@ -160,8 +157,8 @@ PC performance varies from session to session even when nothing changes. FX firs
 | | Step | What it does | Why it matters |
 |:-:|---|---|---|
 | ✅ | **Wi-Fi sensing** | Puts Wi-Fi signal, resends and background network scans on the session timeline. | Windows scans for Wi-Fi networks in the background, and that can cause regular lag spikes. Now you can see whether a spike lined up with a scan. |
-| 🔵 | **Connection lane** | Reads round-trip time, resends and pauses in incoming data for the game's own connections, using Windows' built-in event tracing, without admin. Numbers only: no addresses, ports or packet contents. | Shows whether a stutter came from your PC or from the connection. |
-| 🔴 | **Wi-Fi self-test** | Checks that FX can pause background Wi-Fi scans without admin, and that Windows undoes the pause by itself when FX closes. | No Wi-Fi setting ships until its undo is proven. *Blocked: needs a PC with the Wi-Fi radio on.* |
+| ✅ | **Connection lane** | Reads round-trip time, resends and pauses in incoming data for the game's own connections, using Windows' built-in event tracing, without admin. Numbers only: no addresses, ports or packet contents. | Shows whether a stutter came from your PC or from the connection. |
+| ✅ | **Wi-Fi self-test** | Proved that FX can pause background Wi-Fi scans without admin, that scans really stop, and that Windows undoes the pause by itself when FX closes. | No Wi-Fi setting ships until its undo is proven. That proof is now in, so the scan hold can use it. |
 | ⚪ | **Scans vs stalls** | Quietly compares scan moments with connection stalls, separately for each network you use. | FX acts only if scans really hurt on *your* network. |
 | ⚪ | **Wi-Fi scan hold** | Holds background scans while you play, with automatic rollback and an off switch. Off by default. | Removes a common cause of lag spikes on Wi-Fi without admin rights. |
 | ⚪ | **Network judge** | Shows "Did it help?" for network changes, before against after. | Every network change has to prove itself, like every other change. |
@@ -200,7 +197,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 
 </details>
 
-<sub>✅ done · 🔵 in progress · 🔴 blocked · ⚪ planned · 🟡 proposed, awaiting approval</sub>
+<sub>✅ done · 🔵 in progress · ⚪ planned · 🟡 proposed, awaiting approval</sub>
 
 ## Safety
 
