@@ -70,6 +70,10 @@ pub fn run() {
     if let Some(code) = modules::debloat::admin::entry() {
         std::process::exit(code);
     }
+    // Free up space: the administrator helper for Windows' own cleanup tools.
+    if let Some(code) = modules::space::admin::entry() {
+        std::process::exit(code);
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -217,6 +221,8 @@ pub fn run() {
             // Free up space: games and admin items
             modules::space::cmds::space_games,
             modules::space::cmds::space_game_uninstall,
+            modules::space::cmds::space_admin_measure,
+            modules::space::cmds::space_admin_run,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");

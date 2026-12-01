@@ -1,6 +1,7 @@
 //! "Free up space": measures and cleans the fixed catalog of leftovers.
 //! The page sends ids only; every folder is resolved and checked here.
 
+pub mod admin;
 pub mod catalog;
 pub mod classify;
 pub mod clean;
