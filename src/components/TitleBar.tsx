@@ -4,6 +4,7 @@ import { Minus, Square, Copy, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import Logo from "./Logo";
 import BuildChip from "./BuildChip";
+import MeasuringChip from "./MeasuringChip";
 
 export default function TitleBar() {
   const appName = useStore((s) => s.appName);
@@ -31,6 +32,7 @@ export default function TitleBar() {
         {appName}
       </div>
       <div className="flex h-full">
+        <MeasuringChip />
         <BuildChip />
         <button className={btn} aria-label="Minimize" onClick={() => win.minimize()}>
           <Minus size={15} strokeWidth={1.6} />

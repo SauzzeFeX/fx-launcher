@@ -36,7 +36,7 @@ While measuring, FX asks Windows how long ago the last keyboard or mouse input w
 
 ### The process list
 
-While a game it started is running, FX reads the list of running programs from Windows, to know when the game closes. While measuring, it reads the list once a second. It reads program names and resource use only. It does not open the programs. The PC Health Check also reads this list, your startup entries and recent Windows hardware-error events, to show its results. The Debloat page reads the Windows settings it lists, your startup entries and which Windows apps are installed. None of it leaves your PC.
+While a game it started is running, FX reads the list of running programs from Windows, to know when the game closes. While measuring, it reads the list once a second. It reads program names and resource use only. It does not open the programs. The Performance page also reads this list, your startup entries and recent Windows hardware-error events, to show its results. The Debloat page reads the Windows settings it lists, your startup entries and which Windows apps are installed. None of it leaves your PC.
 
 ## What FX Launcher sends over the internet
 
@@ -54,7 +54,7 @@ There is no switch for cover lookups. They happen for items that have no cover.
 
 The app window also loads some cover images straight from Steam's, SteamGridDB's and Wikimedia's image servers, for example in the **Change Artwork** picker. Those requests come from the WebView2 browser engine, not from FX's own code.
 
-Links in the PC Health Check (to NVIDIA, AMD or Intel driver pages) open in your browser only when you click them.
+Links on the Performance page (to NVIDIA, AMD or Intel driver pages) open in your browser only when you click them.
 
 The installer may download Microsoft's WebView2 runtime from Microsoft if your PC doesn't have it.
 

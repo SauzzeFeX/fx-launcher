@@ -16,6 +16,7 @@ import {
   Star,
   Stethoscope,
   Wifi,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import Cover from "./Cover";
@@ -116,6 +117,7 @@ export default function CommandPalette() {
       { type: "action", id: "pc:sessions", label: "Go to Game sessions", icon: Activity, run: pc("sessions") },
       { type: "action", id: "pc:changes", label: "Go to Changes", icon: History, run: pc("changes") },
       { type: "action", id: "pc:network", label: "Go to Network", icon: Wifi, run: pc("network") },
+      { type: "action", id: "pc:boost", label: "Go to Game boost", icon: Zap, run: pc("boost") },
       ...(lastChange
         ? [{ type: "action", id: "pc:undo", label: `Undo last change: ${lastChange.experiment.label}`, icon: RotateCcw, run: () => void undoLastChange(lastChange) } as Entry]
         : []),

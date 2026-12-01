@@ -37,6 +37,7 @@ const matrix = [
   ["healthy-sessions-report", "state=healthy&view=optimizer&tab=sessions&report=101&expand=details", ...MAIN],
   ["healthy-changes", "state=healthy&view=optimizer&tab=changes", ...ONE],
   ["healthy-network", "state=healthy&view=optimizer&tab=network", ...ONE],
+  ["healthy-boost", "state=healthy&view=optimizer&tab=boost", ...ONE],
   ["healthy-settings", "state=healthy&view=settings", [BIG, SMALL], [false]],
   ["settings-dock-plain", "state=healthy&view=settings&docklite=1&expand=Try the full look again", [SMALL], [false]],
   ["learning-sessions", "state=learning&view=optimizer&tab=sessions", ...ONE],

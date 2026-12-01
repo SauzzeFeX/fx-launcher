@@ -8,8 +8,8 @@ import SpaceView from "./space/SpaceView";
 export const MODULES: AppModule[] = [
   {
     id: "optimizer",
-    name: "PC Health Check",
-    description: "Plain-language PC check for gamers, safe undoable fixes, and a per-game boost that reverts when the game exits.",
+    name: "Performance",
+    description: "Plain-language PC check for gamers, game measurements, safe undoable fixes, and a per-game boost that reverts when the game exits.",
     icon: Gauge,
     route: "module:optimizer",
     uiComponent: OptimizerView,

@@ -498,7 +498,7 @@ Only allow commands you wrote or trust.",
 #[tauri::command]
 pub async fn health_scan(state: State<'_, AppState>) -> CmdResult<HealthReport> {
     if perfcheck::is_active() {
-        return Err("A game is being measured right now. Finish or stop that first, so the PC check doesn't disturb its readings.".into());
+        return Err("A game is being measured right now. Finish or stop that first, so Check my PC doesn't disturb its readings.".into());
     }
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || health::scan(&db)).await.map_err(err)
@@ -815,7 +815,7 @@ pub async fn wow_addon_set(state: State<'_, AppState>, id: i64, install: bool) -
             (
                 "You clicked Install FX addon.",
                 "WoW reports show time per frame by addon after you log out.",
-                "Remove FX addon on the PC Health Check page; WoW stops loading it at the next login or /reload.",
+                "Remove FX addon on the Performance page; WoW stops loading it at the next login or /reload.",
             )
         } else {
             ("You clicked Remove FX addon.", "WoW reports stop showing addon times.", "Install FX addon again.")

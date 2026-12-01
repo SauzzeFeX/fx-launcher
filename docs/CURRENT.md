@@ -24,7 +24,7 @@ Three files:
   - `npx tsc --noEmit -p .`
   - `node scripts/audit-imports.mjs`
 
-- **Words (2026-11-30, Phase 1 item 3):** a **bottleneck check** is what FX runs on a game, from **Play & check** or in the background; a **measured session** is its result. The toggle stays **Measure my games while I play** (README and PRIVACY quote it). Dates: `formatRelative` for "how long ago", `formatWhen` for when something happened. Not changed yet: "PC Health Check" (page), "PC check" (dock) and "Check my PC" (button) name the PC side three ways; the Debloat session's busy message (`debloat/cmds.rs`) still says "performance check".
+- **Words (2026-11-30, Phase 1 item 3):** a **bottleneck check** is what FX runs on a game, from **Play & check** or in the background; a **measured session** is its result. The toggle stays **Measure my games while I play** (README and PRIVACY quote it). Dates: `formatRelative` for "how long ago", `formatWhen` for when something happened. Since 2026-11-30 (Phase 4 A): the page is **Performance** (sidebar, heading, dock action); **PC health** is its first tab and **Check my PC** that tab's button. "Performance" is the page and "Performance Mode" the setting; never shorten either. Left for the Debloat and Free up space session (their files): "PC Health Check" in `DebloatView.tsx`, `SpaceView.tsx`, `debloat/catalog.rs`, "PC check" in `win.rs`, "PC health" in `LaunchProfileModal.tsx` (Game boost has its own tab now), and "performance check" in `debloat/cmds.rs`.
 
 ## User decisions
 **Ground rules**
@@ -72,7 +72,7 @@ Three files:
     - DSCP tagging (admin, and it rewrites the game's packet headers);
     - automatic adapter-property changes (advice only);
     - pinging the gateway during play (self-test only).
-  - **Navigation:** Health / Sessions / Changes / Network under Performance.
+  - **Navigation:** Health / Sessions / Changes / Network under Performance; Game boost (power plan, boosted games, Advanced tools) became a fifth tab on 2026-11-30.
   - **Calm mode:** animations pause automatically while FX is hidden or a game it launched is running.
   - **Live display:** no live sparkline; the "one small live FPS line" decision stands.
   - **`NEXUS_*` variables:** keep the names, and add `FX_*` copies.
@@ -292,5 +292,5 @@ Passing these checks shows observed compatibility only; it is not proof that an 
 - **Phase 1 leftovers (2026-11-30):**
   - The palette's "Undo last change" covers Windows fixes, per-game boost and per-game fullscreen optimizations. A new per-game change kind must be added to `canUndoHere` in `CommandPalette.tsx`, or the entry hides when it is the newest change.
   - On the PC page, the optimizer settings and compatibility loads still report failures only as toasts.
-  - "PC Health Check" (page), "PC check" (dock) and "Check my PC" (button) still name the PC side three ways.
+  - The page is "Performance" now; old names remain in the other session's files (see Words at the top).
 - **Only games started from FX or the dock are measured.** A watcher for games started elsewhere would be new scope.

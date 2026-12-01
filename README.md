@@ -75,7 +75,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
   </tr>
   <tr>
     <td valign="top">
-      <h3>🩺 PC Health Check</h3>
+      <h3>🩺 Performance</h3>
       Checks your graphics driver, power plan, Game Mode, memory, monitor refresh rate, background apps and storage. Each problem comes with a plain explanation, and safe problems can be fixed in one click.
     </td>
     <td valign="top">

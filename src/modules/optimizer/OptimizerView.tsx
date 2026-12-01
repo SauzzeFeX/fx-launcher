@@ -24,9 +24,9 @@ import Changes from "./Changes";
 import PerfCheck from "./PerfCheck";
 
 /**
- * PC Health Check + per-game boost. Backend: src-tauri/src/modules/health.rs
+ * The Performance page. Backend: src-tauri/src/modules/health.rs
  * (read-only checks, HKCU-only undoable fixes) and optimizer.rs (launch hooks).
- * Tabs: PC health, game sessions (PerfCheck.tsx), changes (Changes.tsx), network.
+ * Tabs: PC health, game sessions (PerfCheck.tsx), changes (Changes.tsx), network, game boost.
  */
 
 type Tab = PcTab;
@@ -35,6 +35,7 @@ const TABS = [
   { id: "sessions", label: "Game sessions" },
   { id: "changes", label: "Changes" },
   { id: "network", label: "Network" },
+  { id: "boost", label: "Game boost" },
 ] as const;
 
 const STEPS = [
@@ -64,6 +65,10 @@ export default function OptimizerView() {
   const [firstTab] = useState<Tab>(() => (perfRunning || perfOpen != null ? "sessions" : "health"));
   const tab = useStore((s) => s.pcTab) ?? firstTab;
   const setTab = (t: Tab) => set({ pcTab: t });
+  // Say it in the store too, so the title bar's Measuring chip knows the sessions are on screen.
+  useEffect(() => {
+    if (firstTab === "sessions" && useStore.getState().pcTab == null) set({ pcTab: "sessions" });
+  }, [firstTab, set]);
   useEffect(() => {
     if (perfOpen != null) set({ pcTab: "sessions" });
   }, [perfOpen, set]);
@@ -195,17 +200,18 @@ export default function OptimizerView() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
       <div className="pt-2 pb-4">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">PC Health Check</h1>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">Performance</h1>
         <p className="mt-1 max-w-2xl text-sm text-zinc-400">
           Finds what slows your games down, in plain words. PC health checks Windows, Game sessions measures games, Changes shows what helped,
-          and Network covers your connection. Checking changes nothing: fixes happen only when you click them, and each can be undone.
+          Network covers your connection, and Game boost sets what happens when a game starts. Checking changes nothing: fixes happen only
+          when you click them, and each can be undone.
         </p>
       </div>
 
       <Tabs name="pc" tabs={TABS} value={tab} onChange={(t) => {
           setTab(t);
           setStagger(false);
-        }} label="PC health sections" className="mb-6" />
+        }} label="Performance sections" className="mb-6" />
 
       <div {...tabPanel("pc", tab)} className="grid max-w-3xl gap-8">
         {tab === "sessions" && <PerfCheck healthBusy={scanning} />}
@@ -278,7 +284,10 @@ export default function OptimizerView() {
                 )}
               </>
             )}
-
+          </>
+        )}
+        {tab === "boost" && (
+          <>
             {config && (
               <Section title="Game boost">
                 <Toggle

@@ -174,7 +174,7 @@ const ICONS: Record<string, string> = {
 };
 const ACTIONS: [string, string, Action | "close"][] = [
   ["grid", "Library", "library"],
-  ["check", "PC check", "pc"],
+  ["check", "Performance", "pc"],
   ["gear", "Settings", "settings"],
   ["x", "Close", "close"],
 ];

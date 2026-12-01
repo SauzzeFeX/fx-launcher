@@ -143,7 +143,7 @@ export default function PerfCheck({ healthBusy }: { healthBusy: boolean }) {
           <button className="btn btn-primary" onClick={start} disabled={starting || healthBusy || chosen == null}>
             {starting ? <Loader2 size={15} className="animate-spin" /> : <MonitorPlay size={15} />} Play & check
           </button>
-          {healthBusy && <p className="basis-full text-small text-zinc-400">Wait for the PC check to finish first, so it doesn't disturb the readings.</p>}
+          {healthBusy && <p className="basis-full text-small text-zinc-400">Wait for Check my PC to finish first, so it doesn't disturb the readings.</p>}
           <p className="basis-full text-small text-zinc-500">Already playing? Pick the game anyway: it's measured without starting it again.</p>
         </div>
       )}
