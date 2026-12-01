@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { motion } from "motion/react";
 import { ChevronRight, Loader2, Map as MapIcon, Square } from "lucide-react";
@@ -57,7 +57,18 @@ const HATCH = {
   backgroundImage: "repeating-linear-gradient(135deg, rgba(255,255,255,0.07) 0 6px, transparent 6px 12px)",
 };
 
-const keyOf = (b: SpaceBlock) => (b.id != null ? `n${b.id}` : `${b.kind}:${b.name}`);
+type Keyed = SpaceBlock & { key: string };
+
+/** A key per block that holds across layouts: folders by id; "Smaller items" and "Not looked at" (one per place) by where they sit. */
+function keyed(v: SpaceMapView): Keyed[] {
+  const tops = v.blocks.filter((b) => b.depth === 1);
+  const own = (b: SpaceBlock) => (b.id != null ? `n${b.id}` : b.kind);
+  return v.blocks.map((b) => {
+    if (b.id != null || b.depth === 1) return { ...b, key: own(b) };
+    const p = tops.find((t) => inside(b, t));
+    return { ...b, key: `${b.kind}:in:${p ? own(p) : `${b.x},${b.y}`}` };
+  });
+}
 const count = (n: number) => n.toLocaleString("en-US");
 
 export default function DiskMap({ drives }: { drives: SpaceDrive[] }) {
@@ -128,16 +139,24 @@ export default function DiskMap({ drives }: { drives: SpaceDrive[] }) {
         if (!live) return;
         setView(v);
         setError(null);
-        setSel((s) => (s && v.blocks.some((b) => keyOf(b) === s) ? s : null));
+        setSel((s) => (s && keyed(v).some((b) => b.key === s) ? s : null));
       })
-      .catch((e) => live && setError(errorText(e)));
+      .catch((e) => {
+        if (!live) return;
+        focusAfterLoad.current = false;
+        setError(errorText(e));
+      });
     return () => {
       live = false;
     };
   }, [readyId, node, size]);
 
-  const tops = view?.blocks.filter((b) => b.depth === 1) ?? [];
-  const current = sel ?? (tops[0] ? keyOf(tops[0]) : null);
+  const blocks = useMemo(() => (view ? keyed(view) : []), [view]);
+  const tops = blocks.filter((b) => b.depth === 1);
+  const current = sel ?? tops[0]?.key ?? null;
+  const curBlock = blocks.find((b) => b.key === current) ?? null;
+  // The top block the keyboard sits on: the selected one, or the one holding a selected inner block.
+  const anchor = (curBlock && curBlock.depth === 2 ? tops.find((t) => inside(curBlock, t)) : curBlock) ?? tops[0] ?? null;
 
   useEffect(() => {
     if (!focusAfterLoad.current || !view || !current) return;
@@ -177,7 +196,7 @@ export default function DiskMap({ drives }: { drives: SpaceDrive[] }) {
     if (!tops.length || e.altKey || e.ctrlKey || e.metaKey) return;
     const i = Math.max(
       0,
-      tops.findIndex((b) => keyOf(b) === current),
+      tops.findIndex((b) => b.key === anchor?.key),
     );
     const to = {
       ArrowRight: i + 1,
@@ -190,11 +209,11 @@ export default function DiskMap({ drives }: { drives: SpaceDrive[] }) {
     if (to != null) {
       e.preventDefault();
       const b = tops[Math.min(tops.length - 1, Math.max(0, to))];
-      setSel(keyOf(b));
-      refs.current.get(keyOf(b))?.focus();
+      setSel(b.key);
+      refs.current.get(b.key)?.focus();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const b = tops[i];
+      const b = curBlock?.zoom ? curBlock : anchor;
       if (b) zoom(b);
     } else if (e.key === "Escape" || e.key === "Backspace") {
       e.preventDefault();
@@ -202,7 +221,7 @@ export default function DiskMap({ drives }: { drives: SpaceDrive[] }) {
     }
   };
 
-  const shown = view?.blocks.find((b) => keyOf(b) === (hover ?? current)) ?? null;
+  const shown = blocks.find((b) => b.key === (hover ?? current)) ?? null;
   const scanning = scan?.state === "scanning";
   const cats = [...new Set(tops.filter((b) => b.kind !== "unseen").map((b) => b.cat))];
   const scale = view && size ? { x: size.w / view.w, y: size.h / view.h } : { x: 1, y: 1 };
@@ -284,21 +303,21 @@ export default function DiskMap({ drives }: { drives: SpaceDrive[] }) {
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: motionOn ? 0.22 : 0 }}
               >
-                {view.blocks.map((b) => (
+                {blocks.map((b) => (
                   <Block
-                    key={keyOf(b)}
+                    key={b.key}
                     b={b}
                     view={view}
                     px={{ w: b.w * scale.x, h: b.h * scale.y }}
                     shell={b.depth === 1 && view.blocks.some((c) => c.depth === 2 && inside(c, b))}
-                    selected={keyOf(b) === current}
-                    tabbable={b.depth === 1 && keyOf(b) === current}
+                    selected={b.key === current}
+                    tabbable={b.key === anchor?.key}
                     refCb={(el) => {
-                      if (el) refs.current.set(keyOf(b), el);
-                      else refs.current.delete(keyOf(b));
+                      if (el) refs.current.set(b.key, el);
+                      else refs.current.delete(b.key);
                     }}
-                    onSelect={() => setSel(keyOf(b))}
-                    onHover={(on) => setHover(on ? keyOf(b) : null)}
+                    onSelect={() => setSel(b.key)}
+                    onHover={(on) => setHover(on ? b.key : null)}
                     onZoom={() => zoom(b)}
                   />
                 ))}
@@ -333,14 +352,14 @@ export default function DiskMap({ drives }: { drives: SpaceDrive[] }) {
               <h3 className="text-small font-medium text-zinc-400">Largest first</h3>
               {tops.map((b) => (
                 <div
-                  key={keyOf(b)}
-                  className={`flex items-center gap-2 rounded-lg px-2 py-1 ${keyOf(b) === current ? "bg-white/[0.06]" : ""}`}
-                  onMouseEnter={() => setHover(keyOf(b))}
+                  key={b.key}
+                  className={`flex items-center gap-2 rounded-lg px-2 py-1 ${b.key === anchor?.key ? "bg-white/[0.06]" : ""}`}
+                  onMouseEnter={() => setHover(b.key)}
                   onMouseLeave={() => setHover(null)}
                 >
                   <button
                     className="flex min-w-0 flex-1 items-center gap-2 text-left text-body text-zinc-200"
-                    onClick={() => setSel(keyOf(b))}
+                    onClick={() => setSel(b.key)}
                   >
                     <span
                       className={`size-2.5 shrink-0 rounded-sm ${b.kind === "unseen" ? "bg-white/10" : CATS[b.cat].fill}`}

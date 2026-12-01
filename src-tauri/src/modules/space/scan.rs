@@ -168,8 +168,21 @@ fn node(name: &OsString, parent: u32, kind: Kind, bytes: u64) -> Node {
     Node { name: name.to_string_lossy().into(), parent, kind, bytes, children: Vec::new(), denied: false, sealed: false }
 }
 
+/// Stops the other workers if this one panics, so they don't wait forever on
+/// its unfinished job; the scan then ends as failed.
+struct StopOnPanic<'a, 'b>(&'a Shared<'b>);
+impl Drop for StopOnPanic<'_, '_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.stop.store(true, Ordering::Relaxed);
+            self.0.wake.notify_all();
+        }
+    }
+}
+
 fn work(s: &Shared) {
     use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+    let _guard = StopOnPanic(s);
     // Low CPU and disk priority: a game or the user comes first.
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
     loop {

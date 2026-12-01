@@ -147,7 +147,10 @@ impl Maps {
                 })
             }));
             let drive = job.drive.clone();
+            // Decided under the lock, so a Stop that came after the last tick still wins.
+            let mut g = self.lock();
             let (status, done) = match result {
+                Ok(Some(_)) if cancel.load(Ordering::Relaxed) => (Status::Stopped { id, drive, why: STOPPED.into() }, None),
                 Ok(Some(tree)) => {
                     let s = Status::Ready { id, drive, used: job.used, scanned: tree.nodes[0].bytes, cloud: tree.cloud };
                     (s, Some(Arc::new(Done { tree, places: job.places, used: job.used })))
@@ -155,12 +158,10 @@ impl Maps {
                 Ok(None) => (Status::Stopped { id, drive, why: why.unwrap_or(STOPPED).into() }, None),
                 Err(_) => (Status::Stopped { id, drive, why: FAILED.into() }, None),
             };
-            {
-                let mut g = self.lock();
-                g.status = status.clone();
-                g.done = done;
-                g.cancel = None;
-            }
+            g.status = status.clone();
+            g.done = done;
+            g.cancel = None;
+            drop(g);
             emit(&status);
         };
         if std::thread::Builder::new().name("space-scan".into()).spawn(run).is_err() {
@@ -327,6 +328,10 @@ pub fn job(db: &crate::db::Db, drive: &str) -> Result<Job, &'static str> {
             dirs.extend(rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path().to_string_lossy().into_owned()));
         }
     }
+    // Also by real path: a game reached through a junction, a subst drive or a
+    // short 8.3 name is scanned under its real one.
+    let real: Vec<String> = dirs.iter().filter_map(|d| std::fs::canonicalize(d).ok()).map(|p| p.to_string_lossy().into_owned()).collect();
+    dirs.extend(real);
     let sealed = sealed_set(dirs, &places);
     Ok(Job { root: PathBuf::from(format!(r"\\?\{drive}\")), drive, sealed, places, used: total.saturating_sub(free) })
 }
