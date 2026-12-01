@@ -281,6 +281,7 @@ pub async fn space_admin_run(state: State<'_, AppState>, ids: Vec<String>) -> Cm
                     _ if ok => admin_message(t.id, true).to_string(),
                     _ if still_running => "Windows was still working when FX stopped waiting after 30 minutes. Check again later to see what it freed.".to_string(),
                     Err(e) => format!("{e:#}"),
+                    Ok(o) if !o.codes.contains_key(t.id) => "FX couldn't read what Windows reported. Check again to see what was freed.".to_string(),
                     Ok(_) => admin_message(t.id, false).to_string(),
                 };
                 AdminOutcome { id: t.id.to_string(), title: t.title.to_string(), ok, message }
