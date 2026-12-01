@@ -111,9 +111,11 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W5 | Network judge | blocked | After W4 |
 | D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | done | See PAST.md. The cause was FX's Performance Mode being on (by design it cuts the animations); turn it off for the full fly-away and hover. Frame-loop costs fixed; not measured by eye here |
 | P0 | Fable plan Phase 0: fixture gallery and by-eye checklist | done | See PAST.md and "By-eye checklist" below. The checklist needs about 10 minutes of the user's time in the real window |
-| P1 | Fable plan Phase 1: cleanup (FUTURE.md items 3-7) | active | Gallery findings below feed it. Item 3 done: see "Words" in Rules |
+| P1 | Fable plan Phase 1: cleanup (FUTURE.md items 3-7) | done | See PAST.md. Sonnet review: 1 bug and 6 minors fixed; leftovers under Open issues |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 | DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Tested by the user in the running app (2026-11-30):** it works, including an admin change through the Windows prompt and app removal. Deferred items are in FUTURE.md |
+| DB2 | Rest of Debloat (Fable plan 2026-11-30): admin-gap design documented (gate before the next tag); startup-on asks for admin only when needed; per-game fullscreen optimizations off; windowed-games switch read-only after a hand check; background apps skipped | active | Asked 2026-11-30: Fable plans, then build |
+| SP | Free up space: show what takes space, clean safe junk (no-admin first, then admin items behind one prompt), old unplayed games by size (uninstall through their launcher; FX never deletes game files), a visual disk map like WinDirStat/WizTree but nicer | queued | Approved 2026-11-30, after DB2. Research, then plan, then build |
 
 ## By-eye checklist (Phase 0, for the user)
 The fixture gallery shows every page and state, but only the real window shows these. About 10 minutes, no game needed except item 4.
@@ -126,16 +128,11 @@ The fixture gallery shows every page and state, but only the real window shows t
 7. **Tray and hotkey:** the tray menu works and the hotkey opens the dock.
 8. **Drag an .exe** onto the window; it is added.
 9. **Debloat page** opens and scans (it isn't in the gallery yet). Checked by the user 2026-11-30.
+10. **Palette (Ctrl+K), Phase 1:** "Check my PC" opens PC health and runs the check; "Undo last change" names the change and undoes it; after a fix, the toast's "See in Changes" opens Changes.
 
 **Gallery** (dev only, never in a release build): with `npm run tauri dev` running, open `http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions` (states: empty, healthy, learning, worse, live, errors; see the header of `src/dev/gallery.tsx`). Screenshots: `node scripts/gallery-shots.mjs <folder>`; `--check` only checks that every page renders with nothing unmocked.
 
-**What the gallery showed (2026-11-30), for Phase 1:**
-- The library's search, Scan PC and Add stay in the top bar on PC Health and Settings (item 6).
-- A failed load shows only toasts; the Sessions tab then looks like "no checks yet" (item 6). The gallery shows each toast twice; that is React's dev-only double run, so check a release build before de-duplicating.
-- Changes: an undone change still says "Waiting for a check" and asks for a bottleneck check (item 3).
-- The report's Stutters tile is cramped: "0.2 a minute · over 50 ms 0.1, over 100 ms 0.0 a minute" (item 5).
-- The normal-range list under "Measure my games" puts the first game's name on its own line and the rest inline (item 5).
-- One check, three names: "Bottleneck check", "Play & check", "Measure my games while I play" (item 3, already planned).
+**What the gallery showed (2026-11-30)** is fixed in Phase 1 (see PAST.md). Still true: the gallery shows each error toast twice; that is React's dev-only double run, so check a release build before de-duplicating.
 
 ## Ideas found along the way
 Added to the plan 2026-11-30: FUTURE.md "Proposed plan: ideas + GUI pass (Fable, awaiting OK)" turns these into phased work. Not approved until the user confirms.
@@ -207,6 +204,7 @@ Passing these checks shows observed compatibility only; it is not proof that an 
 **Authorized interventions**
 - Session-scoped, reversible system settings the user turned on (power plan via `optimize_on_launch`).
 - Persistent changes need explicit authorization (health fixes, each undoable).
+- Per-game fullscreen optimizations off (`gameflags.rs`, Launch Profile): the user's own `AppCompatFlags\Layers` value for the game's exe, the same as the Properties box. Never the game's files. Undo puts back the exact value, or takes out only FX's flag if something else was added since. Not verified by hand.
 
 **Per-game policy** (`compat.rs`)
 - **Strict** when anti-cheat is:
@@ -263,11 +261,16 @@ Passing these checks shows observed compatibility only; it is not proof that an 
   - the SteamGridDB key is stored in plain text (low value);
   - the installer is not Authenticode-signed;
   - turn on 2FA and protect `v*` tags on GitHub;
-  - Debloat's admin step starts FX's own exe elevated, and FX installs per user, so a program already running as the user could replace the exe before the Windows prompt (the prompt then runs that program). Frame timing's admin step has the same exposure: it elevates Windows PowerShell, but the per-user FX exe writes the script. Rechecked 2026-11-30: elevating Windows tools instead of FX ("option 1") doesn't close it, since a swapped FX would hand them different commands, and it would drop the helper's checks (ids only, rebuilt from the catalog, backups checked). A signature check doesn't close it either (the file can change after the check). The only real fix: admin changes only when FX runs from a folder the user can't write (Program Files), keeping the current helper. Waiting on the user's choice.
+  - Debloat's admin step starts FX's own exe elevated, and FX installs per user, so a program already running as the user could replace the exe before the Windows prompt (the prompt then runs that program). Frame timing's admin step has the same exposure: it elevates Windows PowerShell, but the per-user FX exe writes the script. Rechecked 2026-11-30: elevating Windows tools instead of FX ("option 1") doesn't close it, since a swapped FX would hand them different commands, and it would drop the helper's checks (ids only, rebuilt from the catalog, backups checked). A signature check doesn't close it either (the file can change after the check). The only real fix: admin changes only when FX runs from a folder the user can't write (Program Files), keeping the current helper. **Known limit; gate it before the next tag.** v0.1.0 and v0.1.1 are public, and neither has an admin step (checked 2026-11-30). Design in FUTURE.md, "Admin gate". Waiting on the user: switch the installer to `both` (per-machine install possible), or stay per-user and keep admin changes off in release builds.
 - **Not verified by hand:**
+  - the fullscreen optimizations switch in the Launch Profile (that the game's Properties box shows it ticked, and that Undo clears it);
   - dock focus behaviour;
   - multi-monitor DPI;
   - live launch from the dock;
   - the pinned-dock hover fix;
   - the stutter black box with real stutters.
+- **Phase 1 leftovers (2026-11-30):**
+  - The palette's "Undo last change" covers Windows fixes and per-game boost. When the Debloat session's per-game fullscreen optimizations change is committed, add it (`api.gameFsoSet(id, false)`); until then the entry hides when that is the newest change.
+  - On the PC page, the optimizer settings and compatibility loads still report failures only as toasts.
+  - "PC Health Check" (page), "PC check" (dock) and "Check my PC" (button) still name the PC side three ways.
 - **Only games started from FX or the dock are measured.** A watcher for games started elsewhere would be new scope.

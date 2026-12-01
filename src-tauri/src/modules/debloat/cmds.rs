@@ -36,8 +36,8 @@ fn log_batch(db: &crate::db::Db, r: &BatchResult, action: &str, ok: Event, why: 
     };
     for id in &r.done {
         let mut o = String::from("Done.");
-        // Only changes for the whole PC go through the restore point step.
-        if let Some(rp) = r.restore_point.as_ref().filter(|_| super::is_admin(id).unwrap_or(false)) {
+        // Only changes made with Windows' permission go through the restore point step.
+        if let Some(rp) = r.restore_point.as_ref().filter(|_| r.by_admin.contains(id)) {
             o = format!("{o} {rp}");
         }
         interventions::log(db, entry(id, ok).outcome(o));

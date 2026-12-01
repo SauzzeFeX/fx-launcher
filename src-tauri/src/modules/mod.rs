@@ -4,6 +4,7 @@
 //! reverted, even if the launcher crashed in between.
 
 pub mod debloat;
+pub mod gameflags;
 pub mod health;
 pub mod optimizer;
 pub mod perfcheck;

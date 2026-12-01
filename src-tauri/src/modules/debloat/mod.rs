@@ -437,8 +437,12 @@ fn save(db: &Db, m: &UndoMap) -> Result<()> {
 /// What has to change for `id`, with the backups; values already at their
 /// target and things this Windows doesn't have are left out.
 fn plan(roots: &Roots, id: &str) -> Result<Vec<(Change, Rec)>> {
+    Ok(pending(roots, changes(id, true)?))
+}
+
+fn pending(roots: &Roots, cs: Vec<Change>) -> Vec<(Change, Rec)> {
     let mut out = Vec::new();
-    for c in changes(id, true)? {
+    for c in cs {
         let Some(cur) = current(roots, &c) else { continue };
         if at_target(&c, &cur) {
             continue;
@@ -447,7 +451,13 @@ fn plan(roots: &Roots, id: &str) -> Result<Vec<(Change, Rec)>> {
             out.push((c, r));
         }
     }
-    Ok(out)
+    out
+}
+
+/// Asks Windows for permission only when something that still has to change
+/// needs it: turning a startup program back on may only need the user's switch.
+fn needs_admin(roots: &Roots, id: &str) -> Result<bool> {
+    Ok(plan(roots, id)?.iter().any(|(c, _)| c.admin()))
 }
 
 /// Saves the backups before anything is written. An existing record keeps
@@ -498,6 +508,9 @@ pub struct BatchResult {
     pub failed: Vec<Failure>,
     /// What happened with the restore point, when one was involved.
     pub restore_point: Option<String>,
+    /// Ids that went through Windows' permission prompt (and so the restore point step).
+    #[serde(skip)]
+    pub by_admin: Vec<String>,
 }
 
 impl BatchResult {
@@ -731,10 +744,12 @@ pub fn apply(db: &Db, ids: &[String]) -> BatchResult {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut res = BatchResult::default();
     let build = win_info().build_str();
-    let (local, admin) = split(ids, is_admin, &mut res);
+    let roots = Roots::real();
+    let (local, admin) = split(ids, |id| needs_admin(&roots, id), &mut res);
     apply_local(&Roots::real(), db, &local, &build, &mut res);
     if !admin.is_empty() {
         apply_admin(db, &admin, &build, &mut res);
+        res.by_admin = admin;
     }
     res
 }
@@ -1101,5 +1116,19 @@ mod tests {
         assert!(r.admin());
         let r = Rec::Reg { hive: Hive::User, path: r"Software\Microsoft\Siuf\Rules".into(), name: "x".into(), prev: None };
         assert!(!r.admin());
+    }
+
+    #[test]
+    fn startup_on_asks_for_admin_only_when_the_machine_switch_is_off() {
+        let s = Scratch::new();
+        let path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        let admin = |s: &Scratch| pending(&s.roots, changes("startup-on:m-run:Some App", false).unwrap()).iter().any(|(c, _)| c.admin());
+        // Machine switch on, the user's switch off: only the user's switch changes.
+        write_val(&s.roots.machine, path, "Some App", &RegVal::Binary(vec![2; 12])).unwrap();
+        write_val(&s.roots.user, path, "Some App", &RegVal::Binary(vec![3; 12])).unwrap();
+        assert!(!admin(&s));
+        // Machine switch off: that one needs permission.
+        write_val(&s.roots.machine, path, "Some App", &RegVal::Binary(vec![3; 12])).unwrap();
+        assert!(admin(&s));
     }
 }

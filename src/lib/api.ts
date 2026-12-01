@@ -202,6 +202,16 @@ export interface PerfDone {
   auto: boolean;
 }
 
+/** Fullscreen optimizations for one game (gameflags.rs). */
+export interface FsoState {
+  /** FX knows the game's program file. */
+  eligible: boolean;
+  /** Off for this game, by anyone. */
+  off: boolean;
+  /** FX turned them off and can turn them back on. */
+  byFx: boolean;
+}
+
 /** One game's normal session-to-session range (proof.rs Floor). */
 export interface NoiseFloor {
   fps: number;
@@ -534,6 +544,8 @@ export const api = {
   healthScan: () => invoke<HealthReport>("health_scan"),
   healthApplyFix: (id: string) => invoke<void>("health_apply_fix", { id }),
   healthUndoFix: (id: string) => invoke<void>("health_undo_fix", { id }),
+  gameFsoState: (id: number) => invoke<FsoState>("game_fso_state", { id }),
+  gameFsoSet: (id: number, off: boolean) => invoke<FsoState>("game_fso_set", { id, off }),
   proofResults: () => invoke<ProofResult[]>("proof_results"),
   showMainWindow: () => invoke<void>("show_main_window"),
   compatAll: () => invoke<Record<number, Compat>>("compat_all"),

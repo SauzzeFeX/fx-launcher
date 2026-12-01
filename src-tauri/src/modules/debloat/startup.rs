@@ -108,12 +108,15 @@ pub fn list(undo: &UndoMap) -> Vec<StartupEntry> {
             let off_id = format!("startup-off:{}:{name}", loc.id);
             let on_id = format!("startup-on:{}:{name}", loc.id);
             let undo_id = [&off_id, &on_id].into_iter().find(|i| undo.contains_key(*i)).cloned();
+            // Turning a machine entry back on needs permission only when its
+            // machine switch is off; the user's switch is enough otherwise.
+            let admin = loc.hive == Hive::Machine && (on || !switch_on(Hive::Machine, loc.approved, &name));
             out.push(StartupEntry {
                 loc: loc.id,
                 name,
                 command,
                 enabled: on,
-                admin: loc.hive == Hive::Machine,
+                admin,
                 apply_id: if on { off_id } else { on_id },
                 undo_id,
             });

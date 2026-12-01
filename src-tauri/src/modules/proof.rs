@@ -23,7 +23,7 @@ const PER_SIDE: usize = 3;
 /// too easily a good or bad day.
 pub const MIN_AFTER: usize = 2;
 /// Changes FX makes that can be judged (and undone).
-pub const TRACKED: &[&str] = &["gamemode", "gamedvr", "gpupref", "boost"];
+pub const TRACKED: &[&str] = &["gamemode", "gamedvr", "gpupref", "boost", "fso"];
 /// Changes FX notices on its own between sessions. Judged the same way, but
 /// FX didn't make them, so it can't undo them.
 pub const NOTICED: &[&str] = &["noticed_driver", "noticed_windows", "noticed_game", "noticed_settings", "noticed_addons", "noticed_apps"];

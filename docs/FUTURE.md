@@ -38,7 +38,7 @@ Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a revie
 1. Fixture gallery (M): a dev-only route renders the real pages and the dock over `@tauri-apps/api/mocks` with fixture states (empty, learning, healthy, worse with undo, live, load failures). Headless Edge screenshots at two widths, Performance Mode on and off. Absent from release builds.
 2. By-eye checklist (S): what only the real window shows (blur, calm mode, focus return, dock hover and fly-away with Performance Mode off, pinned dock, multi-monitor DPI). About 10 minutes of the user's time.
 
-**Phase 1, cleanup (first).**
+**Phase 1, cleanup (first).** Done 2026-11-30; see PAST.md. Item 7's toast button says "See in Changes": not every fix is tracked for proof, but every one is in the change log.
 3. Naming and copy (S): one name for the check ("Bottleneck check" / "Play & check" / "Measure my games"), an intro covering all four tabs, a shorter Measure toggle text, "Waiting for a check" fixed for background measuring, one date style.
 4. One reduced-motion path (S/M): today three mechanisms (`perf` class, `useMotionOn`, MotionConfig); make `useMotionOn` the one switch, cover transitions, pulse, button scale and Play overshoot; stop the CheckCard stagger replaying on each tab switch.
 5. Report and charts polish (M): `ReportRow` uses `Collapse`; one heading class; shared axis/hover code for the two timelines; readable axis colour; no `title=`-only information; one error colour.
@@ -60,13 +60,20 @@ Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a revie
 
 **Top GUI/UX ideas by value for effort:** palette verbs (Raycast style); "usual" under every number (Steam Deck, NVIDIA App); change receipts linking to the proof rail (Linear, Arc); a quiet "Measuring" chip (Game Bar); a per-game timeline.
 
+## Admin gate (before the next tag)
+Debloat's admin helper and frame timing elevate code the per-user FX exe controls (CURRENT.md, Open issues). Design, not built:
+- `win::install_protected()`: canonicalize `current_exe()` and compare it, case-insensitively, as a path prefix with `SHGetKnownFolderPath` for `FOLDERID_ProgramFiles` and `FOLDERID_ProgramFilesX64`. A prefix check, not an ACL check.
+- Check it again in `admin::entry()`, so a helper started some other way refuses too. Skip the check under `cfg!(debug_assertions)` so development builds still work.
+- `Scan.admin_ok`: admin items are shown but disabled, with "FX is installed just for your account, so it can't safely change settings for the whole PC. Install FX for all users to use these."
+- The same gate for frame timing's fix.
+- Installer: NSIS `installMode` is `currentUser` now. `both` lets the user pick an install for all users, which needs admin, and per-machine updates then ask for permission every time. Unconfirmed: whether an existing per-user install stays per-user under `both`.
+
 ## Debloat: deferred items
 The Debloat page is built (PAST.md, "Debloat toolset"). Left for later:
 
 - F02 Game DVR capture off (`GameConfigStore\GameDVR_Enabled`, `GameDVR\AppCaptureEnabled`): Health already turns off background recording; this would also remove Game Bar capture, so it needs its own wording.
-- F05 per-game fullscreen optimizations off (`AppCompatFlags\Layers`): a per-game compatibility fix; it belongs on a game's page, not in debloat. Researched 2026-11-30: the checkbox and flag still exist on 25H2 (`acppage.dll`), HKCU needs no admin; Microsoft says FSO is as good or better on average and to turn it off only for lag or slowdowns; helps only old DX9/DX11 exclusive-fullscreen games, nothing for DX12. Undo must merge tokens (keep `HIGHDPIAWARE` etc.), copy what the Compatibility tab writes, and be checked with PresentMon on a real game. The global `GameDVR_FSE*` values are undocumented: skip.
-- F06 optimizations for windowed games (`DirectXUserGlobalSettings` `SwapEffectUpgradeEnable=1;`): the registry path is from memory and absent on the dev PC; verify before offering. Researched 2026-11-30: Microsoft's own feature (DX10/11 windowed games move to flip model: lower latency, VRR, Auto HDR), global and per-app switches in Settings, no admin; Auto HDR forces it on. The value format comes only from a forum and the default when the value is absent is unknown, so first flip it in Settings and diff what Windows writes.
-- Per-app "background activity off" for listed apps (`BackgroundAccessApplications\<family>`): how well Windows 11 still honours this key is unverified; removing the app covers the common case. Researched 2026-11-30: don't build. It affects Store apps only (Discord, Steam and other normal programs are untouched, per Microsoft), the store behind Always/Power optimized/Never is unconfirmed, and the documented policy needs admin and can break notifications.
+- F05 per-game fullscreen optimizations off: built 2026-11-30 in the Launch Profile (PAST.md). Still to do: check with PresentMon on a real old DX9/DX11 game. The global `GameDVR_FSE*` values are undocumented: skip.
+- F06 optimizations for windowed games (`DirectXUserGlobalSettings` `SwapEffectUpgradeEnable=1;`): the registry path is from memory and absent on the dev PC; verify before offering. Researched 2026-11-30: Microsoft's own feature (DX10/11 windowed games move to flip model: lower latency, VRR, Auto HDR), global and per-app switches in Settings, no admin; Auto HDR forces it on. The value format comes only from a forum and the default when the value is absent is unknown, so first flip it in Settings and diff what Windows writes. Plan (2026-11-30): no FX switch. After the user's hand check (global switch, then one game's switch, with `reg query HKCU\Software\Microsoft\DirectX /s` before and after each), a read-only Graphics row in PC health (On / Off / Windows default) with a "Show me" link to `ms-settings:display-advancedgraphics`.
+- Per-app "background activity off" for listed apps (`BackgroundAccessApplications\<family>`): how well Windows 11 still honours this key is unverified; removing the app covers the common case. Researched 2026-11-30: not being built. It affects Store apps only (Discord, Steam and other normal programs are untouched, per Microsoft), the store behind Always/Power optimized/Never is unconfirmed, and the documented policy needs admin and can break notifications.
 - Startup records for programs that were uninstalled after FX switched them off stay saved but aren't shown; a "clean up" or listing for them.
-- `startup-on` for an all-accounts entry asks for permission even when only your own switch needs changing.
 - After a timed-out admin batch the helper's result file can be left in the temp folder (harmless clutter).

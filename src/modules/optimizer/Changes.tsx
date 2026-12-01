@@ -96,7 +96,7 @@ function ProofList({ onChanged }: { onChanged: () => void }) {
           {p.experiment.undoneAt != null && <p className="text-small text-zinc-500">Undone {formatRelative(p.experiment.undoneAt)}.</p>}
           <div className="flex flex-wrap gap-2">
             {p.verdict === "worse" && p.canUndo && (
-              <button className="btn !py-1 text-small" disabled={busy != null} onClick={() => act(p.experiment.id, api.proofUndo, "Change undone.")}>
+              <button className="btn !py-1 text-small" disabled={busy != null} onClick={() => act(p.experiment.id, (id) => api.proofUndo(id).then(() => useStore.getState().set({ healthReport: null })), "Change undone.")}>
                 Undo this change
               </button>
             )}
@@ -163,6 +163,7 @@ const ACTION_LABEL: Record<string, string> = {
   wow_addon_update: "FX addon updated",
   wow_addon_remove: "FX addon removed",
   wifi_scan_hold: "Wi-Fi scan hold",
+  "gameflag:fso": "Fullscreen optimizations",
 };
 /** PC health fixes by id (see fix_why in interventions.rs). */
 const FIX_LABEL: Record<string, string> = {

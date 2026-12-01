@@ -177,6 +177,8 @@ pub fn run() {
             modules::debloat::cmds::debloat_start_fresh,
             commands::health_apply_fix,
             commands::health_undo_fix,
+            commands::game_fso_state,
+            commands::game_fso_set,
             commands::proof_results,
             commands::compat_all,
             commands::interventions_list,

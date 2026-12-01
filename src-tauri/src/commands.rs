@@ -7,6 +7,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::models::{AppSettings, ArtOption, Candidate, Item, ItemPatch};
+use crate::modules::gameflags::{self, FsoState};
 use crate::modules::health::{self, HealthReport};
 use crate::modules::perfcheck::{self, LiveStatus, Report};
 use crate::modules::optimizer::{self, CommandOutput, OptimizerConfig};
@@ -51,6 +52,22 @@ pub fn update_item(app: AppHandle, state: State<'_, AppState>, id: i64, patch: I
 
 #[tauri::command]
 pub fn remove_item(app: AppHandle, state: State<'_, AppState>, id: i64, ignore: bool) -> CmdResult<()> {
+    // A Windows setting FX changed for this game goes back first: once the
+    // game is gone from FX there's no Undo button for it.
+    if gameflags::in_effect(&state.db, id) {
+        if perfcheck::is_active() {
+            return Err("A performance check is running. Remove this game when it finishes: FX first puts back a Windows setting it changed for it.".into());
+        }
+        let res = gameflags::undo(&state.db, id);
+        let mut e = fso_entry(id, Event::Reverted).outcome("Put back because you removed the game from FX.");
+        if let Err(x) = &res {
+            e.event = Event::Failed;
+            e.outcome = Some(format!("Couldn't put it back, so the game wasn't removed: {x:#}"));
+        }
+        interventions::log(&state.db, e);
+        res.map_err(|e| format!("{e:#}"))?;
+        let _ = proof::mark_undone(&state.db, "fso", Some(id), now_unix());
+    }
     if let Some(item) = state.db.remove_item(id, ignore).map_err(err)? {
         state.art.discard(item.artwork_path.as_deref());
         state.art.discard(item.icon_path.as_deref());
@@ -539,6 +556,66 @@ pub async fn health_undo_fix(state: State<'_, AppState>, id: String) -> CmdResul
     .map_err(err)
 }
 
+// ---------- per-game Windows settings ----------
+
+fn fso_entry(id: i64, ev: Event) -> Entry {
+    Entry::new("gameflag:fso", ev, Scope::Persistent, Authorization::Click).item(id).why(
+        "You turned off fullscreen optimizations for this game.",
+        "Windows runs this game in true fullscreen, the same as the box in the game's Properties.",
+        "Turn the switch back on in the game's Launch Profile.",
+    )
+}
+
+#[tauri::command]
+pub fn game_fso_state(state: State<'_, AppState>, id: i64) -> CmdResult<FsoState> {
+    Ok(gameflags::state(&state.db, &get(&state, id)?))
+}
+
+/// `off`: turn fullscreen optimizations off for the game, or put back what
+/// was there before FX.
+#[tauri::command]
+pub async fn game_fso_set(state: State<'_, AppState>, id: i64, off: bool) -> CmdResult<FsoState> {
+    if perfcheck::is_active() {
+        return Err("A performance check is running. Changes wait until it finishes so they don't spoil the measurement.".into());
+    }
+    let db = state.db.clone();
+    let item = get(&state, id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if off {
+            match gameflags::turn_off(&db, &item) {
+                Ok(gameflags::Applied::Done) => {
+                    let exp = proof::record(&db, "fso", &format!("Fullscreen optimizations off for {}", item.name), Some(id), now_unix()).ok().flatten();
+                    interventions::log(&db, fso_entry(id, Event::Applied).experiment(exp).outcome("Done."));
+                }
+                Ok(gameflags::Applied::Already) => {
+                    let mut e = fso_entry(id, Event::Skipped).outcome("Already off in Windows (not by FX); nothing changed.");
+                    e.rollback = "Nothing to undo: FX didn't change anything.".into();
+                    interventions::log(&db, e);
+                }
+                Err(x) => {
+                    interventions::log(&db, fso_entry(id, Event::Failed).outcome(format!("{x:#}")));
+                    return Err(format!("{x:#}"));
+                }
+            }
+        } else {
+            match gameflags::undo(&db, id) {
+                Ok(true) => {
+                    interventions::log(&db, fso_entry(id, Event::Reverted).outcome("You turned it back on."));
+                    let _ = proof::mark_undone(&db, "fso", Some(id), now_unix());
+                }
+                Ok(false) => return Err("FX didn't turn this off, so there's nothing for it to put back. Change it in the game's Properties instead.".into()),
+                Err(x) => {
+                    interventions::log(&db, fso_entry(id, Event::Failed).outcome(format!("Undo failed: {x:#}")));
+                    return Err(format!("{x:#}"));
+                }
+            }
+        }
+        Ok(gameflags::state(&db, &item))
+    })
+    .await
+    .map_err(err)?
+}
+
 // ---------- proof of fix ----------
 
 #[tauri::command]
@@ -550,6 +627,7 @@ pub fn proof_results(state: State<'_, AppState>) -> CmdResult<Vec<ExperimentResu
         .rev()
         .map(|e| {
             let in_effect = match e.item_id {
+                Some(id) if e.fix == "fso" => gameflags::in_effect(&state.db, id),
                 Some(id) => e.fix == "boost" && items.iter().any(|i| i.id == id && i.optimize_on_launch),
                 None => health::fix_in_effect(&state.db, &e.fix),
             };
@@ -567,6 +645,7 @@ pub async fn proof_undo(app: AppHandle, state: State<'_, AppState>, id: i64) -> 
     }
     // Re-check now: the list on screen may be stale.
     let in_effect = match e.item_id {
+        Some(item) if e.fix == "fso" => gameflags::in_effect(&db, item),
         Some(item) => e.fix == "boost" && db.get_item(item).ok().flatten().is_some_and(|i| i.optimize_on_launch),
         None => health::fix_in_effect(&db, &e.fix),
     };
@@ -576,6 +655,16 @@ pub async fn proof_undo(app: AppHandle, state: State<'_, AppState>, id: i64) -> 
         return Err("This change was already undone or isn't marked as worse any more.".into());
     }
     match e.item_id {
+        Some(item) if e.fix == "fso" => {
+            let res = gameflags::undo(&db, item);
+            let mut entry = fso_entry(item, Event::Reverted).outcome("You undid it from \"Did it help?\" after it measured worse.");
+            if let Err(x) = &res {
+                entry.event = Event::Failed;
+                entry.outcome = Some(format!("Undo failed: {x:#}"));
+            }
+            interventions::log(&db, entry);
+            res.map_err(|e| format!("{e:#}"))?;
+        }
         Some(item) => {
             db.update_item(item, &ItemPatch { optimize_on_launch: Some(false), ..Default::default() }).map_err(err)?;
             crate::tray::refresh(&app);
