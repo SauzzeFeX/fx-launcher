@@ -193,6 +193,20 @@ export interface PerfLive {
   scanHold: boolean;
   /** First full session since a graphics driver or game update: it won't count toward the normal range. */
   warmUp?: "driver" | "game" | "driver_game" | null;
+  /** The game's connection, while FX hears it: round trip, and a rare pause in its data that just ended. `steady`: enough seen, pauses rare, none just now. */
+  net?: { rttMs: number | null; pauseMs: number | null; steady: boolean } | null;
+}
+
+/** Which of the bottleneck check's readings work on this PC (perfcheck/sight.rs). */
+export interface PerfSight {
+  /** The user may read graphics events in this sign-in session. */
+  frameTiming: boolean;
+  /** PresentMon is next to the app. */
+  presentmon: boolean;
+  /** Windows refused the network lane earlier in this run. */
+  laneDenied: boolean;
+  /** A Wi-Fi adapter is present. */
+  wifi: boolean;
 }
 
 export interface PerfDone {
@@ -586,6 +600,7 @@ export const api = {
   wifiLogSave: () => invoke<number | null>("wifi_log_save"),
   perfDeleteReport: (id: number) => invoke<void>("perf_delete_report", { id }),
   perfBaselines: () => invoke<Baseline[]>("perf_baselines"),
+  perfSight: () => invoke<PerfSight>("perf_sight"),
   wowAddonStatus: () => invoke<WowAddonStatus[]>("wow_addon_status"),
   /** Installs or updates (install: true) or removes the FX addon. */
   wowAddonSet: (id: number, install: boolean) => invoke<WowAddonStatus>("wow_addon_set", { id, install }),

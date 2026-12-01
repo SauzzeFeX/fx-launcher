@@ -8,6 +8,7 @@ pub mod apps;
 pub mod blackbox;
 pub mod frames;
 pub mod schema;
+pub mod sight;
 pub mod sys;
 
 use std::collections::{HashMap, HashSet};
@@ -1102,6 +1103,50 @@ pub struct LiveStatus {
     /// First full session since a graphics driver or game update
     /// (`proof::warm_up`): "driver" | "game" | "driver_game".
     pub warm_up: Option<String>,
+    /// The game's connection, while the network lane hears it.
+    pub net: Option<LiveNet>,
+}
+
+/// The game's connection on the live card: its round trip, and a pause in
+/// its incoming data that ended in the last few seconds (only when pauses
+/// have been rare lately, by the same rule as stutter moments).
+#[derive(Debug, Clone, Copy, Serialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveNet {
+    /// Median smoothed round trip over the last 10 seconds, ms.
+    pub rtt_ms: Option<u32>,
+    pub pause_ms: Option<u32>,
+    /// Enough lane to judge, pauses rare, and none just now. False while
+    /// too new to tell or when pauses are routine: then only the round
+    /// trip is shown, never "steady".
+    pub steady: bool,
+}
+
+/// Seconds of the lane the live card looks back over.
+const LIVE_NET_S: usize = 60;
+/// A pause is shown this long after it ended.
+const LIVE_PAUSE_S: usize = 5;
+/// Lane seconds needed before a pause can be called rare.
+const LIVE_RARE_MIN_S: usize = 30;
+
+/// `recent`: the lane's last seconds, oldest first (None while it was off).
+/// None when the lane heard nothing from the game.
+fn live_net(recent: &[Option<crate::netlane::Second>]) -> Option<LiveNet> {
+    let lane: Vec<crate::netlane::Second> = recent.iter().flatten().copied().collect();
+    if lane.iter().all(|s| s.rtt_ms.is_none() && s.gap_ms.is_none()) {
+        return None;
+    }
+    // The short windows are wall-clock seconds: a stretch with the lane off
+    // doesn't make an older pause count as "just now".
+    let mut rtts: Vec<u32> = recent.iter().rev().take(10).flatten().filter_map(|s| s.rtt_ms).collect();
+    rtts.sort_unstable();
+    let rtt_ms = rtts.get(rtts.len() / 2).copied();
+    // Each pause covers its length plus a second either side, as in `stalls`.
+    let covered: f32 = lane.iter().filter_map(|s| s.gap_ms).filter(|&g| g >= STALL_MS).map(|g| g as f32 / 1000.0 + 2.0).sum();
+    let rare = lane.len() >= LIVE_RARE_MIN_S && covered / (lane.len() as f32) < WAITS_RARE;
+    let just_now = recent.iter().rev().take(LIVE_PAUSE_S).flatten().filter_map(|s| s.gap_ms).filter(|&g| g >= STALL_MS).max();
+    let pause_ms = just_now.filter(|_| rare);
+    Some(LiveNet { rtt_ms, pause_ms, steady: rare && just_now.is_none() })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1411,6 +1456,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     let mut ended_by_cap = false;
     let mut tap: Option<frames::FrameTap> = None;
     let mut recent: std::collections::VecDeque<Vec<u16>> = std::collections::VecDeque::new();
+    let mut net_recent: std::collections::VecDeque<Option<crate::netlane::Second>> = std::collections::VecDeque::new();
     // The program drawing the game's window: its pid and "name=size-mtime".
     let mut build: Option<(u32, String)> = None;
 
@@ -1623,6 +1669,10 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         s.wifi = wifi.as_mut().and_then(|p| p.read());
         s.scan_hold = s.wifi.is_some() && super::wifihold::held_for(ctx.item_id);
         s.net = lane.as_ref().and_then(|l| l.read());
+        net_recent.push_back(s.net);
+        if net_recent.len() > LIVE_NET_S {
+            net_recent.pop_front();
+        }
         s.frames = tap.drain(&alive);
         s.pres = std::mem::take(&mut tap.presented);
         s.rendering |= !s.frames.is_empty();
@@ -1659,7 +1709,9 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
         // The game build is filled in once its program is found, so this can
         // change from none to "game" during the session.
         let warm_up = prev_fp.as_ref().zip(ctx.fingerprint.as_ref()).and_then(|(a, b)| super::proof::warm_up_fp(a, b));
+        let net_now = live_net(net_recent.make_contiguous());
         set_live(act, |l| {
+            l.net = net_now;
             l.warm_up = warm_up;
             l.phase = if warm { "measuring".into() } else { "warming".into() };
             l.measured_s = measured as u32;
@@ -2103,6 +2155,35 @@ mod tests {
         // Without the lane: none.
         let off: Vec<Sample> = v.iter().map(|s| Sample { net: None, ..s.clone() }).collect();
         assert!(rare_waits(&off, &counted).is_empty());
+    }
+
+    #[test]
+    fn live_connection_line() {
+        use crate::netlane::Second as Net;
+        let net = |rtt: Option<u32>, gap: Option<u32>| Some(Net { rtt_ms: rtt, resends: None, gap_ms: gap });
+        // Lane off, or nothing heard from the game: no line.
+        assert_eq!(live_net(&[None, None]), None);
+        assert_eq!(live_net(&[net(None, None); 40]), None);
+        // Steady: the median of the last 10 round trips, no pause.
+        let mut v: Vec<_> = (0..40).map(|i| net(Some(40 + i % 3), Some(30))).collect();
+        assert_eq!(live_net(&v), Some(LiveNet { rtt_ms: Some(41), pause_ms: None, steady: true }));
+        // A rare pause shows for a few seconds after it ended.
+        v[38] = net(Some(41), Some(800));
+        assert_eq!(live_net(&v).unwrap().pause_ms, Some(800));
+        assert!(!live_net(&v).unwrap().steady);
+        // Lane-off seconds still count as time: the pause isn't "just now".
+        let mut off = v.clone();
+        off.extend([None; LIVE_PAUSE_S]);
+        assert_eq!(live_net(&off).unwrap().pause_ms, None);
+        v.extend((0..LIVE_PAUSE_S).map(|_| net(Some(41), Some(30))));
+        assert_eq!(live_net(&v).unwrap().pause_ms, None);
+        assert!(live_net(&v).unwrap().steady);
+        // Too little lane to judge, or pauses are routine: no pause shown,
+        // and not called steady either.
+        let short: Vec<_> = (0..20).map(|i| net(Some(40), Some(if i == 19 { 800 } else { 30 }))).collect();
+        assert_eq!(live_net(&short), Some(LiveNet { rtt_ms: Some(40), pause_ms: None, steady: false }));
+        let routine: Vec<_> = (0..40).map(|i| net(Some(40), Some(if i % 5 == 0 { 400 } else { 30 }))).collect();
+        assert_eq!(live_net(&routine), Some(LiveNet { rtt_ms: Some(40), pause_ms: None, steady: false }));
     }
 
     /// Reports stored before slow-frame kinds and waits still load, and the

@@ -18,6 +18,7 @@ import type {
   ProofResult,
   Telemetry,
   WowAddonStatus,
+  PerfSight,
 } from "../lib/api";
 import type { BuildStatus } from "../lib/buildChip";
 import type { SpaceBlock, SpaceMapView, SpaceReport, SpaceScan, SpaceTarget } from "../lib/spaceApi";
@@ -51,6 +52,7 @@ export interface Responses {
   perf_reports: PerfReport[];
   perf_baselines: Baseline[];
   wow_addon_status: WowAddonStatus[];
+  perf_sight: PerfSight;
   dock_monitors: MonitorInfo[];
   dock_hotkey_error: string | null;
   telemetry_sample: Telemetry;
@@ -414,6 +416,7 @@ const LIVE: PerfLive = {
   wifi: true,
   scanHold: true,
   warmUp: "game",
+  net: { rttMs: 42, pauseMs: null, steady: true },
 };
 
 const WIFI_REPORTS: PerfReport[] = HEALTHY_REPORTS.map((r, i) => ({
@@ -531,6 +534,7 @@ const BASE: Responses = {
   perf_reports: HEALTHY_REPORTS,
   perf_baselines: NORMAL,
   wow_addon_status: [],
+  perf_sight: { frameTiming: true, presentmon: true, laneDenied: false, wifi: true },
   dock_monitors: [{ name: "GALLERY-1", primary: true, width: 2560, height: 1440 }],
   dock_hotkey_error: null,
   telemetry_sample: { cpu: 37, gpu: 94, ram: 48, fps: 112, game: null },
@@ -565,6 +569,7 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
       get_settings: settings({ measureGames: true }),
       perf_reports: [HEALTHY_REPORTS[0], { ...HEALTHY_REPORTS[2], itemId: 3, game: "Hollow Signal", id: 104, createdAt: NOW - 4 * D, warmUp: "driver" }],
       perf_baselines: LEARNING,
+      perf_sight: { frameTiming: false, presentmon: true, laneDenied: false, wifi: false },
       proof_results: [{ ...HEALTHY_PROOFS[0], verdict: "not_enough", games: [{ ...HEALTHY_PROOFS[0].games[0], verdict: "not_enough", afterN: 1, text: "1 of 2 sessions measured so far." }] }],
     }),
   worse: () =>

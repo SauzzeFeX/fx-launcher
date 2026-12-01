@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Collapse, Disclosure, LoadError, Section, Switch, Tabs, Toggle, tabPanel } from "../../components/ui";
+import { SightCard } from "./Sight";
 import { api, errorText, type Compat, type CommandOutput, type HealthCheck, type HealthReport, type OptimizerConfig, type PerfReport } from "../../lib/api";
 import { formatRelative } from "../../lib/format";
 import { useStore, type PcTab } from "../../lib/store";
@@ -284,6 +285,7 @@ export default function OptimizerView() {
                 )}
               </>
             )}
+            <SightCard />
           </>
         )}
         {tab === "boost" && (

@@ -244,6 +244,16 @@ function LiveCard({ live }: { live: PerfLive }) {
               {live.scanHold && <Chip>Wi-Fi scans held</Chip>}
             </div>
           )}
+          {live.net && (live.net.pauseMs != null || live.net.steady || live.net.rttMs != null) && (
+            <div className="mt-1 text-small text-zinc-400 tabular-nums">
+              {[
+                live.net.pauseMs != null ? `Game data paused for ${seconds(live.net.pauseMs)} just now` : live.net.steady ? "Connection steady" : null,
+                live.net.rttMs != null ? `${live.net.rttMs} ms round trip` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+          )}
         </div>
         <button className="btn !py-1 text-small" onClick={finish} disabled={stopping}>
           {stopping ? <Loader2 size={13} className="animate-spin" /> : <Square size={12} />} {live.auto ? "Stop measuring" : "Finish check"}

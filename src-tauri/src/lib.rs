@@ -199,6 +199,7 @@ pub fn run() {
             commands::wifi_log_save,
             commands::perf_delete_report,
             commands::perf_baselines,
+            commands::perf_sight,
             commands::wow_addon_status,
             commands::wow_addon_set,
             commands::game_info,

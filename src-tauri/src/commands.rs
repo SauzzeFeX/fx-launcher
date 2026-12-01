@@ -784,6 +784,13 @@ pub fn perf_baselines(state: State<'_, AppState>) -> CmdResult<Vec<crate::module
     Ok(crate::modules::proof::baselines(&perfcheck::reports(&state).map_err(err)?))
 }
 
+/// Which of the bottleneck check's readings work on this PC (PC health's
+/// "What FX can see" card). Read-only: starts no trace, asks for nothing.
+#[tauri::command]
+pub async fn perf_sight() -> CmdResult<perfcheck::sight::Sight> {
+    tauri::async_runtime::spawn_blocking(perfcheck::sight::sight).await.map_err(err)
+}
+
 /// The FX companion addon's state in each WoW edition in the library.
 #[tauri::command]
 pub async fn wow_addon_status(state: State<'_, AppState>) -> CmdResult<Vec<crate::wow_addon::Status>> {

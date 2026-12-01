@@ -477,6 +477,12 @@ impl Drop for Lane {
     }
 }
 
+/// Windows refused the lane earlier in this run, so it stays off until FX
+/// restarts.
+pub fn denied() -> bool {
+    DENIED.load(Ordering::SeqCst)
+}
+
 /// On quitting: a lane's thread may not get to drop, so stop its session
 /// here rather than leave it registered until the next check. Only when
 /// this FX started one, so another FX's lane isn't stopped.
