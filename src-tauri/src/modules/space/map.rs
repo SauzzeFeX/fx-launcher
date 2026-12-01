@@ -229,6 +229,14 @@ fn plain(p: &str) -> String {
     p.trim_end_matches('\\').to_lowercase()
 }
 
+/// Adds each folder's real path: a game reached through a junction, a subst
+/// drive or a short 8.3 name is scanned under its real one.
+fn with_real_paths(mut dirs: Vec<String>) -> Vec<String> {
+    let real: Vec<String> = dirs.iter().filter_map(|d| std::fs::canonicalize(d).ok()).map(|p| p.to_string_lossy().into_owned()).collect();
+    dirs.extend(real);
+    dirs
+}
+
 /// Game folders whose insides stay unnamed. A folder that is a known place
 /// or holds one (a drive, Program Files, your profile) is never sealed, so a
 /// game listed in an odd place can't hide everything around it.
@@ -328,11 +336,7 @@ pub fn job(db: &crate::db::Db, drive: &str) -> Result<Job, &'static str> {
             dirs.extend(rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path().to_string_lossy().into_owned()));
         }
     }
-    // Also by real path: a game reached through a junction, a subst drive or a
-    // short 8.3 name is scanned under its real one.
-    let real: Vec<String> = dirs.iter().filter_map(|d| std::fs::canonicalize(d).ok()).map(|p| p.to_string_lossy().into_owned()).collect();
-    dirs.extend(real);
-    let sealed = sealed_set(dirs, &places);
+    let sealed = sealed_set(with_real_paths(dirs), &places);
     Ok(Job { root: PathBuf::from(format!(r"\\?\{drive}\")), drive, sealed, places, used: total.saturating_sub(free) })
 }
 
@@ -383,6 +387,25 @@ mod tests {
         // Sealed folders are matched on the real path; places on the map's names.
         let sealed = sealed_set([s.0.join(r"Games\Quest").to_string_lossy().into_owned()], &places);
         Job { drive: "T:".into(), root: s.0.clone(), sealed, places, used }
+    }
+
+    #[test]
+    fn a_game_listed_through_a_junction_is_sealed_where_it_really_is() {
+        let s = Scratch::new("junction");
+        s.file(r"real\Quest\saves\slot1.dat", 10);
+        let plain = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J", &plain(&s.0.join("via")), &plain(&s.0.join("real"))]).output().unwrap();
+        assert!(ok.status.success());
+        // The library knows the game by the junction's path only.
+        let listed = s.0.join(r"via\Quest").to_string_lossy().into_owned();
+        let sealed = sealed_set(with_real_paths(vec![listed]), &Places::default());
+        let t = scan::scan(&s.0, "root", &sealed, 2, |_| true).unwrap();
+        let real = t.nodes[0].children.iter().map(|&c| &t.nodes[c as usize]).find(|n| &*n.name == "real").unwrap();
+        let quest = &t.nodes[real.children[0] as usize];
+        assert_eq!(&*quest.name, "Quest");
+        assert!(quest.sealed && quest.children.is_empty(), "nothing inside the game is named");
+        assert_eq!(quest.bytes, 10, "the game's size is still counted");
+        std::fs::remove_dir(s.0.join("via")).unwrap();
     }
 
     #[test]
