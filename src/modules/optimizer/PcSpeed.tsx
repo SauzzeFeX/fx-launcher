@@ -78,6 +78,15 @@ export default function PcSpeed({ card }: { card: (c: HealthCheck, i: number) =>
   }, [loadPre, loadHistory]);
 
   const running = status.state === "running";
+  // A game or a bottleneck check can start or end while the page is open:
+  // look again every few seconds so the button's reason stays true. Preflight
+  // only reads (it writes nothing), so this is cheap.
+  useEffect(() => {
+    if (running) return;
+    const t = window.setInterval(loadPre, 5000);
+    return () => window.clearInterval(t);
+  }, [running, loadPre]);
+
   const start = async () => {
     setStartErr(null);
     setStarting(true);
@@ -101,7 +110,7 @@ export default function PcSpeed({ card }: { card: (c: HealthCheck, i: number) =>
   };
 
   const latest = history?.[0] ?? null;
-  const disabledWhy = !pre ? (preErr ? null : "Checking which drives it can test…") : pre.blocked;
+  const disabledWhy = starting ? "Starting…" : !pre ? (preErr ? null : "Checking which drives it can test…") : pre.blocked;
 
   return (
     <Section title="Speed check">
@@ -222,9 +231,9 @@ function Details({ run }: { run: PcSpeedRun }) {
   if (run.cpu) {
     const c = run.cpu;
     const tail = c.series.slice(-Math.max(1, Math.min(10, Math.ceil(c.series.length / 3))));
-    const end = tail.reduce((a, b) => a + b, 0) / tail.length;
+    const end = tail.length > 0 ? `, ${Math.round(tail.reduce((a, b) => a + b, 0) / tail.length)} at the end` : "";
     const perf = c.perf.filter((p): p is number => p != null);
-    rows.push({ label: "Processor", value: `${c.threads} threads. One core ${Math.round(c.single)}, all cores ${Math.round(c.burst)} at first, ${Math.round(end)} at the end (million steps a second)` });
+    rows.push({ label: "Processor", value: `${c.threads} threads. One core ${Math.round(c.single)}, all cores ${Math.round(c.burst)} at first${end} (million steps a second)` });
     if (perf.length > 0) rows.push({ label: "Processor speed", value: `Windows reported ${Math.round(Math.min(...perf))}% to ${Math.round(Math.max(...perf))}% of its rated speed` });
   }
   rows.push({ label: "Power", value: run.power === "ac" ? "Plugged in" : run.power === "battery" ? "On battery" : "Unknown" });

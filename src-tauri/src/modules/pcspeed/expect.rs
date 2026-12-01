@@ -27,6 +27,11 @@ pub const HDD: Floor = Floor { read: 60.0, random: 0.2 };
 
 /// A full-load slowdown of this share or more is a finding. First guess.
 const SLOWDOWN: f64 = 0.10;
+/// "% Processor Performance" under this at the end of the minute: running
+/// below rated speed, which a healthy processor doesn't under load. First guess.
+const BELOW_RATED: f64 = 95.0;
+/// Windows reports a performance limit of more than this many points. First guess.
+const HELD: f64 = 5.0;
 /// Slower than the last check on the same power by this share: a finding. First guess.
 const VS_LAST: f64 = 0.15;
 /// Measured memory traffic under this share of channels × speed × 8 bytes
@@ -292,11 +297,13 @@ fn cpu_cards(c: &CpuResult, run: &Run, older: &[&Run]) -> Vec<HealthCheck> {
     if drop >= SLOWDOWN {
         let at = slowed_at(c, end);
         let title = format!("Slows by {} after {at} seconds", pct(drop));
-        let limited = match (perf_burst, perf_end) {
-            (Some(b), Some(e)) => e < b * 0.92 || held_end.is_some_and(|h| h > 5.0),
-            _ => held_end.is_some_and(|h| h > 5.0),
+        let held = held_end.is_some_and(|h| h > HELD);
+        let below_rated = perf_end.is_some_and(|e| e < BELOW_RATED);
+        let settled = match (perf_burst, perf_end) {
+            (Some(b), Some(e)) => e < b * 0.92,
+            _ => false,
         };
-        if limited {
+        if held || below_rated {
             out.push(with_link(
                 with_steps(
                     card("cpu", &format!("{title}: cooling or a power limit"), format!("-{}", pct(drop)), "warn",
@@ -311,6 +318,9 @@ fn cpu_cards(c: &CpuResult, run: &Run, older: &[&Run]) -> Vec<HealthCheck> {
                 "Show me",
                 "ms-settings:powersleep",
             ));
+        } else if settled {
+            out.push(card("cpu", &format!("{title}: settles at its long-run speed"), format!("-{}", pct(drop)), "info",
+                format!("Under full load it did {} less work by the end of the minute, but it still ran at or above its rated speed: it boosts for a while, then settles where its maker set it for long loads. That's normal for many processors.{same_as_last}", pct(drop))));
         } else if perf_end.is_none() && held_end.is_none() {
             out.push(card("cpu", &title, format!("-{}", pct(drop)), "info",
                 format!("Under full load the processor did {} less work by the end of the minute. Windows didn't report the processor's speed, so FX can't tell whether heat, a power limit or another program caused it.{same_as_last}", pct(drop))));
@@ -374,13 +384,27 @@ mod tests {
     #[test]
     fn slowdown_with_counters_moving_is_cooling_or_power() {
         let s = throttling(40, 78.0);
-        let perf = (0..65).map(|i| Some(if i < 40 { 120.0 } else { 95.0 })).collect();
+        let perf = (0..65).map(|i| Some(if i < 40 { 120.0 } else { 90.0 })).collect();
         let f = findings(&run_with(cpu(s, perf, vec![Some(0.0); 65]), "ac"), &[]);
         let c = f.iter().find(|c| c.id == "pcspeed-cpu").unwrap();
         assert_eq!(c.status, "warn");
         assert!(c.title.starts_with("Slows by 22% after 4"), "{}", c.title);
         assert!(c.title.ends_with("cooling or a power limit"));
         assert!(c.link.is_some() && !c.steps.is_empty());
+    }
+
+    #[test]
+    fn boost_settling_at_rated_speed_is_not_a_warning() {
+        let s = throttling(40, 80.0);
+        let perf = (0..65).map(|i| Some(if i < 40 { 128.0 } else { 101.0 })).collect();
+        let f = findings(&run_with(cpu(s, perf, vec![Some(0.0); 65]), "ac"), &[]);
+        let c = f.iter().find(|c| c.id == "pcspeed-cpu").unwrap();
+        assert_eq!(c.status, "info");
+        assert!(c.title.ends_with("settles at its long-run speed"), "{}", c.title);
+        let held = (0..65).map(|i| Some(if i < 40 { 0.0 } else { 12.0 })).collect();
+        let perf = (0..65).map(|i| Some(if i < 40 { 128.0 } else { 101.0 })).collect();
+        let f = findings(&run_with(cpu(throttling(40, 80.0), perf, held), "ac"), &[]);
+        assert_eq!(f.iter().find(|c| c.id == "pcspeed-cpu").unwrap().status, "warn", "Windows reports a limit");
     }
 
     #[test]

@@ -303,9 +303,10 @@ fn skip_reason(drive: &str, total: u64, free: u64, root_game: bool, own_folder: 
 
 /// The drives to test: the one holding FX's local folder (`local`) and every
 /// fixed drive holding a library game, each with a reason when skipped.
-/// Tries to create (and at once remove) the test file on each, so a drive
-/// that needs admin is skipped before the check starts.
-pub fn plan(local: &Path, lib: &Library) -> (Vec<Target>, Vec<Skipped>) {
+/// With `probe` (only when the check starts) it also sweeps a leftover and
+/// tries to create (and at once remove) the test file on each, so a drive
+/// that needs admin is skipped; without it nothing is written.
+pub fn plan(local: &Path, lib: &Library, probe: bool) -> (Vec<Target>, Vec<Skipped>) {
     let own = local.to_str().and_then(letter);
     let mut want: BTreeSet<char> = lib.game_drives.clone();
     want.extend(own);
@@ -323,6 +324,10 @@ pub fn plan(local: &Path, lib: &Library) -> (Vec<Target>, Vec<Skipped>) {
             continue;
         }
         let file = if own_folder { local.join(FILE_NAME) } else { PathBuf::from(format!(r"{drive}\{FILE_NAME}")) };
+        if !probe {
+            go.push(Target { class: class_of(c), drive, file });
+            continue;
+        }
         if own_folder {
             let _ = std::fs::create_dir_all(local);
         }

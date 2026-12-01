@@ -212,6 +212,16 @@ impl<'a> Ctl<'a> {
     }
 }
 
+/// Sets a stop flag when dropped, so worker threads end even if the
+/// thread that would have stopped them panics.
+pub struct StopOnDrop<'a>(pub &'a AtomicBool);
+
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// AC power, battery, or unknown; and whether the PC has a battery at all.
 fn power() -> (String, bool) {
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -301,15 +311,19 @@ impl Runner {
             };
             let result = std::panic::catch_unwind(AssertUnwindSafe(|| measure(&plan, &mut ctl)));
             let why = ctl.why;
+            drop(ctl);
             let status = match result {
                 Ok(_) if cancel.load(Ordering::Relaxed) => Status::Stopped { why: STOPPED.into() },
                 Ok(_) if why.is_some() => Status::Stopped { why: why.unwrap_or(STOPPED).into() },
-                Ok(run) => match save(&run) {
-                    Ok(id) => Status::Done { id },
-                    Err(e) => Status::Stopped { why: format!("The check finished, but FX couldn't save the result: {e}") },
+                Ok(run) => match std::panic::catch_unwind(AssertUnwindSafe(|| save(&run))) {
+                    Ok(Ok(id)) => Status::Done { id },
+                    Ok(Err(e)) => Status::Stopped { why: format!("The check finished, but FX couldn't save the result: {e}") },
+                    Err(_) => Status::Stopped { why: "The check finished, but FX couldn't save the result. Try again.".into() },
                 },
                 Err(_) => Status::Stopped { why: FAILED.into() },
             };
+            // `halt` holds the caller's job claim: free it before the page hears the check is over.
+            drop(halt);
             let mut g = self.lock();
             g.status = status.clone();
             g.cancel = None;

@@ -4,12 +4,11 @@
 //! (`GetSystemFirmwareTable`, no admin), not from the PowerShell probe.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Barrier;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::Ctl;
+use super::{Ctl, StopOnDrop};
 
 /// The copy's buffers, all threads together (half source, half destination):
 /// well past any processor cache.
@@ -65,7 +64,7 @@ fn kind_of(b: u8) -> Kind {
         0x18 => Kind::Ddr3,
         0x1A => Kind::Ddr4,
         0x22 => Kind::Ddr5,
-        0x1B..=0x1E | 0x23 | 0x24 => Kind::Lpddr,
+        0x1B..=0x1E | 0x23 => Kind::Lpddr,
         _ => Kind::Other,
     }
 }
@@ -168,14 +167,21 @@ fn copy_speed(threads: usize, total: usize, dur: Duration, ctl: &mut Ctl) -> Opt
     }
     let stop = AtomicBool::new(false);
     let done = AtomicU64::new(0);
-    let gate = Barrier::new(threads + 1);
+    // Workers wait for `go` so they all start together; `stop` releases them too.
+    let go = AtomicBool::new(false);
     let mut stopped = false;
     let mut took = Duration::ZERO;
     std::thread::scope(|s| {
+        let _stop = StopOnDrop(&stop);
         for (src, dst) in bufs.iter_mut() {
-            let (stop, done, gate) = (&stop, &done, &gate);
-            s.spawn(move || {
-                gate.wait();
+            let (stop, done, go) = (&stop, &done, &go);
+            let spawned = std::thread::Builder::new().name("pc-speed-mem".into()).spawn_scoped(s, move || {
+                while !go.load(Ordering::Acquire) {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::yield_now();
+                }
                 let mut at = 0;
                 while !stop.load(Ordering::Relaxed) {
                     dst[at..at + PIECE].copy_from_slice(&src[at..at + PIECE]);
@@ -183,8 +189,12 @@ fn copy_speed(threads: usize, total: usize, dur: Duration, ctl: &mut Ctl) -> Opt
                     at = (at + PIECE) % src.len();
                 }
             });
+            if spawned.is_err() {
+                stopped = true;
+                return;
+            }
         }
-        gate.wait();
+        go.store(true, Ordering::Release);
         let start = Instant::now();
         while start.elapsed() < dur {
             std::thread::sleep(Duration::from_millis(50));
@@ -212,7 +222,7 @@ pub fn measure(dur: Duration, ctl: &mut Ctl) -> Result<Option<MemResult>, String
     let sticks = sticks();
     let (mts, channels, expected_gbs) = expected(&sticks);
     let Some(gbs) = copy_speed(threads, total, dur, ctl) else {
-        return if ctl.stopped() { Ok(None) } else { Err("Not enough free memory to test without slowing the PC.".into()) };
+        return if ctl.stopped() { Ok(None) } else { Err("FX couldn't run the memory test this time. Try again.".into()) };
     };
     let kind = sticks.first().map(|s| s.kind);
     let rated = sticks.iter().filter_map(|s| crate::modules::health::rated_ram_speed(&s.part)).min();

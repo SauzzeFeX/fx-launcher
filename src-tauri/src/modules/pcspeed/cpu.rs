@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use windows::core::PCWSTR;
 use windows::Win32::System::Performance::*;
 
-use super::{Ctl, Times};
+use super::{Ctl, StopOnDrop, Times};
 
 /// Loop rounds between counter updates: well under a millisecond each.
 const CHUNK: u32 = 1 << 15;
@@ -129,6 +129,7 @@ fn phase(
     let done = AtomicU64::new(0);
     let (mut series, mut perf, mut held) = (Vec::new(), Vec::new(), Vec::new());
     let ok = std::thread::scope(|s| {
+        let _stop = StopOnDrop(&stop);
         for i in 0..threads {
             let (stop, done) = (&stop, &done);
             let spawned = std::thread::Builder::new()

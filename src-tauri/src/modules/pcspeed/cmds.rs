@@ -37,12 +37,13 @@ fn blocked(state: &AppState) -> Option<String> {
 }
 
 /// The plan for this PC: FX's local folder plus every drive with a library game.
-fn plan(app: &AppHandle, state: &AppState) -> CmdResult<Plan> {
+/// Only `probe` (at start) writes anything: see `disk::plan`.
+fn plan(app: &AppHandle, state: &AppState, probe: bool) -> CmdResult<Plan> {
     let local = app.path().app_local_data_dir().map_err(|_| "FX couldn't find its own folder.".to_string())?;
     let items = state.db.list_items().map_err(|e| e.to_string())?;
     let dirs: Vec<String> = items.into_iter().filter(|i| i.kind == "game").filter_map(|i| i.install_dir.or(i.path)).collect();
     let lib = Library::from_dirs(dirs.iter().map(String::as_str));
-    let (disks, skipped) = disk::plan(&local, &lib);
+    let (disks, skipped) = disk::plan(&local, &lib, probe);
     Ok(Plan { disks, skipped, times: Times::FULL })
 }
 
@@ -71,7 +72,7 @@ pub struct Preflight {
 pub async fn pcspeed_preflight(app: AppHandle) -> CmdResult<Preflight> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let p = plan(&app, &state)?;
+        let p = plan(&app, &state, false)?;
         Ok(Preflight {
             steps: p.steps(),
             seconds: p.seconds(),
@@ -107,7 +108,7 @@ pub async fn pcspeed_start(app: AppHandle, state: State<'_, AppState>) -> CmdRes
     }
     let claim = jobs::claim(jobs::Kind::Pc)?;
     let a = app.clone();
-    let p = tauri::async_runtime::spawn_blocking(move || plan(&a, &a.state::<AppState>())).await.map_err(|e| e.to_string())??;
+    let p = tauri::async_runtime::spawn_blocking(move || plan(&a, &a.state::<AppState>(), true)).await.map_err(|e| e.to_string())??;
     let db = state.db.clone();
     let (e, h) = (app.clone(), app);
     // The claim lives in the halt closure, which the check's thread owns and drops when it ends.
