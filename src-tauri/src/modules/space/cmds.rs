@@ -30,8 +30,12 @@ fn log(db: &crate::db::Db, o: &Outcome) {
         _ => "Can't be undone.",
     };
     let expected = t.map_or("", |t| t.after);
-    let title = if o.title.is_empty() { "an item FX doesn't know" } else { &o.title };
-    let e = Entry::new(&format!("space:{}", o.id), if o.ok { Event::Applied } else { Event::Failed }, Scope::Persistent, Authorization::Click)
+    // An id FX doesn't know is whatever the caller sent: it never reaches the log.
+    let (action, title) = match t {
+        Some(_) => (format!("space:{}", o.id), o.title.as_str()),
+        None => ("space:unknown".to_string(), "an item FX doesn't know"),
+    };
+    let e = Entry::new(&action, if o.ok { Event::Applied } else { Event::Failed }, Scope::Persistent, Authorization::Click)
         .why(&format!("You chose: {title}."), expected, rollback)
         .outcome(o.message.clone());
     interventions::log(db, e);

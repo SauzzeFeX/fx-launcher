@@ -179,8 +179,40 @@ pub fn measure(root: &Path, unit: Unit, cut: u64) -> Tally {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cleaned {
     pub freed: Tally,
-    /// Files that wouldn't delete (in use, read-only, no permission).
+    /// Files that weren't deleted: in use, no permission, or changed since
+    /// they were listed.
     pub left: u64,
+}
+
+/// The folder still resolves to itself: nothing above it was swapped for a
+/// link since it was listed. `dir` is under a canonical (`\\?\`) root.
+fn same_place(dir: &Path) -> bool {
+    std::fs::canonicalize(dir).is_ok_and(|c| c.as_os_str().eq_ignore_ascii_case(dir.as_os_str()))
+}
+
+enum Check {
+    Go,
+    Gone,
+    Changed,
+}
+
+/// Looked at again right before deleting: still old, still not a link or
+/// cloud file, and still in the folder that was listed. The folder is checked
+/// for every file, not once: a clean can take minutes.
+fn recheck(path: &Path, cut: u64) -> Check {
+    let m = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Check::Gone,
+        Err(_) => return Check::Changed,
+    };
+    if m.file_attributes() & (REPARSE | CLOUD) != 0 || m.creation_time().max(m.last_write_time()) >= cut {
+        return Check::Changed;
+    }
+    if path.parent().is_some_and(same_place) {
+        Check::Go
+    } else {
+        Check::Changed
+    }
 }
 
 /// Deletes for good (not to the Recycle Bin). A file that won't go is left
@@ -189,6 +221,14 @@ pub fn clean(root: &Path, unit: Unit, cut: u64) -> Cleaned {
     let mut c = Cleaned::default();
     for p in plan(root, unit, cut) {
         for (path, size) in &p.files {
+            match recheck(path, cut) {
+                Check::Gone => continue,
+                Check::Changed => {
+                    c.left += 1;
+                    continue;
+                }
+                Check::Go => {}
+            }
             match std::fs::remove_file(path) {
                 Ok(()) => {
                     c.freed.bytes += size;
@@ -199,7 +239,9 @@ pub fn clean(root: &Path, unit: Unit, cut: u64) -> Cleaned {
             }
         }
         for d in &p.dirs {
-            let _ = std::fs::remove_dir(d);
+            if d.parent().is_some_and(same_place) {
+                let _ = std::fs::remove_dir(d);
+            }
         }
     }
     c
@@ -213,7 +255,7 @@ fn lower(p: &Path) -> String {
 /// nor holding any protected folder (games, Steam libraries, OneDrive, the
 /// user's documents, Windows, Program Files). All paths already canonical.
 pub fn safe_root(root: &Path, profile: Option<&Path>, protected: &[PathBuf]) -> bool {
-    if root.components().count() < 3 {
+    if !root.is_absolute() || root.components().count() < 3 {
         return false;
     }
     let r = lower(root);
@@ -224,27 +266,45 @@ pub fn safe_root(root: &Path, profile: Option<&Path>, protected: &[PathBuf]) -> 
     !protected.iter().any(|p| lower(p) == r || crate::win::inside(root, std::slice::from_ref(p)) || crate::win::inside(p, &me))
 }
 
-/// The real path (links resolved) without the `\\?\` prefix, so it compares
-/// with paths that were never canonicalized.
-pub fn canon(p: &Path) -> Option<PathBuf> {
-    let c = std::fs::canonicalize(p).ok()?;
-    let s = c.to_string_lossy();
-    Some(match s.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
-        _ => c,
-    })
+/// `\\?\C:\x` as `C:\x`, for comparing with paths that were never
+/// canonicalized. Anything else (volume GUIDs, network paths) stays as it is.
+pub fn plain(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') && rest.as_bytes().get(2) == Some(&b'\\') && rest.as_bytes()[0].is_ascii_alphabetic() => {
+            PathBuf::from(rest)
+        }
+        _ => p.to_path_buf(),
+    }
 }
 
-/// The folder as it really is (links resolved), when it's there and safe.
-/// Err when it's there but FX won't touch it.
-pub fn checked_root(root: &Path, profile: Option<&Path>, protected: &[PathBuf]) -> Result<Option<PathBuf>, ()> {
-    let Ok(m) = std::fs::symlink_metadata(root) else { return Ok(None) };
-    if m.file_attributes() & REPARSE != 0 || !m.is_dir() {
+/// The real path (links resolved), in plain form for comparing.
+pub fn canon(p: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(p).ok().map(|c| plain(&c))
+}
+
+/// `base` (a Windows known folder) joined with `sub`, when it's there and
+/// safe. No folder from `base` down may be a link. Returned in `\\?\` form,
+/// so file names are used exactly as listed. Err when FX won't touch it.
+pub fn checked_root(base: &Path, sub: &str, profile: Option<&Path>, protected: &[PathBuf]) -> Result<Option<PathBuf>, ()> {
+    let mut p = base.to_path_buf();
+    for part in Path::new(sub).components() {
+        let std::path::Component::Normal(name) = part else { return Err(()) };
+        p.push(name);
+        let Ok(m) = std::fs::symlink_metadata(&p) else { return Ok(None) };
+        if m.file_attributes() & REPARSE != 0 || !m.is_dir() {
+            return Err(());
+        }
+    }
+    let real = std::fs::canonicalize(&p).map_err(|_| ())?;
+    // Nothing was swapped for a link between the walk and here: the real path
+    // is still the real base with `sub` below it.
+    let walked = std::fs::canonicalize(base).map_err(|_| ())?.join(sub);
+    if !real.as_os_str().eq_ignore_ascii_case(walked.as_os_str()) {
         return Err(());
     }
-    let canon = canon(root).ok_or(())?;
-    if safe_root(&canon, profile, protected) {
-        Ok(Some(canon))
+    if safe_root(&plain(&real), profile, protected) {
+        Ok(Some(real))
     } else {
         Err(())
     }
@@ -278,7 +338,8 @@ mod tests {
             let nonce = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos();
             let p = std::env::temp_dir().join(format!("fx-space-{}-{name}-{nonce}", std::process::id()));
             fs::create_dir_all(&p).unwrap();
-            Scratch(p)
+            // The `\\?\` form, as `checked_root` hands real roots over.
+            Scratch(fs::canonicalize(&p).unwrap())
         }
     }
     impl Drop for Scratch {
@@ -362,13 +423,11 @@ mod tests {
         put(&other.0.join("precious.txt"), 9);
         age(&other.0.join("precious.txt"), 40);
         let link = s.0.join("link");
-        let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&other.0).output().unwrap();
-        assert!(ok.status.success(), "couldn't make a junction");
+        junction(&link, &other.0);
         // A folder holding a link is never taken whole either.
         let holder = s.0.join("holder");
         fs::create_dir(&holder).unwrap();
-        let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(holder.join("inner")).arg(&other.0).output().unwrap();
-        assert!(ok.status.success());
+        junction(&holder.join("inner"), &other.0);
         age(&holder, 40);
         for unit in [Unit::TopEntry, Unit::File] {
             assert_eq!(measure(&s.0, unit, cutoff(filetime_now(), 0)).files, 0);
@@ -379,6 +438,76 @@ mod tests {
         // Remove the junctions before the scratch folders go.
         fs::remove_dir(holder.join("inner")).unwrap();
         fs::remove_dir(&link).unwrap();
+    }
+
+    fn junction(link: &Path, target: &Path) {
+        let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(plain(link)).arg(plain(target)).output().unwrap();
+        assert!(ok.status.success(), "couldn't make a junction");
+    }
+
+    #[test]
+    fn a_root_reached_through_a_link_is_refused() {
+        let base = Scratch::new("base");
+        let other = Scratch::new("elsewhere");
+        fs::create_dir_all(other.0.join("cache")).unwrap();
+        fs::create_dir_all(base.0.join(r"real\cache")).unwrap();
+        junction(&base.0.join("vendor"), &other.0);
+        let b = plain(&base.0);
+        assert_eq!(checked_root(&b, r"vendor\cache", None, &[]), Err(()), "a link partway down");
+        assert_eq!(checked_root(&b, "vendor", None, &[]), Err(()), "the root itself a link");
+        assert_eq!(checked_root(&b, r"missing\cache", None, &[]), Ok(None));
+        assert_eq!(checked_root(&b, r"..\cache", None, &[]), Err(()), "only plain names below the base");
+        let ok = checked_root(&b, r"real\cache", None, &[]).unwrap().unwrap();
+        assert!(ok.to_string_lossy().starts_with(r"\\?\"), "kept in exact form: {ok:?}");
+        assert!(checked_root(&b, r"real\cache", None, &[plain(&base.0)]).is_err(), "inside a protected folder");
+        fs::remove_dir(base.0.join("vendor")).unwrap();
+    }
+
+    #[test]
+    fn files_are_looked_at_again_before_deleting() {
+        let s = Scratch::new("recheck");
+        put(&s.0.join("fresh.txt"), 5);
+        let now = cutoff(filetime_now(), 0);
+        assert!(matches!(recheck(&s.0.join("fresh.txt"), cutoff(filetime_now(), 7)), Check::Changed), "new since listing");
+        assert!(matches!(recheck(&s.0.join("fresh.txt"), now), Check::Go));
+        assert!(matches!(recheck(&s.0.join("gone.txt"), now), Check::Gone));
+        // A folder that was fine a moment ago, then swapped for a link mid-clean.
+        put(&s.0.join(r"sub\x.txt"), 5);
+        assert!(matches!(recheck(&s.0.join(r"sub\x.txt"), now), Check::Go));
+        fs::remove_file(s.0.join(r"sub\x.txt")).unwrap();
+        fs::remove_dir(s.0.join("sub")).unwrap();
+        let other = Scratch::new("swapped");
+        put(&other.0.join("x.txt"), 5);
+        junction(&s.0.join("sub"), &other.0);
+        assert!(!same_place(&s.0.join("sub")));
+        assert!(matches!(recheck(&s.0.join(r"sub\x.txt"), now), Check::Changed), "the folder is checked again for each file");
+        assert!(same_place(&s.0));
+        fs::remove_dir(s.0.join("sub")).unwrap();
+        assert!(other.0.join("x.txt").exists());
+    }
+
+    #[test]
+    fn plain_only_strips_a_drive_prefix() {
+        assert_eq!(plain(Path::new(r"\\?\C:\Users\a")), PathBuf::from(r"C:\Users\a"));
+        assert_eq!(plain(Path::new(r"\\?\Volume{1234}\x\y")), PathBuf::from(r"\\?\Volume{1234}\x\y"));
+        assert_eq!(plain(Path::new(r"\\?\UNC\srv\share")), PathBuf::from(r"\\?\UNC\srv\share"));
+        assert!(!safe_root(Path::new(r"Volume{1234}\x\y\z"), None, &[]), "relative paths are refused");
+    }
+
+    /// Pins what happens to a read-only file: Rust's `remove_file` decides.
+    #[test]
+    fn read_only_files() {
+        let s = Scratch::new("readonly");
+        let f = s.0.join("ro.txt");
+        put(&f, 7);
+        let mut perm = fs::metadata(&f).unwrap().permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(&f, perm).unwrap();
+        // Rust's remove_file deletes read-only files on Windows. For old temporary and cache
+        // files that is wanted: the flag doesn't mean an app still needs them.
+        let c = clean(&s.0, Unit::File, cutoff(filetime_now(), 0));
+        assert_eq!((c.freed.files, c.freed.bytes, c.left), (1, 7, 0));
+        assert!(!f.exists());
     }
 
     #[test]
@@ -422,9 +551,13 @@ mod tests {
         for t in super::super::catalog::TARGETS {
             if let super::super::catalog::How::Old { roots, min_age_days, unit } = t.how {
                 for r in roots {
-                    if let Some(dir) = super::super::catalog::resolve(*r) {
-                        let m = measure(&dir, unit, cutoff(filetime_now(), min_age_days));
-                        println!("{:16} {:?}: {:.2} GiB, {} files", t.id, r, m.bytes as f64 / (1u64 << 30) as f64, m.files);
+                    let Some((base, sub)) = super::super::catalog::resolve(*r) else { continue };
+                    match checked_root(&base, sub, None, &[]) {
+                        Ok(Some(dir)) => {
+                            let m = measure(&dir, unit, cutoff(filetime_now(), min_age_days));
+                            println!("{:16} {:?}: {:.2} GiB, {} files", t.id, r, m.bytes as f64 / (1u64 << 30) as f64, m.files);
+                        }
+                        other => println!("{:16} {:?}: {other:?}", t.id, r),
                     }
                 }
             }

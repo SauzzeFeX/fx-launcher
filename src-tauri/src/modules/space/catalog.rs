@@ -6,9 +6,8 @@ use std::path::PathBuf;
 /// Where a cleanable folder lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Root {
-    /// The user's temporary folder (%TEMP%).
-    Temp,
-    /// A folder under %LOCALAPPDATA%.
+    /// A folder under %LOCALAPPDATA%. Temporary files are `Local("Temp")`,
+    /// Windows' own place for them, never %TEMP%: that can point anywhere.
     Local(&'static str),
     /// A folder at the top of the Windows drive, such as `C:\AMD`.
     SystemDrive(&'static str),
@@ -67,7 +66,7 @@ pub const TARGETS: &[Target] = &[
         preselect: true,
         caution: false,
         wait: Wait::Nothing,
-        how: How::Old { roots: &[Root::Temp], min_age_days: 7, unit: Unit::TopEntry },
+        how: How::Old { roots: &[Root::Local("Temp")], min_age_days: 7, unit: Unit::TopEntry },
     },
     Target {
         id: "steam-web",
@@ -150,12 +149,12 @@ fn system_drive() -> Option<PathBuf> {
     w.ancestors().last().map(PathBuf::from)
 }
 
-/// The folder for `root`, if Windows can say where it is. It may not exist.
-pub fn resolve(root: Root) -> Option<PathBuf> {
+/// The Windows known folder `root` sits in, and the path below it, if
+/// Windows can say where it is. The folder may not exist.
+pub fn resolve(root: Root) -> Option<(PathBuf, &'static str)> {
     match root {
-        Root::Temp => Some(std::env::temp_dir()),
-        Root::Local(sub) => local_app_data().map(|d| d.join(sub)),
-        Root::SystemDrive(sub) => system_drive().map(|d| d.join(sub)),
+        Root::Local(sub) => local_app_data().map(|d| (d, sub)),
+        Root::SystemDrive(sub) => system_drive().map(|d| (d, sub)),
     }
 }
 
@@ -175,8 +174,10 @@ mod tests {
 
     #[test]
     fn roots_resolve_under_the_right_folders() {
-        let sd = resolve(Root::SystemDrive("AMD")).unwrap();
+        let (drive, sub) = resolve(Root::SystemDrive("AMD")).unwrap();
+        let sd = drive.join(sub);
         assert_eq!(sd.components().count(), 3, "{sd:?}");
-        assert!(resolve(Root::Local("CrashDumps")).unwrap().ends_with("CrashDumps"));
+        let (local, sub) = resolve(Root::Local("Temp")).unwrap();
+        assert!(local.ends_with(r"AppData\Local") && sub == "Temp", "{local:?}");
     }
 }
