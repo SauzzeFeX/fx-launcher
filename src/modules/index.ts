@@ -1,6 +1,7 @@
-import { Gauge } from "lucide-react";
+import { Eraser, Gauge } from "lucide-react";
 import type { AppModule } from "./types";
 import OptimizerView from "./optimizer/OptimizerView";
+import DebloatView from "./debloat/DebloatView";
 
 // Register new modules here. They appear in the sidebar automatically.
 export const MODULES: AppModule[] = [
@@ -12,6 +13,14 @@ export const MODULES: AppModule[] = [
     route: "module:optimizer",
     uiComponent: OptimizerView,
     backendHookId: "optimizer",
+  },
+  {
+    id: "debloat",
+    name: "Debloat",
+    description: "Turn off Windows ads, nags, tracking, startup programs and preinstalled apps, in plain words, with Undo for every change.",
+    icon: Eraser,
+    route: "module:debloat",
+    uiComponent: DebloatView,
   },
 ];
 

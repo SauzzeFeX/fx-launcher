@@ -257,6 +257,18 @@ pub fn shell_open(target: &str, args: Option<&str>, dir: Option<&str>) -> Result
 /// Runs `exe args` as administrator: Windows shows its permission prompt,
 /// then this waits (up to `timeout`) and returns the exit code. Saying no
 /// to the prompt returns an error that says so.
+/// `run_elevated` stopped waiting, but the process may still be working.
+#[derive(Debug)]
+pub struct StillRunning;
+
+impl std::fmt::Display for StillRunning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the change is taking too long. Run the PC check again in a minute to see if it went through")
+    }
+}
+
+impl std::error::Error for StillRunning {}
+
 pub fn run_elevated(exe: &str, args: &str, timeout: std::time::Duration) -> Result<u32> {
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
@@ -291,7 +303,7 @@ pub fn run_elevated(exe: &str, args: &str, timeout: std::time::Duration) -> Resu
         let got = GetExitCodeProcess(h, &mut code);
         let _ = CloseHandle(h);
         if waited != WAIT_OBJECT_0 {
-            return Err(anyhow!("the change is taking too long. Run the PC check again in a minute to see if it went through"));
+            return Err(StillRunning.into());
         }
         got.map_err(|e| anyhow!("couldn't read the result: {e}"))?;
         Ok(code)

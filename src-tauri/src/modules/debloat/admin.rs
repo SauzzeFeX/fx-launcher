@@ -68,9 +68,10 @@ pub fn run(mut req: Request) -> Result<Outcome> {
     let path = std::env::temp_dir().join(format!("{PREFIX}{}-{nonce}.json", std::process::id()));
     let bytes = serde_json::to_vec(&req)?;
     std::fs::write(&path, &bytes)?;
+    let out_path = out_path(&path);
+    let _ = std::fs::remove_file(&out_path);
     let args = format!("{FLAG} \"{}\" {}", path.display(), sha256_hex(&bytes));
     let r = crate::win::run_elevated(&exe.to_string_lossy(), &args, Duration::from_secs(180));
-    let out_path = out_path(&path);
     let out: Option<Outcome> = std::fs::read(&out_path).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(&out_path);
@@ -128,8 +129,20 @@ fn helper(args: &[String]) -> Result<i32> {
             out.errors.insert(u.id.clone(), format!("{e:#}"));
         }
     }
-    let _ = std::fs::write(out_path(&path), serde_json::to_vec(&out)?);
+    write_new(&out_path(&path), &serde_json::to_vec(&out).unwrap_or_default());
     Ok(OK_BASE + out.restore_point as i32)
+}
+
+/// Writes a file that must not exist yet, and never through a link: the
+/// temp folder is the user's, and this process is elevated. If it can't,
+/// the app reads the result from the PC instead.
+fn write_new(path: &Path, bytes: &[u8]) {
+    use std::io::Write;
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path) {
+        let _ = f.write_all(bytes);
+    }
 }
 
 fn apply_one(roots: &Roots, id: &str) -> Result<()> {
@@ -173,8 +186,9 @@ fn check_rec(r: &Rec, allowed: &[Change]) -> Result<()> {
         (Rec::Reg { prev: None, .. }, Change::Reg { .. }) => true,
         (Rec::Reg { prev: Some(p), .. }, Change::Reg { to, .. }) => match (p, to) {
             (RegVal::Binary(b), Some(RegVal::Binary(_))) => b.len() == 12 && b[0] < 8,
-            (RegVal::Dword(_), Some(RegVal::Dword(_)) | None) => true,
-            (RegVal::Sz(s), Some(RegVal::Sz(_)) | None) => s.len() < 1024 && !s.contains('\0'),
+            // A value may have been of the other kind before FX wrote it.
+            (RegVal::Dword(_), Some(RegVal::Dword(_) | RegVal::Sz(_)) | None) => true,
+            (RegVal::Sz(s), Some(RegVal::Dword(_) | RegVal::Sz(_)) | None) => s.len() < 1024 && !s.contains('\0'),
             _ => false,
         },
         (Rec::Service { start, .. }, Change::Service { .. }) => (2..=4).contains(start),
@@ -218,8 +232,13 @@ mod tests {
         assert!(check_rec(&good, &allowed).is_ok());
         let missing = Rec::Reg { hive: Hive::Machine, path: path.clone(), name: "PublishUserActivities".into(), prev: None };
         assert!(check_rec(&missing, &allowed).is_ok());
-        let wrong_type = Rec::Reg { hive: Hive::Machine, path: path.clone(), name: "PublishUserActivities".into(), prev: Some(RegVal::Sz("x".into())) };
-        assert!(check_rec(&wrong_type, &allowed).is_err());
+        // The value may have been a string before FX wrote a number.
+        let was_text = Rec::Reg { hive: Hive::Machine, path: path.clone(), name: "PublishUserActivities".into(), prev: Some(RegVal::Sz("1".into())) };
+        assert!(check_rec(&was_text, &allowed).is_ok());
+        let too_long = Rec::Reg { hive: Hive::Machine, path: path.clone(), name: "PublishUserActivities".into(), prev: Some(RegVal::Sz("x".repeat(2000))) };
+        assert!(check_rec(&too_long, &allowed).is_err());
+        let binary = Rec::Reg { hive: Hive::Machine, path: path.clone(), name: "PublishUserActivities".into(), prev: Some(RegVal::Binary(vec![2; 12])) };
+        assert!(check_rec(&binary, &allowed).is_err());
         let elsewhere = Rec::Reg { hive: Hive::Machine, path: r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run".into(), name: "x".into(), prev: Some(RegVal::Sz("evil.exe".into())) };
         assert!(check_rec(&elsewhere, &allowed).is_err());
     }
@@ -256,6 +275,18 @@ mod tests {
         assert!(helper(&args(&p, "00")).is_err(), "wrong hash");
         let other = dir.join("notes.json");
         assert!(helper(&args(&other, &sha256_hex(&bytes))).is_err(), "not a request file");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn result_file_never_overwrites() {
+        let p = std::env::temp_dir().join(format!("{PREFIX}test-{}-x.out.json", std::process::id()));
+        std::fs::write(&p, b"theirs").unwrap();
+        write_new(&p, b"ours");
+        assert_eq!(std::fs::read(&p).unwrap(), b"theirs");
+        std::fs::remove_file(&p).unwrap();
+        write_new(&p, b"ours");
+        assert_eq!(std::fs::read(&p).unwrap(), b"ours");
         let _ = std::fs::remove_file(&p);
     }
 }

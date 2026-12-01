@@ -13,6 +13,7 @@ FX Launcher's data is in `%APPDATA%\com.fxlauncher.app\`:
   - **Your settings.** This includes your SteamGridDB API key if you add one. The key is stored as plain text.
   - **Session reports**, only if you turn on **Measure my games while I play** (it is off by default) or run a check yourself. FX keeps the newest 30 reports per game, and at most 300 in total.
   - **What FX changed.** A log of the changes FX made or skipped, with the reason and the undo. FX keeps the newest 2,000 entries.
+  - **Debloat undo records.** For each Windows setting or startup program you change on the Debloat page, the value that was there before, with the Windows build, so Undo can put it back. For each app you remove, its name. They are deleted when you undo the change.
 - **`artwork\`** and **`icons\`**: covers it downloaded and icons it read from your programs.
 
 The app window's browser engine (WebView2) keeps its own profile and cache in `%LOCALAPPDATA%\com.fxlauncher.app\EBWebView\`.
@@ -35,7 +36,7 @@ While measuring, FX asks Windows how long ago the last keyboard or mouse input w
 
 ### The process list
 
-While a game it started is running, FX reads the list of running programs from Windows, to know when the game closes. While measuring, it reads the list once a second. It reads program names and resource use only. It does not open the programs. The PC Health Check also reads this list, your startup entries and recent Windows hardware-error events, to show its results.
+While a game it started is running, FX reads the list of running programs from Windows, to know when the game closes. While measuring, it reads the list once a second. It reads program names and resource use only. It does not open the programs. The PC Health Check also reads this list, your startup entries and recent Windows hardware-error events, to show its results. The Debloat page reads the Windows settings it lists, your startup entries and which Windows apps are installed. None of it leaves your PC.
 
 ## What FX Launcher sends over the internet
 

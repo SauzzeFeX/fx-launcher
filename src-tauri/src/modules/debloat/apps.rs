@@ -47,8 +47,13 @@ pub struct AppRow {
     pub copy_on_pc: bool,
 }
 
-fn load(db: &Db) -> BTreeMap<String, Removed> {
-    db.get_setting(REMOVED_KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+/// Apps FX removed. An error here stops a change rather than saving over a
+/// list FX couldn't read.
+fn load(db: &Db) -> Result<BTreeMap<String, Removed>> {
+    match db.get_setting(REMOVED_KEY)? {
+        None => Ok(BTreeMap::new()),
+        Some(s) => serde_json::from_str(&s).map_err(|e| anyhow!("FX's list of removed apps can't be read ({e})")),
+    }
 }
 
 fn save(db: &Db, m: &BTreeMap<String, Removed>) -> Result<()> {
@@ -108,7 +113,7 @@ fn copy_on_pc(name: &str) -> bool {
 
 pub fn list(db: &Db) -> Result<Vec<AppRow>> {
     let pkgs = installed()?;
-    let removed = load(db);
+    let removed = load(db).unwrap_or_default();
     Ok(catalog::APPS
         .iter()
         .filter_map(|a| {
@@ -128,6 +133,7 @@ pub fn list(db: &Db) -> Result<Vec<AppRow>> {
 }
 
 pub fn remove(db: &Db, names: &[String]) -> BatchResult {
+    let _g = super::LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut res = BatchResult::default();
     let pkgs = match installed() {
         Ok(p) => p,
@@ -138,6 +144,7 @@ pub fn remove(db: &Db, names: &[String]) -> BatchResult {
             return res;
         }
     };
+    let mut tried: Vec<(String, &'static str, Option<anyhow::Error>)> = Vec::new();
     for n in names {
         let Some(entry) = app_entry(n) else {
             res.fail(n, "FX doesn't remove this app");
@@ -149,10 +156,12 @@ pub fn remove(db: &Db, names: &[String]) -> BatchResult {
             continue;
         }
         // Note it first, so it can be put back even if FX closes mid-way.
-        let mut m = load(db);
-        m.insert(entry.name.to_string(), Removed { family: mine[0].family.clone(), at: now_unix() });
-        if let Err(e) = save(db, &m) {
-            res.fail(n, format!("couldn't save the note to put it back later, so nothing was removed: {e}"));
+        let saved = load(db).and_then(|mut m| {
+            m.entry(entry.name.to_string()).or_insert(Removed { family: mine[0].family.clone(), at: now_unix() });
+            save(db, &m)
+        });
+        if let Err(e) = saved {
+            res.fail(n, format!("couldn't save the note to put it back later, so nothing was removed: {e:#}"));
             continue;
         }
         let mut err = None;
@@ -161,30 +170,46 @@ pub fn remove(db: &Db, names: &[String]) -> BatchResult {
                 err = Some(e);
             }
         }
-        let still = installed().map(|l| l.iter().any(|p| p.name.eq_ignore_ascii_case(entry.name))).unwrap_or(true);
+        tried.push((n.clone(), entry.name, err));
+    }
+    if tried.is_empty() {
+        return res;
+    }
+    // One look at what's left, for the whole batch.
+    let left = installed().ok();
+    let mut kept = Vec::new();
+    for (n, name, err) in tried {
+        let still = left.as_ref().is_none_or(|l| l.iter().any(|p| p.name.eq_ignore_ascii_case(name)));
         if still {
-            let mut m = load(db);
-            m.remove(entry.name);
-            let _ = save(db, &m);
-            res.fail(n, err.map_or_else(|| "Windows kept the app".to_string(), |e| format!("{e:#}")));
+            kept.push(name);
+            res.fail(&n, err.map_or_else(|| "Windows kept the app".to_string(), |e| format!("{e:#}")));
         } else {
-            res.done.push(n.clone());
+            res.done.push(n);
+        }
+    }
+    if !kept.is_empty() {
+        if let Ok(mut m) = load(db) {
+            for name in kept {
+                m.remove(name);
+            }
+            let _ = save(db, &m);
         }
     }
     res
 }
 
 fn family_of(db: &Db, name: &str) -> Option<String> {
-    load(db).get(name).map(|r| r.family.clone()).filter(|f| safe(f))
+    load(db).ok()?.get(name).map(|r| r.family.clone()).filter(|f| safe(f))
 }
 
 pub fn reinstall(db: &Db, name: &str) -> Result<()> {
+    let _g = super::LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let entry = app_entry(name).ok_or_else(|| anyhow!("FX doesn't manage this app"))?;
     let family = family_of(db, entry.name).ok_or_else(|| anyhow!("FX didn't remove this app"))?;
     let r = powershell(&format!("Add-AppxPackage -RegisterByFamilyName -MainPackage '{family}' -ErrorAction Stop"));
     let back = installed().map(|l| l.iter().any(|p| p.name.eq_ignore_ascii_case(entry.name))).unwrap_or(false);
     if back {
-        let mut m = load(db);
+        let mut m = load(db)?;
         m.remove(entry.name);
         save(db, &m)?;
         return Ok(());

@@ -94,9 +94,13 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
     </td>
   </tr>
   <tr>
-    <td colspan="2" valign="top">
+    <td valign="top">
       <h3>🖼️ Covers that stay current</h3>
       Cover art comes from Steam's current store art (seasonal covers included), SteamGridDB and Wikipedia, and covers FX picked itself are refreshed weekly. Covers you choose are never replaced.
+    </td>
+    <td valign="top">
+      <h3>🧹 Debloat Windows</h3>
+      Turn off Windows ads, nags, tracking and AI extras, switch off startup programs, and remove apps that came with Windows, each explained in plain words. Every change has an undo, FX tells you when Windows turns something back on, and a <i>What we skip</i> list explains the popular tweaks FX won't make.
     </td>
   </tr>
 </table>
@@ -206,12 +210,13 @@ PC performance varies from session to session even when nothing changes. FX firs
 
 FX Launcher is built to be safe to leave running:
 
-- **No admin rights** to install or run. The one optional step that needs admin (enabling frame timing) asks Windows first and can be undone.
+- **No admin rights** to install or run. The optional steps that need admin (enabling frame timing, and Debloat changes for the whole PC) ask Windows first, only when you click, and can be undone.
 - **Never reads, writes or injects into games.** No memory access, no hooks, no simulated input, no packet changes. Release builds are scanned for forbidden imports before every release, and the dependency list is checked for banned crates.
 - **Process access is limited.** The process list comes from a system snapshot without opening any process. PresentMon opens games only with *limited query* access, the same capture Intel PresentMon, CapFrameX and NVIDIA FrameView use, which can't read memory or control a process. This isn't a promise that any particular anti-cheat accepts it.
 - **Game folders are read, not written.** The one exception is the optional WoW addon: FX writes only its own `FXLauncher` folder, only when you click Install, Update or Remove, and never overwrites a folder that isn't its own.
 - **Stricter rules for anti-cheat games.** Games with anti-cheat (detected, likely or unknown) run in *Strict* mode, which skips your custom before/after commands.
 - **Health-check fixes are limited** to a fixed list of current-user settings, each with an undo record.
+- **Debloat changes come from a fixed list** in FX's code, and each saves what was there before so Undo can put it back. Apps are removed for your account only, from a fixed list that never includes Xbox, the Store, security or system parts. FX makes a restore point before changes for the whole PC when System Protection is on.
 - **Only talks to known sites** (Steam, Battle.net's version server, SteamGridDB, Wikipedia/Wikidata, GitHub for updates), over HTTPS only. Downloads are size-capped, redirects to other sites are refused, and images are checked to really be images. [PRIVACY.md](PRIVACY.md) lists what each site receives.
 - **Signed updates.** An update installs only if it carries this project's signature.
 - **Strict content policy** in the app window: it loads no remote scripts.
@@ -262,7 +267,7 @@ The build needs the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_
 
 **Licence.** FX Launcher is released under the [MIT licence](LICENSE). The licence covers the code. It doesn't cover the name "FX Launcher" or the logo.
 
-**No warranty.** FX Launcher is provided "as is", without warranty of any kind, as the licence says. You use it at your own risk. Some features change Windows settings when you turn them on or click a fix: the power plan, a fixed list of current-user settings, and membership of the *Performance Log Users* group. Each change is listed under **What FX changed** with an undo.
+**No warranty.** FX Launcher is provided "as is", without warranty of any kind, as the licence says. You use it at your own risk. Some features change Windows settings when you turn them on or click a fix: the power plan, a fixed list of current-user settings, membership of the *Performance Log Users* group, and the Windows settings, startup programs and apps you choose on the Debloat page. Each change is listed under **What FX changed** with an undo.
 
 **Anti-cheat.** FX Launcher is built not to read, write or inject into games, and release builds are checked for this.
 

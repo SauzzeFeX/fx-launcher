@@ -36,7 +36,8 @@ fn log_batch(db: &crate::db::Db, r: &BatchResult, action: &str, ok: Event, why: 
     };
     for id in &r.done {
         let mut o = String::from("Done.");
-        if let Some(rp) = &r.restore_point {
+        // Only changes for the whole PC go through the restore point step.
+        if let Some(rp) = r.restore_point.as_ref().filter(|_| super::is_admin(id).unwrap_or(false)) {
             o = format!("{o} {rp}");
         }
         interventions::log(db, entry(id, ok).outcome(o));
@@ -127,6 +128,9 @@ pub async fn debloat_remove_apps(state: State<'_, AppState>, names: Vec<String>)
 
 #[tauri::command]
 pub async fn debloat_reinstall_app(state: State<'_, AppState>, name: String) -> CmdResult<()> {
+    if perfcheck::is_active() {
+        return Err(BUSY.into());
+    }
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let r = apps::reinstall(&db, &name);

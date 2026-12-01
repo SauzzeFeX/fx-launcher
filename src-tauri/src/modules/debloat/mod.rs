@@ -364,8 +364,18 @@ pub struct Applied {
 
 type UndoMap = BTreeMap<String, Applied>;
 
-fn load(db: &Db) -> UndoMap {
-    db.get_setting(UNDO_KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+/// The saved backups. An error here stops a change rather than saving over
+/// backups FX couldn't read.
+fn load(db: &Db) -> Result<UndoMap> {
+    match db.get_setting(UNDO_KEY)? {
+        None => Ok(UndoMap::new()),
+        Some(s) => serde_json::from_str(&s).map_err(|e| anyhow!("FX's list of things to undo can't be read ({e})")),
+    }
+}
+
+/// For read-only views: what can be read, or nothing.
+fn load_or_empty(db: &Db) -> UndoMap {
+    load(db).unwrap_or_default()
 }
 
 fn save(db: &Db, m: &UndoMap) -> Result<()> {
@@ -396,7 +406,7 @@ fn plan(roots: &Roots, id: &str) -> Result<Vec<(Change, Rec)>> {
 /// its first backup of each value (that is the true original). Returns the
 /// keys added now, so a failed write can take exactly those back out.
 fn record(db: &Db, id: &str, pending: &[(Change, Rec)], build: &str) -> Result<Vec<String>> {
-    let mut m = load(db);
+    let mut m = load(db)?;
     let e = m.entry(id.to_string()).or_insert_with(|| Applied { recs: Vec::new(), build: build.to_string(), at: now_unix() });
     let mut added = Vec::new();
     for (_, r) in pending {
@@ -412,7 +422,7 @@ fn record(db: &Db, id: &str, pending: &[(Change, Rec)], build: &str) -> Result<V
 }
 
 fn unrecord(db: &Db, id: &str, added: &[String]) {
-    let mut m = load(db);
+    let Ok(mut m) = load(db) else { return };
     if let Some(e) = m.get_mut(id) {
         e.recs.retain(|r| !added.contains(&r.key()));
         if e.recs.is_empty() {
@@ -495,7 +505,13 @@ fn apply_local(roots: &Roots, db: &Db, ids: &[String], build: &str, res: &mut Ba
 
 fn undo_local(roots: &Roots, db: &Db, ids: &[String], res: &mut BatchResult) {
     for id in ids {
-        let m = load(db);
+        let m = match load(db) {
+            Ok(m) => m,
+            Err(e) => {
+                res.fail(id, e);
+                continue;
+            }
+        };
         let Some(a) = m.get(id) else {
             res.already.push(id.clone());
             continue;
@@ -508,9 +524,10 @@ fn undo_local(roots: &Roots, db: &Db, ids: &[String], res: &mut BatchResult) {
         }
         let back = a.recs.iter().all(|r| current_of_rec(roots, r).is_none_or(|c| matches_prev(r, &c)));
         if errs.is_empty() && back {
-            let mut m = load(db);
-            m.remove(id);
-            let _ = save(db, &m);
+            if let Ok(mut m) = load(db) {
+                m.remove(id);
+                let _ = save(db, &m);
+            }
             res.done.push(id.clone());
         } else {
             res.fail(id, if errs.is_empty() { "Windows didn't take the old setting back".to_string() } else { errs.join("; ") });
@@ -567,29 +584,43 @@ fn apply_admin(db: &Db, ids: &[String], build: &str, res: &mut BatchResult) {
         restore_point: want_rp,
     };
     let out = admin::run(req);
+    // Still running after the wait (a restore point can take minutes): it may
+    // yet make the changes, so the backups stay.
+    let still_running = out.as_ref().err().is_some_and(|e| e.is::<crate::win::StillRunning>());
     res.restore_point = rp_text(want_rp, out.as_ref().ok().map(|o| o.restore_point));
     // Re-read everything: the helper's word isn't the record, the PC is.
     for (id, pending, added) in planned {
         let now: Vec<Option<Cur>> = pending.iter().map(|(c, _)| current(&roots, c)).collect();
         let all_set = pending.iter().zip(&now).all(|((c, _), cur)| cur.as_ref().is_none_or(|cur| at_target(c, cur)));
         let untouched = pending.iter().zip(&now).all(|((_, r), cur)| cur.as_ref().is_none_or(|cur| matches_prev(r, cur)));
-        if untouched {
+        if untouched && !still_running {
             unrecord(db, &id, &added);
         }
         if all_set {
             res.done.push(id);
         } else {
             let why = match &out {
+                _ if still_running => {
+                    "Windows is still working on it (a restore point can take a few minutes). Check again in a minute; Undo works either way.".into()
+                }
                 Err(e) => format!("{e:#}"),
                 Ok(o) => o.errors.get(&id).cloned().unwrap_or_else(|| "Windows didn't accept the change".into()),
             };
-            res.fail(&id, if untouched { why } else { format!("{why}. Part of it went through; Undo puts that back.") });
+            res.fail(&id, if untouched || still_running { why } else { format!("{why}. Part of it went through; Undo puts that back.") });
         }
     }
 }
 
 fn undo_admin(db: &Db, ids: &[String], res: &mut BatchResult) {
-    let m = load(db);
+    let m = match load(db) {
+        Ok(m) => m,
+        Err(e) => {
+            for id in ids {
+                res.fail(id, &e);
+            }
+            return;
+        }
+    };
     let undo: Vec<admin::UndoReq> = ids.iter().filter_map(|id| m.get(id).map(|a| admin::UndoReq { id: id.clone(), recs: a.recs.clone() })).collect();
     if undo.is_empty() {
         return;
@@ -597,7 +628,15 @@ fn undo_admin(db: &Db, ids: &[String], res: &mut BatchResult) {
     let req = admin::Request { sid: String::new(), apply: Vec::new(), undo, restore_point: false };
     let out = admin::run(req);
     let roots = Roots::real();
-    let mut m = load(db);
+    let mut m = match load(db) {
+        Ok(m) => m,
+        Err(e) => {
+            for id in ids {
+                res.fail(id, format!("couldn't check the result: {e}"));
+            }
+            return;
+        }
+    };
     for id in ids {
         let Some(a) = m.get(id) else { continue };
         let back = a.recs.iter().all(|r| current_of_rec(&roots, r).is_none_or(|c| matches_prev(r, &c)));
@@ -642,7 +681,7 @@ pub fn apply(db: &Db, ids: &[String]) -> BatchResult {
 pub fn undo(db: &Db, ids: &[String]) -> BatchResult {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut res = BatchResult::default();
-    let m = load(db);
+    let m = load_or_empty(db);
     let rec_admin = |id: &str| -> Result<bool> { Ok(m.get(id).is_some_and(|a| a.recs.iter().any(Rec::admin))) };
     let (local, admin) = split(ids, rec_admin, &mut res);
     undo_local(&Roots::real(), db, &local, &mut res);
@@ -764,7 +803,7 @@ fn new_suggestions(roots: &Roots) -> usize {
 
 fn scan_with(roots: &Roots, db: &Db) -> Scan {
     let w = win_info();
-    let m = load(db);
+    let m = load_or_empty(db);
     let build = w.build_str();
     let items = catalog::ITEMS
         .iter()
@@ -836,6 +875,18 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_backups_stop_changes_instead_of_being_replaced() {
+        let s = Scratch::new();
+        let db = Db::open_in_memory().unwrap();
+        db.set_setting(UNDO_KEY, "{not json").unwrap();
+        let mut res = BatchResult::default();
+        apply_local(&s.roots, &db, &ids(&["ads.tips"]), "1.1", &mut res);
+        assert!(res.done.is_empty() && res.failed.len() == 1, "{res:?}");
+        assert_eq!(db.get_setting(UNDO_KEY).unwrap().as_deref(), Some("{not json"));
+        assert_eq!(item_state(&s.roots, catalog::item("ads.tips").unwrap()), "windows", "nothing was written");
+    }
+
+    #[test]
     fn apply_then_undo_restores_exactly() {
         let s = Scratch::new();
         let db = Db::open_in_memory().unwrap();
@@ -847,7 +898,7 @@ mod tests {
         apply_local(&s.roots, &db, &ids(&["ads.tips"]), "1.1", &mut res);
         assert_eq!(res.done, vec!["ads.tips"], "{res:?}");
         assert_eq!(item_state(&s.roots, catalog::item("ads.tips").unwrap()), "done");
-        let rec = load(&db);
+        let rec = load(&db).unwrap();
         let recs = &rec["ads.tips"].recs;
         assert!(!recs.iter().any(|r| r.key().contains("systempanesuggestionsenabled")), "a value already at target gets no backup");
         assert_eq!(recs.len(), catalog::item("ads.tips").unwrap().acts.len() - 1);
@@ -862,7 +913,7 @@ mod tests {
         assert_eq!(read_val(&s.roots.user, cdm, "SoftLandingEnabled"), Some(RegVal::Dword(1)));
         assert_eq!(read_val(&s.roots.user, cdm, "SystemPaneSuggestionsEnabled"), Some(RegVal::Dword(0)));
         assert_eq!(read_val(&s.roots.user, cdm, "SubscribedContent-338388Enabled"), None, "missing before, deleted again");
-        assert!(load(&db).is_empty());
+        assert!(load(&db).unwrap().is_empty());
     }
 
     #[test]
@@ -898,7 +949,7 @@ mod tests {
         let mut res = BatchResult::default();
         apply_local(&s.roots, &db, &ids(&["ads.explorer"]), "1.2", &mut res);
         assert_eq!(res.done, vec!["ads.explorer"]);
-        let m = load(&db);
+        let m = load(&db).unwrap();
         assert_eq!(m["ads.explorer"].build, "1.2");
         let mut res = BatchResult::default();
         undo_local(&s.roots, &db, &ids(&["ads.explorer"]), &mut res);
