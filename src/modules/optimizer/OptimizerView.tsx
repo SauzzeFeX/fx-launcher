@@ -24,6 +24,8 @@ import { useStore, type PcTab } from "../../lib/store";
 import Changes from "./Changes";
 import PerfCheck from "./PerfCheck";
 import MoreTools from "../MoreTools";
+// PC speed check
+import PcSpeed from "./PcSpeed";
 
 /**
  * The PC Health page. Backend: src-tauri/src/modules/health.rs
@@ -288,6 +290,7 @@ export default function OptimizerView() {
               </>
             )}
             <SightCard />
+            <PcSpeed card={(c, i) => <CheckCard key={c.id} c={c} index={i} busy={null} onFix={() => {}} onUndo={() => {}} onLink={openLink} />} />
           </>
         )}
         {tab === "boost" && (

@@ -25,6 +25,9 @@ import type { BuildStatus } from "../lib/buildChip";
 import type { DebloatApp, DebloatGroup, DebloatItem, DebloatScan } from "../lib/debloatApi";
 import type { SpaceBlock, SpaceMapView, SpaceReport, SpaceScan, SpaceTarget } from "../lib/spaceApi";
 import { DEFAULT_SETTINGS } from "../lib/store";
+// PC speed check
+import type { PcSpeedPast, PcSpeedPreflight, PcSpeedStatus } from "../lib/pcspeedApi";
+import { PCSPEED_IDLE, PCSPEED_PREFLIGHT, pcspeedHistory } from "./pcspeedFixtures";
 // Art for six games, from the Marquee design prototype (invented, like the games). Used as both wide art and cover.
 import copperlineArt from "./art/copperline-racing.jpg";
 import emberArt from "./art/ember-road.jpg";
@@ -72,6 +75,10 @@ export interface Responses {
   space_layout: SpaceMapView;
   debloat_scan: DebloatScan;
   debloat_apps: DebloatApp[];
+  // PC speed check
+  pcspeed_preflight: PcSpeedPreflight;
+  pcspeed_status: PcSpeedStatus;
+  pcspeed_history: PcSpeedPast[];
 }
 export type Cmd = keyof Responses;
 
@@ -649,6 +656,10 @@ const BASE: Responses = {
   space_layout: SPACE_MAP,
   debloat_scan: DEBLOAT,
   debloat_apps: DEBLOAT_APPS,
+  // PC speed check
+  pcspeed_preflight: PCSPEED_PREFLIGHT,
+  pcspeed_status: PCSPEED_IDLE,
+  pcspeed_history: pcspeedHistory(NOW),
 };
 
 const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({

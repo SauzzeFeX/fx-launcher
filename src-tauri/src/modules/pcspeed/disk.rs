@@ -293,7 +293,7 @@ impl Library {
 fn skip_reason(drive: &str, total: u64, free: u64, root_game: bool, own_folder: bool) -> Option<String> {
     if free < MIN_FREE || free.saturating_mul(10) < total {
         let gb = free / (1 << 30);
-        return Some(format!("Only {gb} GB free on {drive}. The check needs at least 10 GB and 10% free, so it leaves this drive alone."));
+        return Some(format!("{drive} has only {gb} GB free. The check needs at least 10 GB and 10% free, so it leaves this drive alone."));
     }
     if root_game && !own_folder {
         return Some(format!("A game is installed right at the top of {drive}, so FX doesn't put its test file there."));
