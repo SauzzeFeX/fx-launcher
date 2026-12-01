@@ -445,5 +445,10 @@ mod tests {
         for &c in t.nodes[0].children.iter().take(12) {
             println!("  {:<40} {:>8.1} GiB", t.nodes[c as usize].name, gib(t.nodes[c as usize].bytes));
         }
+        let at = Instant::now();
+        let places = super::super::classify::Places::default();
+        let blocks = super::super::layout::layout(&t, &places, 0, 900.0, 520.0, Some((used.saturating_sub(t.nodes[0].bytes), String::new())));
+        let inner = blocks.iter().filter(|b| b.depth == 2).count();
+        println!("layout {} blocks ({inner} inside) in {:.1} ms", blocks.len(), at.elapsed().as_secs_f64() * 1000.0);
     }
 }

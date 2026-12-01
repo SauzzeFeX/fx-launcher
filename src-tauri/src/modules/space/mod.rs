@@ -2,8 +2,10 @@
 //! The page sends ids only; every folder is resolved and checked here.
 
 pub mod catalog;
+pub mod classify;
 pub mod clean;
 pub mod cmds;
+pub mod layout;
 pub mod scan;
 
 use std::collections::HashSet;
