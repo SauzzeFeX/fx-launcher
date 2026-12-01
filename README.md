@@ -75,7 +75,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
   </tr>
   <tr>
     <td valign="top">
-      <h3>🩺 Performance</h3>
+      <h3>🩺 PC Health</h3>
       Checks your graphics driver, power plan, Game Mode, memory, monitor refresh rate, background apps and storage. Each problem comes with a plain explanation, and safe problems can be fixed in one click.
     </td>
     <td valign="top">
@@ -105,7 +105,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any other app y
   </tr>
 </table>
 
-The performance tools live under **Performance**, in four tabs: **Health**, **Sessions**, **Changes** and **Network**.
+The performance tools live under **PC Health**, in five tabs: **PC health**, **Game sessions**, **Changes**, **Network** and **Game boost**. Debloat and Free up space are linked from the top of the page.
 
 ## How measuring works
 
@@ -167,7 +167,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 | ✅ | **Connection lane** | Reads round-trip time, resends and pauses in incoming data for the game's own connections, using Windows' built-in event tracing, without admin. Numbers only: no addresses, ports or packet contents. | Shows whether a stutter came from your PC or from the connection. |
 | ✅ | **Wi-Fi self-test** | Proved that FX can pause background Wi-Fi scans without admin, that scans really stop, and that Windows undoes the pause by itself when FX closes. | No Wi-Fi setting ships until its undo is proven. That proof is now in, so the scan hold can use it. |
 | 🔵 | **Scans vs stalls** | Quietly records, in each session, how many Wi-Fi scans landed inside waits for game data. Stored only: not shown and not acted on yet. | FX acts only if scans really hurt on *your* PC. *Built; gathering evidence from real play over Wi-Fi.* |
-| 🔵 | **Wi-Fi scan hold** | Pauses background scans while a boosted game plays over Wi-Fi, without admin. Lets go when the game closes, Wi-Fi disconnects or you switch it off; Windows undoes it by itself if FX closes. Off by default. Never used while a Strict (anti-cheat) game started from FX is running. | Can remove a common cause of lag spikes on Wi-Fi. *Built; not proven yet. **Save Wi-Fi log** (Performance → Network) saves numbers and the Wi-Fi adapter model, with no network or game names, for you to share.* |
+| 🔵 | **Wi-Fi scan hold** | Pauses background scans while a boosted game plays over Wi-Fi, without admin. Lets go when the game closes, Wi-Fi disconnects or you switch it off; Windows undoes it by itself if FX closes. Off by default. Never used while a Strict (anti-cheat) game started from FX is running. | Can remove a common cause of lag spikes on Wi-Fi. *Built; not proven yet. **Save Wi-Fi log** (PC Health → Network) saves numbers and the Wi-Fi adapter model, with no network or game names, for you to share.* |
 | ⚪ | **Network judge** | Shows "Did it help?" for network changes, before against after. | Every network change has to prove itself, like every other change. |
 
 </details>

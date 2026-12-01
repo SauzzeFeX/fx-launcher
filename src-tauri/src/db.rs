@@ -654,6 +654,12 @@ mod tests {
         set(a, Some("École"));
         set(b, Some("école"));
         assert_eq!(get(b).as_deref(), Some("École"));
+        // When two spellings exist, a visible app's wins.
+        let c = db.insert_candidates(&[cand("c")]).unwrap()[0].id;
+        db.lock().execute("UPDATE items SET kind = 'app', category = 'Media' WHERE id = ?1", [c]).unwrap();
+        db.lock().execute("UPDATE items SET category = 'MEDIA' WHERE id = ?1", [a]).unwrap();
+        set(b, Some("media"));
+        assert_eq!(get(b).as_deref(), Some("Media"));
         set(a, Some("   "));
         assert_eq!(get(a), None);
         set(b, None);

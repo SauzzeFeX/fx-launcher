@@ -84,12 +84,13 @@ export default function Library() {
   const categories = useMemo(() => (view === "apps" ? appCategories(items) : []), [items, view]);
   const appCount = view === "apps" ? itemsForView(items, "apps").length : 0;
   const uncategorised = appCount - categories.reduce((n, [, c]) => n + c, 0);
-  // A chip whose last app moved away (or another page) falls back to all, and
-  // the pick is dropped so the chip coming back later doesn't re-filter.
+  // A chip whose last app moved away falls back to all, and the pick is
+  // dropped so the chip coming back later doesn't re-filter. Other pages keep
+  // the pick for when you return to Apps.
   const cat = picked !== null && (picked === "" ? uncategorised > 0 : categories.some(([c]) => c === picked)) ? picked : null;
   useEffect(() => {
-    if (picked !== null && cat === null) setPicked(null);
-  }, [picked, cat]);
+    if (view === "apps" && picked !== null && cat === null) setPicked(null);
+  }, [view, picked, cat]);
 
   const shown = useMemo(() => {
     let base = itemsForView(items, view);

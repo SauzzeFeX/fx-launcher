@@ -36,7 +36,7 @@ While measuring, FX asks Windows how long ago the last keyboard or mouse input w
 
 ### The process list
 
-While a game it started is running, FX reads the list of running programs from Windows, to know when the game closes. While measuring, it reads the list once a second. It reads program names and resource use only. It does not open the programs. The Performance page also reads this list, your startup entries and recent Windows hardware-error events, to show its results. The Debloat page reads the Windows settings it lists, your startup entries and which Windows apps are installed. None of it leaves your PC.
+While a game it started is running, FX reads the list of running programs from Windows, to know when the game closes. While measuring, it reads the list once a second. It reads program names and resource use only. It does not open the programs. The PC Health page also reads this list, your startup entries and recent Windows hardware-error events, to show its results. The Debloat page reads the Windows settings it lists, your startup entries and which Windows apps are installed. None of it leaves your PC.
 
 ## What FX Launcher sends over the internet
 
@@ -54,7 +54,7 @@ There is no switch for cover lookups. They happen for items that have no cover.
 
 The app window also loads some cover images straight from Steam's, SteamGridDB's and Wikimedia's image servers, for example in the **Change Artwork** picker. Those requests come from the WebView2 browser engine, not from FX's own code.
 
-Links on the Performance page (to NVIDIA, AMD or Intel driver pages) open in your browser only when you click them.
+Links on the PC Health page (to NVIDIA, AMD or Intel driver pages) open in your browser only when you click them.
 
 The installer may download Microsoft's WebView2 runtime from Microsoft if your PC doesn't have it.
 
@@ -64,7 +64,7 @@ The installer may download Microsoft's WebView2 runtime from Microsoft if your P
 
 ## The Wi-Fi log
 
-**Save Wi-Fi log** (Performance → Network) writes a file only when you click it, to the place you pick. FX does not send it; you decide whether to send it to anyone. For each game session played over Wi-Fi it holds:
+**Save Wi-Fi log** (PC Health → Network) writes a file only when you click it, to the place you pick. FX does not send it; you decide whether to send it to anyone. For each game session played over Wi-Fi it holds:
 - the day (not the time), "game 1", "game 2" and so on instead of game names, and whether the game counts as Standard or Strict;
 - the session summary: verdict, minutes, load averages, frame rates, stutters per minute, present mode and FX's own processor use;
 - Wi-Fi signal, resends and background scans, how many scans landed inside waits for game data, and how long the scan hold was on;
@@ -74,7 +74,7 @@ Once per file: the FX version, the Windows build, whether the scan hold setting 
 
 ## The Wi-Fi scan hold
 
-Off by default. When you turn it on, and a boosted game that isn't Strict starts while your internet goes over Wi-Fi, FX asks Windows to pause background Wi-Fi network scans until the game closes. It needs no admin and changes nothing permanently: FX lets go when the game closes, when Wi-Fi disconnects, when a Strict game starts from FX or when you turn the setting off, and Windows undoes it by itself if FX closes. Each change is listed under Performance → Changes.
+Off by default. When you turn it on, and a boosted game that isn't Strict starts while your internet goes over Wi-Fi, FX asks Windows to pause background Wi-Fi network scans until the game closes. It needs no admin and changes nothing permanently: FX lets go when the game closes, when Wi-Fi disconnects, when a Strict game starts from FX or when you turn the setting off, and Windows undoes it by itself if FX closes. Each change is listed under PC Health → Changes.
 
 ## The WoW companion addon
 
@@ -84,7 +84,7 @@ The addon is optional. It is installed only when you click **Install FX addon**.
 
 - You can delete a session report, or clear a cover, inside the app.
 - To delete everything, close FX Launcher and delete `%APPDATA%\com.fxlauncher.app\` and `%LOCALAPPDATA%\com.fxlauncher.app\` (and `%APPDATA%\com.nexuslaunch.app\` if it exists).
-- **Remove FX addon** on the performance pages deletes the addon's two files. The numbers the addon saved stay in WoW's `WTF` folder (`SavedVariables\FXLauncher.lua`) until you delete them.
+- **Remove FX addon** on the PC Health page deletes the addon's two files. The numbers the addon saved stay in WoW's `WTF` folder (`SavedVariables\FXLauncher.lua`) until you delete them.
 
 ## Changes and contact
 
