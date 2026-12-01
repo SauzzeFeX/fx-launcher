@@ -71,11 +71,11 @@ Debloat's admin helper and frame timing elevate code the per-user FX exe control
 ## Free up space (SP): plan (Fable, 2026-11-30; the user accepted every recommended default the same day)
 Four phases, each shippable alone. No new crate or npm package. Rust: `modules/space/` (`catalog`, `clean`, `cmds`; then `scan`, `classify`, `layout`; `games`; `admin`). Frontend: `spaceApi.ts`, `modules/space/SpaceView.tsx` (+ `DiskMap.tsx`), module id `space`, "Free up space", icon `HardDrive`. Changes.tsx labels `space:*` "Free up space". Tabs: "Clean up", "What's using space", "Games". The map never deletes; the UI sends ids, never paths.
 
-**Phase 1: Clean up, no admin.** Fixed catalog (`Mode::Clean` or `ShowOnly`; roots resolved in Rust, never from the UI):
-- `temp-user`: %TEMP% older than 7 days, preselected.
-- `recycle-bin`: `SHQueryRecycleBinW`/`SHEmptyRecycleBinW`, unticked, own confirm with item count.
-- `steam-web`: Steam htmlcache, refused while steam.exe runs.
-- ShowOnly until the user decides: `crash-dumps` (>30 days), `driver-leftovers` (C:\AMD, C:\NVIDIA, >30 days), `shaders-*` (NVIDIA DX/GL, D3DSCache, AMD Dx/Vk; never preselected, never in "clean all").
+**Phase 1: Clean up, no admin.** Done 2026-11-30; see PAST.md. Fixed catalog (roots resolved in Rust, never from the UI); every item can be cleaned, only the first two are picked by "Pick the safe ones":
+- `temp-user`: LocalAppData\Temp (never %TEMP%) older than 7 days, each top-level entry whole, preselected.
+- `steam-web`: Steam htmlcache, preselected, refused while steam.exe runs.
+- Unticked: `shaders` (NVIDIA DX/GL, D3DSCache, AMD Dx/Dxc/Vk; stutter warning, refused while a game FX launched runs), `crash-dumps` (>30 days), `driver-leftovers` (C:\AMD, C:\NVIDIA, >30 days), `recycle-bin` (`SHQueryRecycleBinW`/`SHEmptyRecycleBinW`, warned about in the confirmation).
+- Known limits (accepted): a performance check that starts mid-clean doesn't stop it; WOF-compressed or deduplicated files (reparse points) are skipped; a folder partly cleaned isn't reported as such.
 - Left out: thumbnail cache, Steam shadercache/depotcache/appcache, browser caches, pagefile, anything in a game folder. Storage Sense: link to `ms-settings:storagesense` only.
 - Safety: one `eligible()` rule for measuring and deleting (newer of created/modified); folders removed only when empty; files that won't delete are counted "left in use" (no reboot-delete, no attribute changes); reparse points never entered or deleted; `safe_root()` refuses drive roots, the profile root, short paths, game and Steam library folders; cloud-attribute files (OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS, PINNED, UNPINNED) skipped and %OneDrive% roots refused; files are deleted for good (not to the Recycle Bin); refused during a performance check; shader and Steam items refused while a game FX launched runs; one module lock.
 - Log: one row per target, `space:<id>`, rollback "Can't be undone. Windows and your apps make these files again when they need them.", outcome like "Freed 5.6 GB (41,203 files). 212 in use were left." Errors are a closed enum with fixed sentences (no paths).
