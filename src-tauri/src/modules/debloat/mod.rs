@@ -42,6 +42,18 @@ pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Apply and undo read-modify-write the undo record, so they never overlap.
 static LOCK: Mutex<()> = Mutex::new(());
 
+/// Admin changes whose helper outlived the wait, and when. Undo leaves these
+/// alone for a while: the helper may still write the change, and the backup
+/// must be there when it does.
+static STILL_RUNNING: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
+const STILL_RUNNING_FOR: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+fn maybe_running(id: &str) -> bool {
+    let mut v = STILL_RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|(_, at)| at.elapsed() < STILL_RUNNING_FOR);
+    v.iter().any(|(i, _)| i == id)
+}
+
 /// Where "the user" and "the machine" live: HKCU/HKLM normally,
 /// `HKEY_USERS\<SID>`/HKLM in the admin helper, scratch keys in tests.
 pub struct Roots {
@@ -587,7 +599,15 @@ fn apply_admin(db: &Db, ids: &[String], build: &str, res: &mut BatchResult) {
     // Still running after the wait (a restore point can take minutes): it may
     // yet make the changes, so the backups stay.
     let still_running = out.as_ref().err().is_some_and(|e| e.is::<crate::win::StillRunning>());
-    res.restore_point = rp_text(want_rp, out.as_ref().ok().map(|o| o.restore_point));
+    if still_running {
+        let now = std::time::Instant::now();
+        STILL_RUNNING.lock().unwrap_or_else(|e| e.into_inner()).extend(planned.iter().map(|(id, ..)| (id.clone(), now)));
+    }
+    res.restore_point = if still_running && want_rp {
+        Some("Windows may still be making a restore point.".into())
+    } else {
+        rp_text(want_rp, out.as_ref().ok().map(|o| o.restore_point))
+    };
     // Re-read everything: the helper's word isn't the record, the PC is.
     for (id, pending, added) in planned {
         let now: Vec<Option<Cur>> = pending.iter().map(|(c, _)| current(&roots, c)).collect();
@@ -601,7 +621,7 @@ fn apply_admin(db: &Db, ids: &[String], build: &str, res: &mut BatchResult) {
         } else {
             let why = match &out {
                 _ if still_running => {
-                    "Windows is still working on it (a restore point can take a few minutes). Check again in a minute; Undo works either way.".into()
+                    "Windows is still working on it (a restore point can take a few minutes). Check again in a few minutes; the backup is kept, so Undo works once it's done.".into()
                 }
                 Err(e) => format!("{e:#}"),
                 Ok(o) => o.errors.get(&id).cloned().unwrap_or_else(|| "Windows didn't accept the change".into()),
@@ -612,6 +632,11 @@ fn apply_admin(db: &Db, ids: &[String], build: &str, res: &mut BatchResult) {
 }
 
 fn undo_admin(db: &Db, ids: &[String], res: &mut BatchResult) {
+    let (busy, ids): (Vec<String>, Vec<String>) = ids.iter().cloned().partition(|id| maybe_running(id));
+    for id in &busy {
+        res.fail(id, "Windows may still be finishing this change. Try Undo again in a few minutes.");
+    }
+    let ids = &ids[..];
     let m = match load(db) {
         Ok(m) => m,
         Err(e) => {

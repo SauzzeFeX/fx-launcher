@@ -145,7 +145,8 @@ pub fn remove(db: &Db, names: &[String]) -> BatchResult {
         }
     };
     let mut tried: Vec<(String, &'static str, Option<anyhow::Error>)> = Vec::new();
-    for n in names {
+    let mut seen = std::collections::HashSet::new();
+    for n in names.iter().filter(|n| seen.insert(n.to_ascii_lowercase())) {
         let Some(entry) = app_entry(n) else {
             res.fail(n, "FX doesn't remove this app");
             continue;
@@ -176,10 +177,20 @@ pub fn remove(db: &Db, names: &[String]) -> BatchResult {
         return res;
     }
     // One look at what's left, for the whole batch.
-    let left = installed().ok();
+    // If that look fails, keep every note: the apps may be gone, and the note
+    // is what puts them back.
+    let left = match installed() {
+        Ok(l) => l,
+        Err(e) => {
+            for (n, ..) in tried {
+                res.fail(&n, format!("couldn't check what was removed ({e:#}). Check again; Put back works if it's gone."));
+            }
+            return res;
+        }
+    };
     let mut kept = Vec::new();
     for (n, name, err) in tried {
-        let still = left.as_ref().is_none_or(|l| l.iter().any(|p| p.name.eq_ignore_ascii_case(name)));
+        let still = left.iter().any(|p| p.name.eq_ignore_ascii_case(name));
         if still {
             kept.push(name);
             res.fail(&n, err.map_or_else(|| "Windows kept the app".to_string(), |e| format!("{e:#}")));

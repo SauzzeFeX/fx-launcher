@@ -69,3 +69,5 @@ The Debloat page is built (PAST.md, "Debloat toolset"). Left for later:
 - Per-app "background activity off" for listed apps (`BackgroundAccessApplications\<family>`): how well Windows 11 still honours this key is unverified; removing the app covers the common case.
 - Startup records for programs that were uninstalled after FX switched them off stay saved but aren't shown; a "clean up" or listing for them.
 - `startup-on` for an all-accounts entry asks for permission even when only your own switch needs changing.
+- An unreadable undo or removed-apps list now blocks every change and undo (on purpose: nothing gets overwritten), but there's no way out in the app. Save the raw text aside and offer "start a new list".
+- After a timed-out admin batch the helper's result file can be left in the temp folder (harmless clutter).
