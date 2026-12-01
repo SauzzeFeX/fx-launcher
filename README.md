@@ -33,7 +33,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any app you lik
 - **Every launcher in one place.** Finds Steam, Battle.net, Epic, Start menu and installed programs by itself; add folders or single apps any time.
 - **A reel or an index.** Wide game art with a filmstrip, or a dense grid. Favorites, recently played, app categories and custom covers.
 - **Game versions.** Pick the edition to play, such as WoW Retail, Classic or Classic Era, from the game's card.
-- **Fast to reach.** <kbd>Ctrl</kbd>+<kbd>K</kbd> searches games, apps and commands like *Check my PC*. Tray launch, per-game launch profiles, and an optional folded-paper **dock** at the edge of your screen.
+- **Fast to reach.** <kbd>Ctrl</kbd>+<kbd>K</kbd> finds games, apps, settings and tools, and commands like *Check my PC*; pick a setting and FX opens its page and shows it. Tray launch, per-game launch profiles, and an optional folded-paper **dock** at the edge of your screen.
 - **Make it yours.** An Appearance page with a live preview: the warm **Marquee** theme, your own colours, blur and card size. Performance Mode for older GPUs.
 - **Covers that stay current** from Steam, SteamGridDB and Wikipedia. Covers you choose are never replaced.
 
