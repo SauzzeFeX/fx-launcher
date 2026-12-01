@@ -68,7 +68,7 @@ export default function GamesPanel() {
     if (!games) return [];
     if (sort === "size") return games;
     // Longest since played first; games nobody recorded a date for go last.
-    return [...games].sort((a, b) => (a.lastPlayed ?? Infinity) - (b.lastPlayed ?? Infinity));
+    return [...games].sort((a, b) => (a.lastPlayed === null ? (b.lastPlayed === null ? 0 : 1) : b.lastPlayed === null ? -1 : a.lastPlayed - b.lastPlayed));
   }, [games, sort]);
 
   const chosen = games?.filter((g) => picked.has(g.id)) ?? [];
@@ -161,7 +161,7 @@ export default function GamesPanel() {
                   ) : (
                     <span className="min-w-20 text-right text-body tabular-nums text-zinc-200">{sizeLabel(g)}</span>
                   )}
-                  <button className="btn !py-1 text-small" onClick={() => uninstall(g)} disabled={g.running || opening !== null} title={g.running ? RUNNING : undefined}>
+                  <button className="btn !py-1 text-small" onClick={() => uninstall(g)} disabled={g.running || opening === g.id} title={g.running ? RUNNING : undefined}>
                     {opening === g.id ? <Loader2 size={14} className="animate-spin" /> : <ExternalLink size={14} />}
                     {VIA[g.via].button}
                   </button>

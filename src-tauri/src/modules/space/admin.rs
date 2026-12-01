@@ -25,6 +25,8 @@ const FLAG: &str = "--fx-space";
 const PREFIX: &str = "fx-space-";
 const OK: i32 = 100;
 const BAD_REQUEST: i32 = 2;
+/// The helper ran the tools but couldn't write its result file.
+const NO_RESULT: i32 = 3;
 /// DISM can take half an hour on a PC that was never cleaned.
 pub const TIMEOUT: Duration = Duration::from_secs(1800);
 
@@ -64,14 +66,17 @@ impl Tool {
     pub fn args(self) -> Vec<String> {
         let v: Vec<&str> = match self {
             Tool::Dism => vec!["/Online", "/Cleanup-Image", "/StartComponentCleanup", "/NoRestart"],
-            Tool::DeliveryOpt => vec![
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                "try { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop; exit 0 } catch { exit 1 }",
-            ],
+            Tool::DeliveryOpt => {
+                // Windows' module is loaded by full path and the cmdlet called by
+                // module name, so a same-named module in a folder the user can
+                // write (PSModulePath) is never the one that runs as administrator.
+                let module = ps_modules().join(r"DeliveryOptimization\DeliveryOptimization.psd1");
+                let cmd = format!(
+                    "try {{ Import-Module -Name '{}' -ErrorAction Stop; DeliveryOptimization\\Delete-DeliveryOptimizationCache -Force -ErrorAction Stop; exit 0 }} catch {{ exit 1 }}",
+                    module.display()
+                );
+                return ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"].into_iter().map(String::from).chain([cmd]).collect();
+            }
             Tool::Hibernate(on) => vec!["/hibernate", if on { "on" } else { "off" }],
             Tool::Cleanmgr(_) => return vec![format!("/sagerun:{SAGE}")],
         };
@@ -82,6 +87,11 @@ impl Tool {
     pub fn ok(self, code: i32) -> bool {
         code == 0 || (self == Tool::Dism && code == 3010)
     }
+}
+
+/// Windows PowerShell's own module folder, under System32.
+fn ps_modules() -> PathBuf {
+    crate::modules::perfcheck::frames::system32(r"WindowsPowerShell\v1.0\Modules")
 }
 
 pub struct AdminTarget {
@@ -246,7 +256,8 @@ pub fn check(ids: &[String], pc: &PcState) -> Result<Vec<&'static AdminTarget>, 
             out.push(t);
         }
     }
-    if out.len() != ids.len() || ids.iter().any(|i| admin_target(i).is_none()) {
+    // An unknown or repeated id leaves `out` shorter than `ids`.
+    if out.len() != ids.len() {
         return Err("FX doesn't know one of those items. Check again, then try once more.");
     }
     Ok(out)
@@ -348,6 +359,8 @@ impl Env for System {
         }
         Command::new(crate::modules::perfcheck::frames::system32(tool.exe()))
             .args(tool.args())
+            // Only Windows' own modules, whatever the user's environment says.
+            .env("PSModulePath", ps_modules())
             .creation_flags(crate::modules::debloat::CREATE_NO_WINDOW)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -428,11 +441,13 @@ pub fn run(req: &Request) -> Result<HelperOut> {
     let out: Option<HelperOut> = std::fs::read(&out_path).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(&out_path);
-    let code = r?;
-    if code as i32 == BAD_REQUEST {
+    let code = r? as i32;
+    if code == BAD_REQUEST {
         return Err(anyhow!("The administrator step refused the request, so nothing was changed. Check again, then try once more."));
     }
-    Ok(out.unwrap_or_default())
+    // A result file is trusted only when the helper says it wrote it: the temp
+    // folder is the user's. Without one, each item reads as not confirmed.
+    Ok(if code == OK { out.unwrap_or_default() } else { HelperOut::default() })
 }
 
 // ---------- elevated side ----------
@@ -455,8 +470,8 @@ fn helper(args: &[String]) -> Result<i32> {
     let path = PathBuf::from(path);
     let req = read_request(&path, hash)?;
     let codes = execute(&req.ids, &mut System).map_err(|e| anyhow!(e))?;
-    write_new(&out_path(&path), &serde_json::to_vec(&HelperOut { codes }).unwrap_or_default());
-    Ok(OK)
+    let wrote = write_new(&out_path(&path), &serde_json::to_vec(&HelperOut { codes }).unwrap_or_default());
+    Ok(if wrote { OK } else { NO_RESULT })
 }
 
 fn read_request(path: &Path, hash: &str) -> Result<Request> {
@@ -517,6 +532,11 @@ mod tests {
         }
         assert!(Tool::Dism.args().join(" ").contains("/StartComponentCleanup"));
         assert!(Tool::DeliveryOpt.args().join(" ").contains("Delete-DeliveryOptimizationCache -Force"));
+        // Windows' own module, by full path, and the cmdlet called by module name.
+        let ps = Tool::DeliveryOpt.args().join(" ");
+        assert!(ps.contains(&format!("Import-Module -Name '{}'", ps_modules().join(r"DeliveryOptimization\DeliveryOptimization.psd1").display())));
+        assert!(ps.contains(r"DeliveryOptimization\Delete-DeliveryOptimizationCache"));
+        assert!(ps_modules().starts_with(crate::modules::perfcheck::frames::system32("")));
         assert_eq!(Tool::Hibernate(false).args(), ["/hibernate", "off"]);
         assert!(Tool::Dism.ok(3010) && !Tool::Hibernate(true).ok(3010));
     }

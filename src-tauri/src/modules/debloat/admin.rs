@@ -140,13 +140,14 @@ fn helper(args: &[String]) -> Result<i32> {
 
 /// Writes a file that must not exist yet, and never through a link: the
 /// temp folder is the user's, and this process is elevated. If it can't,
-/// the app reads the result from the PC instead.
-pub(crate) fn write_new(path: &Path, bytes: &[u8]) {
+/// the app reads the result from the PC instead. True when it was written.
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> bool {
     use std::io::Write;
     use std::os::windows::fs::OpenOptionsExt;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path) {
-        let _ = f.write_all(bytes);
+    match std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path) {
+        Ok(mut f) => f.write_all(bytes).is_ok(),
+        Err(_) => false,
     }
 }
 

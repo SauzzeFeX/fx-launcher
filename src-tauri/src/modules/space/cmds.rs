@@ -162,7 +162,7 @@ pub async fn space_game_uninstall(state: State<'_, AppState>, id: String) -> Cmd
     let src = game_sources(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
         // No folder totals here: only the row's launcher and whether it runs matter.
-        let rows = super::games::rows(&src, &[], |_| None);
+        let rows = super::games::rows(&src, &super::games::known_places(), |_| None);
         let target = super::games::target(&rows, &id, super::games::epic_launcher())?;
         crate::win::shell_open(&target, None, None).map_err(|_| OPEN_FAILED)
     })
@@ -286,8 +286,12 @@ pub async fn space_admin_run(state: State<'_, AppState>, ids: Vec<String>) -> Cm
                 AdminOutcome { id: t.id.to_string(), title: t.title.to_string(), ok, message }
             })
             .collect();
-        for o in &items {
-            admin_log(&db, o);
+        // A "no" at the Windows prompt (or a refused request) changed nothing,
+        // so there is nothing to list under Changes.
+        if out.is_ok() || still_running {
+            for o in &items {
+                admin_log(&db, o);
+            }
         }
         Ok(AdminRun { before, after, items, still_running })
     })

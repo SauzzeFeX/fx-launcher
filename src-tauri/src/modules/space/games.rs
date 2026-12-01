@@ -246,7 +246,7 @@ pub fn rows(src: &Sources, known: &[String], mut folder_total: impl FnMut(&Path)
             last_played: it.last_played,
             played_via_fx: it.last_played.is_some(),
             running: src.running.contains(&it.id),
-            via: if xbox { Via::Settings } else if it.source == "epic" { Via::Epic } else { Via::Settings },
+            via: if !xbox && it.source == "epic" { Via::Epic } else { Via::Settings },
         });
     }
     out.sort_by(|a, b| b.bytes.unwrap_or(0).cmp(&a.bytes.unwrap_or(0)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
