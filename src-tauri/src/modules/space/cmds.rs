@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::map::{self, Status, View, MAPS};
 use super::{catalog, Fence, Outcome, Report};
 use crate::interventions::{self, Authorization, Entry, Event, Scope};
-use crate::modules::perfcheck;
+use crate::modules::{jobs, perfcheck};
 use crate::AppState;
 
 type CmdResult<T> = Result<T, String>;
@@ -82,10 +82,21 @@ pub async fn space_scan_start(app: AppHandle, state: State<'_, AppState>, drive:
     if game_running(&state) {
         return Err(MAP_GAME.into());
     }
+    // The speed test and the PC speed check share this slot. A scan already
+    // running is refused by `MAPS.start` with its own message.
+    let claim = match jobs::claim(jobs::Kind::Map) {
+        Ok(c) => Some(c),
+        Err(_) if jobs::current() == Some(jobs::Kind::Map) => None,
+        Err(why) => return Err(why.into()),
+    };
     let db = state.db.clone();
     let job = tauri::async_runtime::spawn_blocking(move || map::job(&db, &drive)).await.map_err(|e| e.to_string())??;
     let (a, b) = (app.clone(), app);
-    Ok(MAPS.start(job, move |s| drop(a.emit("space-scan", s)), move || halt(&b))?)
+    // The claim lives in the halt closure, which the scan thread owns and drops when it ends.
+    Ok(MAPS.start(job, move |s| drop(a.emit("space-scan", s)), move || {
+        let _held = &claim;
+        halt(&b)
+    })?)
 }
 
 #[tauri::command]

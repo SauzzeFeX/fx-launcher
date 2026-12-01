@@ -6,6 +6,7 @@
 pub mod debloat;
 pub mod gameflags;
 pub mod health;
+pub mod jobs;
 pub mod optimizer;
 pub mod perfcheck;
 pub mod proof;

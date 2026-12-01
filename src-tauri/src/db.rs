@@ -60,7 +60,20 @@ CREATE TABLE IF NOT EXISTS interventions (
     outcome TEXT,
     experiment_id INTEGER
 );
+-- Internet speed test ('net') and PC speed check ('pc') results, newest 50 per
+-- kind. `link` is 'cable' | 'wifi' | 'vpn' | 'other' for 'net', '' for 'pc'.
+-- `data` never holds an IP address, provider, city or network name.
+CREATE TABLE IF NOT EXISTS speed_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    link TEXT NOT NULL,
+    data TEXT NOT NULL
+);
 "#;
+
+/// Speed results kept per kind (internet, PC).
+pub const SPEED_KEEP: i64 = 50;
 
 /// Longest category name kept, in characters.
 const CATEGORY_MAX: usize = 24;
@@ -537,6 +550,33 @@ impl Db {
         Ok(())
     }
 
+    /// Saves a speed result and keeps only the newest `SPEED_KEEP` of its kind.
+    pub fn add_speed_run(&self, kind: &str, at: i64, link: &str, data: &str) -> Result<i64> {
+        let conn = self.lock();
+        conn.execute("INSERT INTO speed_runs (kind, at, link, data) VALUES (?1, ?2, ?3, ?4)", params![kind, at, link, data])?;
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "DELETE FROM speed_runs WHERE kind = ?1 AND id NOT IN              (SELECT id FROM speed_runs WHERE kind = ?1 ORDER BY id DESC LIMIT ?2)",
+            params![kind, SPEED_KEEP],
+        )?;
+        Ok(id)
+    }
+
+    /// (id, at, link, json) of one kind, newest first.
+    pub fn speed_runs(&self, kind: &str) -> Result<Vec<(i64, i64, String, String)>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare("SELECT id, at, link, data FROM speed_runs WHERE kind = ?1 ORDER BY id DESC")?;
+        let rows = stmt
+            .query_map([kind], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn delete_speed_run(&self, id: i64) -> Result<()> {
+        self.lock().execute("DELETE FROM speed_runs WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn delete_setting(&self, key: &str) -> Result<()> {
         self.lock().execute("DELETE FROM settings WHERE key = ?1", [key])?;
         Ok(())
@@ -677,5 +717,20 @@ mod tests {
         db.add_playtime(item.id, 60).unwrap();
         db.add_playtime(item.id, 30).unwrap();
         assert_eq!(db.get_item(item.id).unwrap().unwrap().total_playtime_seconds, 90);
+    }
+
+    #[test]
+    fn speed_runs_keep_the_newest_per_kind() {
+        let db = Db::open_in_memory().unwrap();
+        for i in 0..(SPEED_KEEP + 5) {
+            db.add_speed_run("net", i, "cable", "{}").unwrap();
+        }
+        db.add_speed_run("pc", 1, "", "{}").unwrap();
+        let net = db.speed_runs("net").unwrap();
+        assert_eq!(net.len() as i64, SPEED_KEEP);
+        assert_eq!(net[0].1, SPEED_KEEP + 4, "newest first");
+        assert_eq!(db.speed_runs("pc").unwrap().len(), 1, "kinds are kept apart");
+        db.delete_speed_run(net[0].0).unwrap();
+        assert_eq!(db.speed_runs("net").unwrap().len() as i64, SPEED_KEEP - 1);
     }
 }

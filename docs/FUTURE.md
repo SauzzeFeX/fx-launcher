@@ -117,6 +117,49 @@ Four phases, each shippable alone. No new crate or npm package. Rust: `modules/s
 
 **Hand checks after building:** medium-integrity scan time and unseen size; a release-build temp clean against Explorer; scanned vs used, and WinSxS vs DISM; OneDrive online-only files don't download; `steam://uninstall` shows Steam's confirm; an Epic `.item` has InstallSize; the Disk Cleanup spike; the map by eye (labels, hatching, zoom with motion on and off, keyboard, a second drive); no path in "What FX changed".
 
+## Network, speed checks, search and game status: plan (Fable, approved 2026-12-01)
+The user approved every recommended default on 2026-12-01 and asked for all of it, in this order: SP Phases 3 and 4 first, then the four parts below. Mockup (private canvas, invented data only): https://claude.ai/artifact/RnMHSy5hvpzTu3ooeokHQM. Shared groundwork, built first: `modules/jobs.rs` (one heavy job at a time: disk map, speed test, PC speed check; each also refuses during a bottleneck check and while a game FX started runs, and stops if one starts) and the `speed_runs` table (newest 50 per kind, `db::SPEED_KEEP`).
+
+### Internet speed test (PC Health → Network, "Speed test")
+- **Server:** Cloudflare only (`speed.cloudflare.com/__down?bytes=`, `/__up`), behind a small `Server` trait. M-Lab ndt7 maybe later (needs its own consent text and a WebSocket crate). Never retry on 403 or 429: "The test server said no. Try later." Cloudflare's terms give no express permission for third-party clients (accepted risk).
+- **Measures:** download on 1 connection and on 6, upload on 4, idle ping and jitter (20 tiny requests on one warm keep-alive connection, time to first byte minus `Server-Timing`), ping under load (same warm connection every 250 ms, never a new connection), DNS and TCP connect time. Out of scope: packet loss (the UI says so). Optional, not approved: TLS time, resent data, single-connection upload, history labels.
+- **Method:** Rust only (reqwest has no `http2`, so each stream is its own TCP connection); download chunks counted and dropped (not `read_capped`); 100 ms samples on `Instant`; discard the first 2 s; stop when three 1 s windows agree within 5% after at least 5 s; hard stop 12 s per phase; result = mean of the stable window with "steady / varied ±x%". Cancel follows the disk map's start / emit / halt pattern.
+- **Interface counters** (`GetIfEntry2`, as in `wifi.rs`): other traffic from this PC during the test ("can't see other devices"), link type and speed ("Your cable link is 100 Mbps: the cable or port is the cap"), VPN hint from the adapter type.
+- **Modes:** Standard (up to about 2 GB) and Light (about 150 MB), chosen by a toggle; Light is offered first on metered connections (metered read must work without admin and raise no location prompt; spike). Above about 1 Gbps the cap ends the test early and the result reads "at least".
+- **Safeguards:** click only, never scheduled; 60 s cooldown; refused during a bottleneck check or while a game FX started runs, cancelled if one starts; launching a game is never blocked.
+- **Stored per run:** numbers, link kind ('cable' | 'wifi' | 'vpn' | 'other') and the test server's site code (for example "IAD"). Never the IP, provider, ASN, city or network name. Comparison: latest cable beside latest Wi-Fi.
+- **UI (from the mockup):** the cinematic dial (scale 0–1000 Mbps, 0–50 during upload), Start / Stop / Run again, plain verdicts ("A 60 GB game: about 14 min", "One download gets 310 Mbps; the whole line carries 920", "Ping rises by 80 ms while downloading…", "Ping is to the test server, not your game's server"), Details (Mbps and MB/s, bytes, seconds, ping min/p50/p90/p95/p99/max, jitter, per-second samples), the graph with a faded warm-up band, History with "Pattern" insights (for example evening slowdowns, from the stored runs only), the SQM / Smart Queue hint when ping under load rises a lot, the Standard / Light toggle, Save results (JSON to a place the user picks).
+- **Commands:** `speed_preflight`, `speed_start(mode)`, `speed_stop`, `speed_status`, `speed_history`, `speed_delete`, `speed_export`; event `speed-progress`.
+
+### Your connection (PC Health → Network, above History)
+- `src-tauri/src/netinfo.rs`: adapter, link kind and speed, gateway, DNS servers labelled from a short table (your router, Cloudflare, Google, Quad9, …), IPv6 yes/no (`GetAdaptersAddresses`, `MIB_IF_ROW2`). Wi-Fi band shows "band unknown" rather than a guess.
+- Public address from `cdn-cgi/trace`, pinned to IPv4 and to IPv6. Hidden until the user clicks Show; never stored or logged. CGNAT hint when a hop in 100.64.0.0/10 shows up.
+- Provider name and city from `speed.cloudflare.com/meta` (Origin header; deserialise only asn, asOrganization, country, city, colo.iata). Optional: when it fails, show the trace-only view (IP and country).
+- Router time: one ICMP echo (`IcmpSendEcho2`) on click. Provider hop time: a short TTL trace on click. Never in the background.
+
+### PC speed check (PC Health → PC health, "Speed check" section, not a sixth tab)
+- **Disk:** FX's own 1 GB temp file, unbuffered, delete-on-close, swept at start; `%LOCALAPPDATA%` on C:, the drive root on other drives that hold games, never in game folders; skipped under 10 GB or 10% free, or when not writable without admin. Sequential write, sequential read, 4K random read, about 5 s each. Floor per drive class (first guesses): "This NVMe drive reads like a SATA drive."
+- **Processor:** pure Rust, 5 s single-thread, 5 s all-thread, 60 s sustained, with PDH "% Processor Performance" and "% Performance Limit". "Slows by 22% after 40 seconds: cooling or a power limit." Compared with itself and its own history; no score database, no temperatures.
+- **Memory bandwidth:** 2–3 s multi-threaded copy against channels × speed × 8 bytes (catches two sticks on one channel, confirms XMP when the part number won't parse). First-guess thresholds.
+- **GPU link:** PCIe link width now against maximum; flag only reduced width (link speed drops at idle). No GPU render benchmark.
+- Shown before start: about 2 minutes, "Writes 1 GB to each tested drive; fans will spin up." Findings as `CheckCard`s, numbers behind Details. No admin, no drivers, no new crates.
+
+### Game status (PC Health → Servers tab, plus a status dot on library cards)
+- `src-tauri/src/status/`: a provider trait; kinds: Atlassian Statuspage JSON, Riot's undocumented status JSON (labelled "unofficial"), EVE ESI `/status/`, GW2, and WoW realms through the Battle.net API with the user's own key. Xbox and PSN later.
+- Two labelled signals per game: "Official status" and "From your PC" (only where verified targets exist, such as Valve's published relay list; guessed hostnames never ship).
+- Polling off by default, one switch: every 5 minutes while the tab is open, 15 in the background; paused while a Strict game runs; back off on 403/429; cache with "last checked". Favourites raise in-app toasts only.
+- **Battle.net key (opt-in, user override 2026-12-01):** a setup card with numbered steps and links (developer portal, create a client, copy ID and secret, paste, Test key). Pasted values trimmed, the secret masked and kept out of logs and exports, protected with Windows DPAPI for the current user, removable. A distinct plain message for each failure (wrong ID or secret, no internet, Blizzard said no, region has no realms). One line with a link: Blizzard's API terms apply. The realm parser isn't done until one live response has been seen (hand check owed by the user once a key exists).
+
+### Search finds features (last, since it indexes everything)
+- `src/lib/features.ts`: one typed list (about 40 entries plus the new parts) with `id`, `label`, `where`, `keywords[]`, target `{view, pcTab?, tab?}`, optional `missing` text. Whole-word or prefix matches only. `FindId` union so `tsc` catches typos; `find` prop renders `data-find`.
+- `jump` in the store; `debloatTab` / `spaceTab` lifted into the store like `pcTab`; `useJump` waits up to about 2 s, scrolls to centre, focuses, flashes about 1.5 s (static under reduced motion); missing targets land on the tab with a toast.
+- Ranking: games and apps (up to 6), then features (up to 5), then commands; tags "Setting" / "Tool". Placeholder: "Find a game, app, setting or tool". Gallery `findcheck=1` mode fails `gallery-shots.mjs --check` on a missing entry.
+
+### Rules for all of it
+- Only the agent runs a live Cloudflare test during development, once, in Light mode. The real IP or provider seen in output never goes into fixtures, tests, docs or commits; mockups and fixtures use invented data.
+- PRIVACY.md gains rows for Cloudflare (speed test and connection info, only on click), each status source, and the Battle.net key; README gets a line per feature.
+- Hand checks owed afterwards: medium-integrity runs of the speed test, PC check and status (the agent shell is elevated); FX's byte count within about 5% of the interface delta; C: against a known disk tool; temp file gone after a kill; a WoW realm response with a real key.
+
 ## Debloat: deferred items
 The Debloat page is built (PAST.md, "Debloat toolset"). Left for later:
 
