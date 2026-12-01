@@ -117,6 +117,10 @@ mod tests {
                 wifi_signal: Some(-61.0),
                 wifi_retry: Some(7.5),
                 wifi_searches: Some(4321),
+                // So do the game's network readings.
+                net_rtt_ms: Some(87.25),
+                net_pause_ms: Some(65432),
+                net_resends: Some(9876),
                 ..Default::default()
             },
             findings: vec![Finding { id: secret.into(), important: true, title: secret.into(), detail: secret.into(), steps: vec![], link: Some(secret.into()) }],
@@ -155,7 +159,7 @@ mod tests {
         }
         assert_eq!(keys.len(), ALLOWED.len());
         let text = json.to_string();
-        for bad in ["someone", "SecretGame", "Users", "1700000000", "\"42\"", ":42,", "-61", "7.5", "4321", "26200", "Discord"] {
+        for bad in ["someone", "SecretGame", "Users", "1700000000", "\"42\"", ":42,", "-61", "7.5", "4321", "87.25", "65432", "9876", "26200", "Discord"] {
             assert!(!text.contains(bad), "{bad} leaked: {text}");
         }
         assert_eq!(json["sessionMin"], 30);

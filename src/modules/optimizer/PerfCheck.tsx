@@ -337,7 +337,7 @@ function ReportView({
   const s = r.stats;
   const p = s.presentation;
   const measuredOnly =
-    p != null || s.avgPerfLimit != null || s.avgDpc != null || s.avgHardFaults != null || s.peakSharedVramMb != null;
+    p != null || s.avgPerfLimit != null || s.avgDpc != null || s.avgHardFaults != null || s.peakSharedVramMb != null || s.netRttMs != null || s.netPauseMs != null || s.netResends != null;
   const shareRows: [string, number][] = (
     [
       ["Graphics card was the limit", r.shares.gpu],
@@ -482,6 +482,11 @@ function ReportView({
               {s.wifiSignal != null && <Stat label="Wi-Fi signal (typical)">{Math.round(s.wifiSignal)} dBm</Stat>}
               {s.wifiRetry != null && <Stat label="Wi-Fi data resent (typical)">{Math.round(s.wifiRetry)}%</Stat>}
               {s.wifiSearches != null && <Stat label="Wi-Fi searched for networks">{s.wifiSearches === 1 ? "once" : `${s.wifiSearches} times`}</Stat>}
+              {s.netRttMs != null && <Stat label="Game connection round trip (typical)">{Math.round(s.netRttMs)} ms</Stat>}
+              {s.netPauseMs != null && <Stat label="Longest wait for game data">{waitText(s.netPauseMs)}</Stat>}
+              {s.netResends != null && (
+                <Stat label="Game data resent">{s.netResends === 0 ? "never" : s.netResends === 1 ? "once" : `${s.netResends} times`}</Stat>
+              )}
               {s.fxCpu != null && (
                 <Stat label="FX Launcher itself used">
                   {s.fxCpu < 0.1 ? "under 0.1" : s.fxCpu.toFixed(1)}% processor{s.fxMemMb != null ? `, ${Math.round(s.fxMemMb)} MB` : ""}
@@ -489,8 +494,8 @@ function ReportView({
               )}
               {measuredOnly && (
                 <p className="col-span-2 pt-1 text-cap text-zinc-500">
-                  Processor limit, driver, disk-paging, frame-delivery, motion and latency lines are measurements only. They don't change the
-                  verdict above yet.
+                  Processor limit, driver, disk-paging, frame-delivery, motion, latency and game-connection lines are measurements only. They
+                  don't change the verdict above yet.
                 </p>
               )}
             </div>
@@ -528,7 +533,14 @@ const READING_ROWS: [keyof Readings, string, (v: number) => string][] = [
   ["ram", "RAM used", (v) => `${Math.round(v)}%`],
   ["wifiSignal", "Wi-Fi signal", (v) => `${Math.round(v)} dBm`],
   ["wifiRetry", "Wi-Fi data resent", (v) => `${Math.round(v)}%`],
+  ["netRtt", "Game connection round trip", (v) => `${Math.round(v)} ms`],
+  ["netPause", "Wait for game data", (v) => waitText(v)],
 ];
+
+/** A wait in ms, in seconds once it's a second or more. */
+function waitText(ms: number) {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}
 
 const KIND_LABEL = { gpu: "the graphics card was busiest", cpu: "the processor was busiest", balanced: "neither was clearly busiest" } as const;
 

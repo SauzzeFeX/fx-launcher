@@ -297,6 +297,10 @@ export interface Readings {
   wifiSignal?: number | null;
   /** Share of Wi-Fi frames resent or lost, 0-100. */
   wifiRetry?: number | null;
+  /** Round-trip time of the game's connections, ms. */
+  netRtt?: number | null;
+  /** Longest wait for the game's incoming data that ended in that second, ms. */
+  netPause?: number | null;
 }
 
 export interface StutterMoment {
@@ -361,6 +365,12 @@ export interface PerfReport {
     wifiRetry?: number | null;
     /** Network searches Wi-Fi finished while playing; absent when not on Wi-Fi. */
     wifiSearches?: number | null;
+    /** Typical round-trip time of the game's connections, ms. */
+    netRttMs?: number | null;
+    /** Longest wait between two pieces of data reaching the game, ms. */
+    netPauseMs?: number | null;
+    /** Times the game's connections resent data. */
+    netResends?: number | null;
   };
   findings: PerfFinding[];
   notes: string[];

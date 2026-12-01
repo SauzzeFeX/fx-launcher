@@ -82,6 +82,8 @@ pub struct Sample {
     pub top_bg: Option<(String, f32)>,
     /// Wi-Fi readings, when internet traffic went over Wi-Fi.
     pub wifi: Option<crate::wifi::Second>,
+    /// The game's own connections (netlane). None when the lane is off.
+    pub net: Option<crate::netlane::Second>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -365,6 +367,15 @@ pub struct Stats {
     /// Network searches Wi-Fi finished while playing; None when not on Wi-Fi.
     #[serde(default)]
     pub wifi_searches: Option<u32>,
+    /// Typical round-trip time of the game's connections, ms. Shown only.
+    #[serde(default)]
+    pub net_rtt_ms: Option<f32>,
+    /// Longest wait between two pieces of data reaching the game, ms. Shown only.
+    #[serde(default)]
+    pub net_pause_ms: Option<u32>,
+    /// Times the game's connections had to resend data. Shown only.
+    #[serde(default)]
+    pub net_resends: Option<u32>,
     /// Frame stats by kind of moment; empty in older reports. Shown only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regimes: Vec<Regime>,
@@ -609,6 +620,9 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         wifi_signal: blackbox::median(chosen.iter().filter_map(|s| s.wifi?.rssi).map(|v| v as f32).collect()),
         wifi_retry: blackbox::median(chosen.iter().filter_map(|s| s.wifi?.retry).collect()),
         wifi_searches: chosen.iter().filter_map(|s| s.wifi).map(|w| w.scans).reduce(|a, b| a + b),
+        net_rtt_ms: blackbox::median(chosen.iter().filter_map(|s| s.net?.rtt_ms).map(|v| v as f32).collect()),
+        net_pause_ms: chosen.iter().filter_map(|s| s.net?.gap_ms).max(),
+        net_resends: chosen.iter().filter_map(|s| s.net?.resends).reduce(|a, b| a + b),
     };
 
     let mut findings = Vec::new();
@@ -1268,6 +1282,9 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     let mut last_pad = Instant::now();
     let mut wifi: Option<crate::wifi::Probe> = None;
     let mut wifi_at: Option<Instant> = None;
+    // Started once the game's process is known; stops when dropped.
+    let mut lane: Option<crate::netlane::Lane> = None;
+    let mut lane_tried = false;
     let mut samples: Vec<Sample> = Vec::new();
     let mut live_at = Instant::now() - LIVE_EVERY;
     let mut checkpoint_at = Instant::now();
@@ -1291,8 +1308,21 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
             if let Some(procs) = reader.snapshot(&no_threads) {
                 game_pids = watch.pids_in(&mut reader, &procs).into_iter().collect();
                 // Only the program that draws the frames: launchers and
-                // anti-cheat in the same folder update on their own.
+                // anti-cheat in the same folder update (and download) on their own.
                 let main = tap.as_ref().and_then(|t| t.main_pid());
+                // The network lane follows the drawing program once it's
+                // known, the game's folder until then.
+                let net_pids: Vec<u32> = match main.filter(|m| game_pids.contains(m)) {
+                    Some(m) => vec![m],
+                    None => game_pids.iter().copied().collect(),
+                };
+                if !net_pids.is_empty() && !lane_tried {
+                    lane_tried = true;
+                    lane = crate::netlane::Lane::start(&net_pids);
+                }
+                if let Some(l) = &lane {
+                    l.watch(&net_pids);
+                }
                 if let Some(m) = main.filter(|m| build.as_ref().is_none_or(|b| b.0 != *m)) {
                     let token = procs.iter().find(|p| p.pid == m).and_then(|p| reader.image_path(p)).and_then(|x| super::proof::exe_token(&x));
                     if let Some((name, token)) = token {
@@ -1472,6 +1502,7 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
             wifi_at = Some(now);
         }
         s.wifi = wifi.as_mut().and_then(|p| p.read());
+        s.net = lane.as_ref().and_then(|l| l.read());
         s.frames = tap.drain(&alive);
         s.pres = std::mem::take(&mut tap.presented);
         s.rendering |= !s.frames.is_empty();
@@ -1911,6 +1942,24 @@ mod tests {
         assert_eq!(s.wifi_signal, Some(-61.0));
         assert_eq!(s.wifi_retry, Some(5.0));
         assert_eq!(s.wifi_searches, Some(4));
+    }
+
+    #[test]
+    fn report_sums_up_the_network_lane_only_when_it_ran() {
+        use crate::netlane::Second;
+        let v: Vec<Sample> = (0..400).map(|i| smp(i as f32, Some(55.0), Some(99.0), 30.0)).collect();
+        let s = build_report(&ctx(), &v, false).stats;
+        assert_eq!((s.net_rtt_ms, s.net_pause_ms, s.net_resends), (None, None, None));
+        let v: Vec<Sample> = (0..400)
+            .map(|i| Sample {
+                net: Some(Second { rtt_ms: (i % 2 == 0).then_some(40 + i as u32 % 3), resends: (i % 2 == 0).then_some((i == 300) as u32), gap_ms: Some(if i == 250 { 1800 } else { 60 }) }),
+                ..smp(i as f32, Some(55.0), Some(99.0), 30.0)
+            })
+            .collect();
+        let s = build_report(&ctx(), &v, false).stats;
+        assert_eq!(s.net_rtt_ms, Some(41.0));
+        assert_eq!(s.net_pause_ms, Some(1800));
+        assert_eq!(s.net_resends, Some(1));
     }
 
     #[test]

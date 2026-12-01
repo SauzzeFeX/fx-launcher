@@ -9,7 +9,7 @@ Three files:
 - **Active:** the approved work queue below (performance, Wi-Fi and GUI tracks).
 - **Waiting on real play:** 3 usable WoW sessions at one settings group for the noise floor (frame-count version 3; WoW restarts at 0), then the WoW stutter plan below.
 - **Next user action:** none required. With "Measure my games while I play" on, normal play started from FX or the dock teaches each game's normal range. Optional: one session with the Origami dock showing ("Hide in game" off) for the dock present-mode gate.
-- **Blocked on the user:** W0 needs the user to switch the Wi-Fi radio on (Ethernet stays plugged in).
+- **Waiting on the user:** confirm the Fable plan in FUTURE.md ("Proposed plan: ideas + GUI pass"); decide whether the Wi-Fi scan hold applies to Strict games (before W4).
 
 ## Rules
 - Never launch games. Never write to game folders, except the WoW companion addon when the user clicks (see Compatibility policy).
@@ -89,17 +89,17 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | C1 | GUI foundations: shared Toggle/Section/Collapsible/Select, motion and type tokens, focus ring, dead code (grep each before deleting), stale copy, `FX_*` env copies | done | See PAST.md |
 | A1 | PresentMon latency, animation-error and frame-type columns; normal range for latency; label sessions with driver frame generation | done | See PAST.md |
 | A3 | Warm-up tag after a driver or game-build change; within-session drift | done | See PAST.md |
-| W1 | Wi-Fi passive sensing (signal, resends, background scans) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | done | See PAST.md. Live readings unverified until W0 (radio off here) |
+| W1 | Wi-Fi passive sensing (signal, resends, background scans) on the timeline and in the black box; a measured Wi-Fi check replaces the `health.rs` tip | done | See PAST.md. Live readings still unverified: W0 ran the radio, but this PC plays over Ethernet, so no game traffic has gone over Wi-Fi |
 | C2 | Navigation split (Health / Sessions / Changes / Network); report details behind "Details" | done | See PAST.md. Not checked by eye (no screenshots here) |
 | A2 | Change ledger: driver, Windows build, game build, settings and addon-count changes registered and judged in "Did it help?" | done | See PAST.md |
-| A7 | Overlay and interferer inventory per session (process list, overlay settings) | done | See PAST.md. Overlay settings not read (needs the user's OK). Swap-chain heuristic only after a real capture shows it works |
+| A7 | Overlay and interferer inventory per session (process list, overlay settings) | done | See PAST.md. The user OK'd reading overlay settings (2026-11-30), but they can't be read reliably or safely: Discord keeps its overlay switch beside login tokens, which FX never reads, and the others change format between versions. Running processes stay the signal. Swap-chain heuristic only after a real capture shows it works |
 | C3 | Accessibility and states: dialog focus, keyboard Play, toast live region, inline disabled reasons, contrast, delete confirmations, error/empty states | done | See PAST.md. Not checked by eye in the running app |
 | C4 | Motion: calm mode, collapsibles, apply → measure → verdict → undo rail, chart draw-in | done | See PAST.md. Not checked by eye; calm mode's focus signal untested in the real window |
 | A4 | Stutter labels in the black box | done | Display only, synthetic tests; no kernel trace until real sessions exist |
 | A5 | Workload regimes | done | See PAST.md. Shadow only; shows after 5 new sessions |
 | A6 | Smoothness budget | done | See PAST.md. Display only |
-| W0 | Wi-Fi self-test: non-admin scan hold set/readback, revert on handle close, scans stop | blocked | The user turns the radio on. Run from medium integrity. If handle-close revert fails, Wi-Fi ships advise-only |
-| W2 | Stall/RTT lane (TCP RTT and Kernel-Network gaps) | pending | Gated on an S0-4 retest with FX's real consumer and narrowed keywords |
+| W0 | Wi-Fi self-test: non-admin scan hold set/readback, revert on handle close, scans stop | done | Passed at medium integrity, 2026-11-30. See PAST.md |
+| W2 | Stall/RTT lane | done | See PAST.md. TCP/IP events only (Kernel-Network needs admin). Shows round trip, longest wait for game data and resends; display only. Not yet seen in a real game session |
 | W3 | Per-network shadow analysis (scans vs stalls) | pending | Needs W1 + W2 data |
 | W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | pending | Needs W0 passed, W3 evidence, and the Strict decision |
 | W5 | Network judge | pending | After W4 |
@@ -107,7 +107,7 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 
 ## Ideas found along the way
-Collected for the end-of-queue presentation; not approved.
+Added to the plan 2026-11-30: FUTURE.md "Proposed plan: ideas + GUI pass (Fable, awaiting OK)" turns these into phased work. Not approved until the user confirms.
 - **Per-frame CPU vs GPU verdict.** PresentMon 2.6 already gives `MsCPUBusy` and `MsCPUWait` for every frame (seen in real output, 2026-11-30). Next to `MsGPUBusy`, that names the limit frame by frame, from the game's own frames, instead of from whole-PC load counters. Could make the bottleneck verdict sharper and per-moment (e.g. "graphics-limited in town, processor-limited in raids").
 - **"Expect a warm-up" before play.** A3 detects a driver update only after the session. The same fingerprint check at launch could tell the player before they queue for a raid: "Graphics driver updated: the first session will stutter while shaders rebuild; a few minutes somewhere quiet first helps." Cheap, uses data FX already has.
 - **Moments labelled by the game, not by load.** A5's kinds (graphics-busy, processor-busy) come from load, which follows the frame rate, so they're partly circular. Two fixes: the per-frame CPU/GPU split above, or the FX WoW addon writing the zone type (city, raid, open world) with a timestamp. The addon route needs the user's OK to change its Lua.
@@ -131,14 +131,14 @@ Collected for the end-of-queue presentation; not approved.
 - **G0 noise floor:** built, learned from normal play. 3 usable sessions per game at the same settings, frame-count version 3.
 - **G0 dock and present mode:** waits on one session with the dock showing.
 - **G0 sysinfo access rights:** resolved; sysinfo removed.
-- **G0 non-admin kernel trace:** works with Performance Log Users.
+- **G0 non-admin kernel trace:** works with Performance Log Users, but that check ran from the elevated shell; not rechecked at medium integrity.
 - **G0 DxTimingCaptureLibrary on other processes:** open research question.
 - **G0 PresentMon overhead:** passed in practice (1.3–1.5% CPU, debug build). A release-build figure is still to come.
 - **G0 GPU-limited threshold** (MsGPUBusy ≥ 0.9 × frame time): first guess, shown only.
-- **S0-1 live ETW session as Performance Log Users:** passed (file mode; real-time consumer untested).
+- **S0-1 live ETW session as Performance Log Users:** corrected 2026-11-30. The first pass ran from the elevated shell. At medium integrity, TCP/IP works (file and real-time); Kernel-Network is denied.
 - **S0-2 QoS throttle + DSCP:** passed (admin shell).
 - **S0-3 media streaming mode:** inconclusive. Replaced by W0 plus field proof (user decision above). The "on" arm may have applied only the background-scan half: media streaming mode needs admin here, and the run's integrity level wasn't recorded.
-- **S0-4 network event overhead:** CPU passed, throughput inconclusive. Retest with FX's real consumer before W2.
+- **S0-4 network event overhead:** superseded by the W2 retest with FX's real consumer at medium integrity: system busy 20.4% off vs 20.8% on across 8 runs of 8-second fast downloads, 7–12 thousand events a second, 0 lost.
 
 ## WoW stutter plan (user's own steps, proposed 2026-11-30)
 One change at a time, each for 2 sessions of ~10 minutes on the same route (Silvermoon flying), launched from FX with measuring on. Judge on frames over 50 ms and the 1% low, not average FPS. FX now registers driver, Windows, game, settings and addon changes itself (A2) and judges them under Changes > "Did it help?".

@@ -30,6 +30,10 @@ pub struct Readings {
     pub wifi_signal: Option<f32>,
     /// Share of Wi-Fi frames resent or lost, 0-100.
     pub wifi_retry: Option<f32>,
+    /// Round-trip time of the game's connections, ms.
+    pub net_rtt: Option<f32>,
+    /// Longest wait for the game's incoming data that ended in that second, ms.
+    pub net_pause: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -72,6 +76,8 @@ fn readings(s: &Sample) -> Readings {
         ram: s.ram,
         wifi_signal: s.wifi.and_then(|w| w.rssi).map(|v| v as f32),
         wifi_retry: s.wifi.and_then(|w| w.retry),
+        net_rtt: s.net.and_then(|n| n.rtt_ms).map(|v| v as f32),
+        net_pause: s.net.and_then(|n| n.gap_ms).map(|v| v as f32),
     }
 }
 
@@ -187,6 +193,8 @@ pub fn black_box(samples: &[Sample], counted: &HashSet<usize>, stutters: &[u32],
         ram: med(|s| s.ram),
         wifi_signal: med(|s| s.wifi.and_then(|w| w.rssi).map(|v| v as f32)),
         wifi_retry: med(|s| s.wifi.and_then(|w| w.retry)),
+        net_rtt: med(|s| s.net.and_then(|n| n.rtt_ms).map(|v| v as f32)),
+        net_pause: med(|s| s.net.and_then(|n| n.gap_ms).map(|v| v as f32)),
     };
     let near: Vec<bool> = (0..samples.len()).filter(|i| counted.contains(i)).filter_map(|i| scan_near(samples, i)).collect();
     let all = Usual {

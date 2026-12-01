@@ -30,3 +30,32 @@ Designs for gated phases and ideas that are not approved yet. Approved work live
   - an on-device stutter forecaster (Windows ML);
   - a per-game what-if model;
   - opt-in fleet priors for cold-start baselines.
+
+## Proposed plan: ideas + GUI pass (Fable, awaiting OK)
+Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a review of the frontend. Nothing here is approved; the user confirms before any of it is built. Nothing needs a game launch.
+
+**Phase 0, see it (first).**
+1. Fixture gallery (M): a dev-only route renders the real pages and the dock over `@tauri-apps/api/mocks` with fixture states (empty, learning, healthy, worse with undo, live, load failures). Headless Edge screenshots at two widths, Performance Mode on and off. Absent from release builds.
+2. By-eye checklist (S): what only the real window shows (blur, calm mode, focus return, dock hover and fly-away with Performance Mode off, pinned dock, multi-monitor DPI). About 10 minutes of the user's time.
+
+**Phase 1, cleanup (first).**
+3. Naming and copy (S): one name for the check ("Bottleneck check" / "Play & check" / "Measure my games"), an intro covering all four tabs, a shorter Measure toggle text, "Waiting for a check" fixed for background measuring, one date style.
+4. One reduced-motion path (S/M): today three mechanisms (`perf` class, `useMotionOn`, MotionConfig); make `useMotionOn` the one switch, cover transitions, pulse, button scale and Play overshoot; stop the CheckCard stagger replaying on each tab switch.
+5. Report and charts polish (M): `ReportRow` uses `Collapse`; one heading class; shared axis/hover code for the two timelines; readable axis colour; no `title=`-only information; one error colour.
+6. State, errors, empty states (S/M): tab and health report kept in the store; `LoadError` instead of silent catches (addon status, proofs, baselines); real empty states for Favorites and Recent; library-only top-bar actions hidden elsewhere; duplicate "Check my PC" removed.
+7. Measure, prove, undo from anywhere (S): palette verbs (Check my PC, Open last report, go to a tab, Undo last change) and a "See proof" toast after each fix.
+
+**Phase 2, small ideas.**
+8. Latency tile and "usual" lines (S): an "Input to screen" tile when the game reports it ("Reported by the game. FX doesn't watch your keyboard or mouse."), and a "usual N" line under each report number from the baseline.
+9. Expect a warm-up (S/M): during the session, after a driver or game update, the live card says the first session will stutter more and won't count toward the normal range. A hint before Play needs a user decision.
+10. Dock self-check (M): the dock times its own frames; slow across two animations, it drops the costly touches (texture blend, sheen, blurred shadow) for good. By eye only with Performance Mode off.
+
+**Phase 3, shadow data (needs real play).**
+11. Per-frame CPU vs GPU (M): fold `MsCPUBusy`, `MsCPUWait`, `MsGPUWait` like `gpu_busy`; a separate display-only reading beside the verdict; never "processor-limited" from `MsCPUBusy` alone (it includes limiter sleep).
+12. Apps that go with worse sessions (M): a pattern line per game only beyond the noise floor with enough sessions on each side. Needs weeks of play.
+
+**Phase 4, gated.**
+13. Moments labelled by the game (M, needs the user's OK to change the addon Lua): a closed list (city, world, dungeon, raid, pvp) with timestamps; no zone, character, realm or account names.
+14. User decisions: rename the page to "Performance"; move Game boost and Advanced tools off Health; an app-wide "Measuring" chip (no FPS); a per-game timeline; a warm-up hint before Play. A live sparkline is not recommended.
+
+**Top GUI/UX ideas by value for effort:** palette verbs (Raycast style); "usual" under every number (Steam Deck, NVIDIA App); change receipts linking to the proof rail (Linear, Arc); a quiet "Measuring" chip (Game Bar); a per-game timeline.

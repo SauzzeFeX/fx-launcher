@@ -6,6 +6,7 @@ mod dock;
 mod interventions;
 mod models;
 mod modules;
+mod netlane;
 mod process_manager;
 mod procs;
 mod scanners;
@@ -198,6 +199,7 @@ pub fn run() {
             if let Some(st) = app.try_state::<AppState>() {
                 let _ = st.hooks.revert_all_pending(&st.db);
             }
+            netlane::stop_on_exit();
         }
     });
 }
