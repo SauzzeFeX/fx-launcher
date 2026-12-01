@@ -145,7 +145,7 @@ The fixture gallery shows every page and state, but only the real window shows t
 **What the gallery showed (2026-11-30)** is fixed in Phase 1 (see PAST.md). Still true: the gallery shows each error toast twice; that is React's dev-only double run, so check a release build before de-duplicating.
 
 ## Ideas found along the way
-Added to the plan 2026-11-30: FUTURE.md "Proposed plan: ideas + GUI pass (Fable, awaiting OK)" turns these into phased work. Not approved until the user confirms.
+Approved 2026-11-30 as the Fable plan (FUTURE.md). Built: per-frame split (item 11, as a display-only reading, not a verdict), warm-up live line (item 9; the hint before Play waits on the user), apps that go with worse sessions (item 12), dock self-check (item 10), latency tile (item 8). Moments labelled by the game is Phase 4 (needs the user's OK for the addon Lua). The original notes:
 - **Per-frame CPU vs GPU verdict.** PresentMon 2.6 already gives `MsCPUBusy` and `MsCPUWait` for every frame (seen in real output, 2026-11-30). Next to `MsGPUBusy`, that names the limit frame by frame, from the game's own frames, instead of from whole-PC load counters. Could make the bottleneck verdict sharper and per-moment (e.g. "graphics-limited in town, processor-limited in raids").
 - **"Expect a warm-up" before play.** A3 detects a driver update only after the session. The same fingerprint check at launch could tell the player before they queue for a raid: "Graphics driver updated: the first session will stutter while shaders rebuild; a few minutes somewhere quiet first helps." Cheap, uses data FX already has.
 - **Moments labelled by the game, not by load.** A5's kinds (graphics-busy, processor-busy) come from load, which follows the frame rate, so they're partly circular. Two fixes: the per-frame CPU/GPU split above, or the FX WoW addon writing the zone type (city, raid, open world) with a timestamp. The addon route needs the user's OK to change its Lua.
@@ -156,6 +156,10 @@ Added to the plan 2026-11-30: FUTURE.md "Proposed plan: ideas + GUI pass (Fable,
   - **"Was that freeze my PC or the connection?"** W2 now knows when the game waited for data. On the timeline and in the black box, mark hitches that fell inside a wait for game data apart from frame-only hitches. Players usually blame their PC; this tells them when it was the connection or server instead. Display only, worded as "happened during", not "caused by".
   - **"What FX can see on this PC" card.** One plain checklist in Health: frame timing (on), game connection (on), Wi-Fi readings (not on Wi-Fi), kernel trace (needs admin; not needed). It turns hidden permission states into something a player can read, which matters across very different PCs. Each line says what it adds and how to turn it on, if it can be.
   - **A connection line on the live card.** One quiet line while a game runs, for example "Connection steady · 42 ms", that changes only on a real wait. No graph, so it keeps the "one small live line" decision.
+- **Found during Phases 2-3 (2026-11-30, not approved):**
+  - **Dock plain-look reset.** The self-check's plain look is for good. A "Try the full look again" line in Settings, or a quiet re-check after a few weeks, would undo a trip caused by a one-off slow moment.
+  - **Even chart time ticks.** The session charts label 0, 2, 5, 7, 10 min (rounded fifths). Ticks on whole steps (0, 2, 4, 6, 8, 10) read faster.
+  - **Frame-split per moment.** Item 11's shares are per session. Per stutter moment in the black box ("the card waited on the game during this hitch") would tie them to what the player felt. Display only.
 
 ## Roadmap phases and gates
 | Phase | Content | Status |
