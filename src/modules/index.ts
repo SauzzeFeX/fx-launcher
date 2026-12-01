@@ -4,11 +4,12 @@ import OptimizerView from "./optimizer/OptimizerView";
 import DebloatView from "./debloat/DebloatView";
 import SpaceView from "./space/SpaceView";
 
-// Register new modules here. They appear in the sidebar automatically.
+// Register new modules here. The first is the PC Health page; the rest are
+// reached from it (and from search).
 export const MODULES: AppModule[] = [
   {
     id: "optimizer",
-    name: "Performance",
+    name: "PC Health",
     description: "Plain-language PC check for gamers, game measurements, safe undoable fixes, and a per-game boost that reverts when the game exits.",
     icon: Gauge,
     route: "module:optimizer",

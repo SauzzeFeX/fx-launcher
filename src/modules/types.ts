@@ -2,8 +2,8 @@ import type { ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
 
 /**
- * A pluggable tool. Each module gets a sidebar entry at `route` that renders
- * `uiComponent`. Anything that changes the system around a launch belongs in
+ * A pluggable tool. Each module gets a page at `route` that renders
+ * `uiComponent`, reached from PC Health and search. Anything that changes the system around a launch belongs in
  * the matching Rust hook (`backendHookId`), so it's undone even if this
  * window is closed or crashes.
  */

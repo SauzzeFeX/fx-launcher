@@ -858,7 +858,7 @@ pub async fn wow_addon_set(state: State<'_, AppState>, id: i64, install: bool) -
             (
                 "You clicked Install FX addon.",
                 "WoW reports show time per frame by addon after you log out.",
-                "Remove FX addon on the Performance page; WoW stops loading it at the next login or /reload.",
+                "Remove FX addon on the PC Health page; WoW stops loading it at the next login or /reload.",
             )
         } else {
             ("You clicked Remove FX addon.", "WoW reports stop showing addon times.", "Install FX addon again.")

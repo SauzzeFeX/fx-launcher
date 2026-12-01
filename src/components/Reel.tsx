@@ -147,7 +147,7 @@ function Hero({ item, warm }: { item: Item; warm?: WarmHint["why"] }) {
       }}
       // Double-clicking the art plays; a fast double click on a button only presses it.
       onDoubleClick={(e) => !(e.target as HTMLElement).closest("button") && launch(item)}
-      className="relative isolate grid min-h-[220px] flex-1 items-end overflow-hidden rounded-xl bg-zinc-950 inner-line"
+      className="relative isolate grid min-h-[220px] flex-1 [@media(max-height:680px)]:min-h-[200px] items-end overflow-hidden rounded-xl bg-zinc-950 inner-line"
     >
       <motion.div
         key={art.id}

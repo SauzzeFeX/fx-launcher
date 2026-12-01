@@ -4,18 +4,19 @@ import { Clock, FolderSearch, GalleryHorizontal, LayoutGrid, Plus, Radar, Star }
 import GameCard from "./GameCard";
 import Reel from "./Reel";
 import RunningBar from "./RunningBar";
+import LibraryTools from "./LibraryTools";
 import { useStore, type View } from "../lib/store";
 import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
 import { api, type Item, type WarmHint } from "../lib/api";
 import { appCategories } from "../lib/categories";
 
-const TITLES: Record<string, string> = {
-  all: "All Items",
-  games: "Games",
-  apps: "Apps",
-  favorites: "Favorites",
-  recent: "Recently Played",
-};
+// The Library tab's filters; Apps is its own tab.
+const FILTERS: [View, string][] = [
+  ["all", "All Items"],
+  ["games", "Games"],
+  ["favorites", "Favorites"],
+  ["recent", "Recently Played"],
+];
 
 type Layout = "reel" | "index";
 const LAYOUT_KEY = "fx-library-layout";
@@ -108,11 +109,12 @@ export default function Library() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-baseline gap-3 px-8 pt-2 pb-5">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">{TITLES[view]}</h1>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-8 pt-1 pb-4 [@media(max-height:680px)]:pb-2">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">{view === "apps" ? "Apps" : "Library"}</h1>
         <span className="text-sm tabular-nums text-zinc-500">{shown.length}</span>
+        <span className="flex-1" />
         {view !== "apps" && shown.length > 0 && (
-          <div role="group" aria-label="Layout" className="ml-auto flex self-center rounded-lg bg-white/[0.04] p-0.5 inner-line">
+          <div role="group" aria-label="Layout" className="flex rounded-lg bg-white/[0.04] p-0.5 inner-line">
             {(
               [
                 ["reel", "Reel", GalleryHorizontal],
@@ -132,7 +134,16 @@ export default function Library() {
             ))}
           </div>
         )}
+        <LibraryTools />
       </div>
+
+      {view !== "apps" && items.length > 0 && (
+        <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-1.5 px-8 pb-5 [@media(max-height:680px)]:pb-3">
+          {FILTERS.map(([v, label]) => (
+            <Chip key={v} on={view === v} onClick={() => set({ view: v })} label={label} count={v === "recent" ? undefined : itemsForView(items, v).length} />
+          ))}
+        </div>
+      )}
 
       {appCount > 0 && (
         <div role="group" aria-label="Categories" className="flex flex-wrap items-center gap-1.5 px-8 pb-5">
@@ -143,19 +154,7 @@ export default function Library() {
               [null, "All", appCount] as const,
               ...categories.map(([c, n]) => [c, c, n] as const),
               ...(uncategorised > 0 ? [["", "No category", uncategorised] as const] : []),
-            ].map(([key, label, n]) => (
-              <button
-                key={key ?? "\0all"}
-                aria-pressed={cat === key}
-                onClick={() => setPicked(key)}
-                className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-small font-medium transition-colors ${
-                  cat === key ? "bg-white/10 text-zinc-50 inner-line" : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
-                }`}
-              >
-                {label}
-                <span className="text-cap tabular-nums text-zinc-500">{n}</span>
-              </button>
-            ))
+            ].map(([key, label, n]) => <Chip key={key ?? "\0all"} on={cat === key} onClick={() => setPicked(key)} label={label} count={n} />)
           )}
         </div>
       )}
@@ -163,7 +162,7 @@ export default function Library() {
       {shown.length === 0 ? (
         <EmptyState view={view} hasItems={items.length > 0} scanning={scanning} onScan={() => runScan()} />
       ) : reel ? (
-        <div className="flex min-h-0 flex-1 flex-col px-8 pb-5 [container-type:inline-size]">
+        <div className="flex min-h-0 flex-1 flex-col px-8 pb-5 [container-type:inline-size] [@media(max-height:680px)]:pb-3">
           <Reel items={shown} warm={warm} />
         </div>
       ) : (
@@ -182,6 +181,21 @@ export default function Library() {
       )}
       <RunningBar items={items} shown={shown} />
     </div>
+  );
+}
+
+function Chip({ on, onClick, label, count }: { on: boolean; onClick: () => void; label: string; count?: number }) {
+  return (
+    <button
+      aria-pressed={on}
+      onClick={onClick}
+      className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-small font-medium transition-colors ${
+        on ? "bg-white/10 text-zinc-50 inner-line" : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+      }`}
+    >
+      {label}
+      {count !== undefined && <span className="text-cap tabular-nums text-zinc-500">{count}</span>}
+    </button>
   );
 }
 

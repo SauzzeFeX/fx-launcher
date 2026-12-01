@@ -23,9 +23,10 @@ import { formatRelative } from "../../lib/format";
 import { useStore, type PcTab } from "../../lib/store";
 import Changes from "./Changes";
 import PerfCheck from "./PerfCheck";
+import MoreTools from "../MoreTools";
 
 /**
- * The Performance page. Backend: src-tauri/src/modules/health.rs
+ * The PC Health page. Backend: src-tauri/src/modules/health.rs
  * (read-only checks, HKCU-only undoable fixes) and optimizer.rs (launch hooks).
  * Tabs: PC health, game sessions (PerfCheck.tsx), changes (Changes.tsx), network, game boost.
  */
@@ -201,18 +202,19 @@ export default function OptimizerView() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
       <div className="pt-2 pb-4">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">Performance</h1>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">PC Health</h1>
         <p className="mt-1 max-w-2xl text-sm text-zinc-400">
           Finds what slows your games down, in plain words. PC health checks Windows, Game sessions measures games, Changes shows what helped,
           Network covers your connection, and Game boost sets what happens when a game starts. Checking changes nothing: fixes happen only
           when you click them, and each can be undone.
         </p>
+        <MoreTools />
       </div>
 
       <Tabs name="pc" tabs={TABS} value={tab} onChange={(t) => {
           setTab(t);
           setStagger(false);
-        }} label="Performance sections" className="mb-6" />
+        }} label="PC Health sections" className="mb-6" />
 
       <div {...tabPanel("pc", tab)} className="grid max-w-3xl gap-8">
         {tab === "sessions" && <PerfCheck healthBusy={scanning} />}

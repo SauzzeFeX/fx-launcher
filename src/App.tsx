@@ -3,9 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { getName } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { FilePlus2 } from "lucide-react";
+import { ChevronLeft, FilePlus2 } from "lucide-react";
 import TitleBar from "./components/TitleBar";
-import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import Library from "./components/Library";
 import AmbientBackdrop from "./components/AmbientBackdrop";
@@ -176,7 +175,6 @@ export default function App() {
       <AmbientBackdrop />
       <TitleBar />
       <div className="relative flex min-h-0 flex-1">
-        <Sidebar />
         <main className="flex min-w-0 flex-1 flex-col">
           <TopBar />
           <AnimatePresence mode="wait" initial={false}>
@@ -188,6 +186,15 @@ export default function App() {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: base, ease: "easeOut" }}
             >
+              {mod && mod.id !== "optimizer" && (
+                // Debloat and Free up space live under PC Health; their pages are their own.
+                <button
+                  className="mx-8 mb-1 flex items-center gap-1 self-start text-small text-zinc-400 hover:text-zinc-100"
+                  onClick={() => useStore.getState().set({ view: "module:optimizer" })}
+                >
+                  <ChevronLeft size={14} /> PC Health
+                </button>
+              )}
               {view === "settings" ? <SettingsView /> : view === "appearance" ? <AppearanceView /> : ModuleView ? <ModuleView /> : <Library />}
             </motion.div>
           </AnimatePresence>

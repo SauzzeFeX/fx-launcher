@@ -1,0 +1,109 @@
+// Scan PC and Add: they act on the library, so they sit in its header.
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { ChevronDown, FolderSearch, Plus, Radar } from "lucide-react";
+import { useStore } from "../lib/store";
+import { pickAndAddApp, scanCustomFolder } from "../lib/actions";
+import { glide, pop } from "../lib/motion";
+
+export default function LibraryTools() {
+  const set = useStore((s) => s.set);
+  const scanning = useStore((s) => s.scanning);
+  const hasNew = useStore((s) => s.hasNewDiscoveries);
+  const newCount = useStore((s) => s.discovered.filter((c) => !c.ignored).length);
+  const runScan = useStore((s) => s.runScan);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenuOpen(false);
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [menuOpen]);
+
+  const onScanClick = () => {
+    if (hasNew && newCount > 0) set({ discoveryOpen: true, discoveryTab: "new" });
+    else runScan();
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <button className="btn relative h-10" onClick={onScanClick} disabled={scanning}>
+        <Radar size={15} className={scanning ? "animate-spin [animation-duration:2s]" : ""} />
+        {scanning ? "Scanning…" : hasNew ? "Review Finds" : "Scan PC"}
+        <AnimatePresence>
+          {hasNew && !scanning && (
+            <motion.span
+              initial={{ scale: 0 }}
+              animate={{ scale: 1 }}
+              exit={{ scale: 0 }}
+              transition={pop}
+              className="absolute -top-1 -right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-gradient-to-br from-accent-400 to-accent2-300 px-1 text-[10px] font-bold text-zinc-950 shadow-[0_0_12px_var(--color-accent-400)]"
+            >
+              {newCount > 99 ? "99+" : newCount}
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </button>
+
+      <div ref={menuRef} className="relative">
+        <button className="btn btn-primary h-10" onClick={() => setMenuOpen((o) => !o)}>
+          <Plus size={16} /> Add <ChevronDown size={14} />
+        </button>
+        <AnimatePresence>
+          {menuOpen && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: -4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: -4 }}
+              transition={glide}
+              style={{ transformOrigin: "top right" }}
+              className="glass absolute top-12 right-0 z-30 w-60 rounded-xl p-1.5 shadow-2xl shadow-black/50"
+            >
+              <MenuEntry
+                icon={<Plus size={15} />}
+                label="Add Single App"
+                hint=".exe or .lnk"
+                onClick={() => {
+                  setMenuOpen(false);
+                  pickAndAddApp();
+                }}
+              />
+              <MenuEntry
+                icon={<FolderSearch size={15} />}
+                label="Scan Custom Folder"
+                hint="e.g. D:\Games"
+                onClick={() => {
+                  setMenuOpen(false);
+                  scanCustomFolder();
+                }}
+              />
+              <MenuEntry
+                icon={<Radar size={15} />}
+                label="Scan Now"
+                hint="All stores + Start Menu"
+                onClick={() => {
+                  setMenuOpen(false);
+                  runScan();
+                }}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+function MenuEntry({ icon, label, hint, onClick }: { icon: React.ReactNode; label: string; hint: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/[0.07]">
+      <span className="text-zinc-400">{icon}</span>
+      <span className="flex-1">
+        <span className="block text-body text-zinc-100">{label}</span>
+        <span className="block text-cap text-zinc-500">{hint}</span>
+      </span>
+    </button>
+  );
+}

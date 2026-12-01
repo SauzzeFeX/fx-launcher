@@ -6,6 +6,7 @@ import {
   FileText,
   FolderSearch,
   Gamepad2,
+  AppWindow,
   History,
   LayoutGrid,
   Plus,
@@ -156,7 +157,7 @@ export default function Search() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={glide}
-            className="glass absolute top-0 right-0 left-0 z-40 flex max-h-[min(480px,72vh)] flex-col overflow-hidden rounded-xl shadow-2xl shadow-black/60"
+            className="glass absolute top-0 right-0 z-40 w-[max(100%,28rem)] flex max-h-[min(480px,72vh)] flex-col overflow-hidden rounded-xl shadow-2xl shadow-black/60"
           >
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-white/[0.06] px-3">
               <SearchIcon size={16} className="text-zinc-500" />
@@ -178,7 +179,7 @@ export default function Search() {
             />
               <span className="kbd">Esc</span>
             </div>
-            <div ref={list} id="search-results" role="listbox" aria-label="Results" className="grid gap-0.5 overflow-y-auto p-1.5">
+            <div ref={list} id="search-results" role="listbox" aria-label="Results" className="grid grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto p-1.5">
               {entries.length === 0 && <p className="px-3 py-5 text-center text-sm text-zinc-500">No matches.</p>}
               {entries.map((e, idx) => (
                 <Row key={e.id} entry={e} idx={idx} active={sel === idx} onHover={() => setSel(idx)} onChoose={() => choose(e)} />
@@ -274,6 +275,7 @@ function useEntries(q: string, lastChange: ProofResult | null): Entry[] {
       { type: "action", id: "a:add", label: "Add single app…", icon: Plus, run: () => pickAndAddApp() },
       { type: "action", id: "v:all", label: "Go to All Items", icon: LayoutGrid, run: go("all") },
       { type: "action", id: "v:games", label: "Go to Games", icon: Gamepad2, run: go("games") },
+      { type: "action", id: "v:apps", label: "Go to Apps", icon: AppWindow, run: go("apps") },
       { type: "action", id: "v:fav", label: "Go to Favorites", icon: Star, run: go("favorites") },
       { type: "action", id: "v:recent", label: "Go to Recently Played", icon: Clock, run: go("recent") },
       ...MODULES.map<Entry>((m) => ({ type: "action", id: "m:" + m.id, label: `Open ${m.name}`, icon: m.icon, run: go(m.route as View) })),
