@@ -1,0 +1,204 @@
+// Dev-only fixture gallery (never in `vite build`): the real app on a mocked Tauri backend. With the dev server up:
+//   http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions&report=101&expand=details&perf=1
+// state: empty|healthy|learning|worse|live|errors  view: all|games|apps|favorites|recent|settings|optimizer
+// tab: health|sessions|changes|network  expand: good,details  window=dock (dock=closed)  perf=1: Performance Mode.
+// Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
+import { StrictMode, type ComponentType } from "react";
+import { createRoot } from "react-dom/client";
+import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import type { Cmd, Fixture, GalleryState } from "./fixtures";
+import type { View } from "../lib/store";
+
+declare global {
+  interface Window {
+    __galleryUnmocked?: string[];
+  }
+}
+
+const MARKER = "FX_GALLERY_MARKER";
+const q = new URLSearchParams(location.search);
+const isDock = q.get("window") === "dock";
+const perf = q.get("perf") === "1";
+const tab = q.get("tab");
+const report = q.get("report");
+const expand = (q.get("expand") ?? "").split(",").filter(Boolean);
+const viewParam = q.get("view") ?? "all";
+const view = viewParam === "optimizer" ? "module:optimizer" : viewParam;
+
+// ---------- unmocked commands and page errors: banner + <html> attributes ----------
+
+const unmocked: string[] = (window.__galleryUnmocked = []);
+const errors: string[] = [];
+const html = document.documentElement;
+let banner: HTMLDivElement | null = null;
+
+function refreshBanner() {
+  html.dataset.unmocked = unmocked.join(",");
+  html.dataset.galleryErrors = errors.join(" | ");
+  if (!unmocked.length && !errors.length) return;
+  if (!banner) {
+    // Inline styles only: Tailwind would pull classes used here into the app's CSS.
+    banner = document.createElement("div");
+    Object.assign(banner.style, {
+      position: "fixed",
+      left: "8px",
+      bottom: "8px",
+      zIndex: "2147483647",
+      maxWidth: "60vw",
+      padding: "6px 10px",
+      borderRadius: "6px",
+      background: "#b91c1c",
+      color: "#fff",
+      font: "12px/1.4 Consolas, monospace",
+      pointerEvents: "none",
+      whiteSpace: "pre-wrap",
+    });
+    document.body.appendChild(banner);
+  }
+  banner.textContent = [unmocked.length ? `Unmocked: ${unmocked.join(", ")}` : "", errors.length ? `Errors: ${errors.join(" | ")}` : ""]
+    .filter(Boolean)
+    .join("\n");
+}
+refreshBanner();
+window.addEventListener("error", (e) => (errors.push(String(e.message)), refreshBanner()));
+window.addEventListener("unhandledrejection", (e) => (errors.push(`unhandled: ${e.reason instanceof Error ? e.reason.message : String(e.reason)}`), refreshBanner()));
+
+// ---------- mocks (before any app module loads) ----------
+
+let fx: Fixture | null = null;
+
+/** Commands answered here rather than from fixtures.ts: echoes and no-ops. */
+function special(cmd: string, args: Record<string, unknown>): { value: unknown } | null {
+  switch (cmd) {
+    case "save_settings":
+      return { value: args.settings };
+    case "optimizer_save_config":
+      return { value: args.config };
+    case "update_item": {
+      const it = fx!.responses.get_items.find((i) => i.id === args.id);
+      return { value: it ? { ...it, ...(args.patch as object) } : null };
+    }
+    case "dock_monitor":
+      return { value: { name: "GALLERY-1", x: 0, y: 0, w: innerWidth, h: innerHeight, scale: 1 } };
+    case "dock_place":
+    case "dock_patch":
+    case "dock_focus":
+    case "show_main_window":
+      return { value: null };
+    case "plugin:app|name":
+      return { value: "FX Launcher" };
+    case "plugin:app|version":
+      return { value: "1.0.0" };
+  }
+  if (cmd.startsWith("plugin:window|is_")) return { value: false };
+  return null;
+}
+
+mockWindows(isDock ? "dock" : "main");
+mockConvertFileSrc("windows");
+mockIPC(
+  (cmd, payload) => {
+    const args = (payload ?? {}) as Record<string, unknown>;
+    if (fx!.reject.includes(cmd as Cmd)) throw new Error("Gallery: this load fails on purpose (errors state).");
+    const s = special(cmd, args);
+    if (s) return s.value;
+    if (cmd in fx!.responses) return structuredClone(fx!.responses[cmd as Cmd]);
+    console.error("[gallery] unmocked command:", cmd, args);
+    if (!unmocked.includes(cmd)) unmocked.push(cmd);
+    refreshBanner();
+    return null;
+  },
+  { shouldMockEvents: true },
+);
+
+// Relative times ("2h ago") are measured from the fixtures' NOW; the clock still ticks.
+function pinClock(nowS: number) {
+  const real = Date.now.bind(Date);
+  const offset = nowS * 1000 + 60_000 - real();
+  Date.now = () => real() + offset;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function waitFor<T>(get: () => T | null | undefined, ms = 4000): Promise<T | null> {
+  for (let t = 0; t < ms; t += 50) {
+    const v = get();
+    if (v) return v;
+    await sleep(50);
+  }
+  return null;
+}
+const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) ?? null;
+
+async function main() {
+  const fixtures = await import("./fixtures");
+  const state = (fixtures.STATES as readonly string[]).includes(q.get("state") ?? "") ? (q.get("state") as GalleryState) : "healthy";
+  fx = fixtures.getFixture(state, perf);
+  pinClock(fixtures.NOW);
+
+  // Same imports and order as main.tsx.
+  const [{ MotionConfig }, { emit }, { default: App }, { default: DockApp }, { useStore }] = await Promise.all([
+    import("motion/react"),
+    import("@tauri-apps/api/event"),
+    import("../App"),
+    import("../dock/DockApp"),
+    import("../lib/store"),
+  ]);
+  await import("../index.css");
+
+  function Root() {
+    const reduced = useStore((s) => s.settings.reducedMotion);
+    return (
+      <MotionConfig reducedMotion={reduced ? "always" : "user"}>
+        <App />
+      </MotionConfig>
+    );
+  }
+
+  if (!isDock) useStore.getState().set({ view: view as View, perfOpen: report ? Number(report) : null });
+  const Top: ComponentType = isDock ? DockApp : Root;
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <Top />
+    </StrictMode>,
+  );
+
+  if (isDock) {
+    await sleep(400);
+    if (q.get("dock") !== "closed") await emit("dock-toggle");
+  } else {
+    // Startup is done once the app name has arrived.
+    await waitFor(() => useStore.getState().appName);
+    for (const e of fx.events) await emit(e.event, e.payload);
+    if (view === "module:optimizer") await drivePcPage(state);
+    for (const what of expand) {
+      const b = await waitFor(() => button(what === "good" ? "Looking good" : what === "details" ? "Details" : what));
+      if (b?.getAttribute("aria-expanded") === "false") b.click();
+      // Bring what was opened into view (an opened report often sits below the fold).
+      b?.scrollIntoView({ block: "start" });
+    }
+  }
+  await sleep(300);
+  html.dataset.gallery = "ready";
+  refreshBanner();
+  console.info(`[gallery] status ${JSON.stringify({ marker: MARKER, state, unmocked, errors })}`);
+}
+
+/** The PC page keeps its tab and health report in component state, so click through it. */
+async function drivePcPage(state: GalleryState) {
+  const tabBtn = (id: string) => document.getElementById(`pc-tab-${id}`);
+  const wantsReport = fx!.autoCheck && (tab === "health" || tab === "network" || (!tab && !report && state !== "live"));
+  if (wantsReport) {
+    (await waitFor(() => tabBtn("health")))?.click();
+    const check = await waitFor(() => button("Check my PC"));
+    if (check && !(check as HTMLButtonElement).disabled) {
+      check.click();
+      await waitFor(() => button("Check again"), 2500);
+    }
+  }
+  if (tab) (await waitFor(() => tabBtn(tab)))?.click();
+}
+
+main().catch((e) => {
+  errors.push(`gallery: ${e instanceof Error ? e.message : String(e)}`);
+  refreshBanner();
+});

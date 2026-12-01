@@ -2,6 +2,13 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## Fable plan Phase 0: fixture gallery (2026-11-30)
+- `gallery.html` + `src/dev/gallery.tsx` + `src/dev/fixtures.ts`: the real app and dock on `@tauri-apps/api/mocks`, picked by URL (`state`, `view`, `tab`, `report`, `expand`, `perf`, `window=dock`). States: empty, healthy, learning, worse (with undo), live, errors. The clock is pinned to the fixtures' time. Any command without a fixture shows a red banner and marks the page, so a new backend call can't slip by unseen.
+- `scripts/gallery-shots.mjs`: one headless Edge over the DevTools protocol, real time (Edge's virtual time stalled the animations mid-way), temporary profile deleted afterwards. 22 pages, 39 shots at 1280x800 and 900x700, Performance Mode off and on; `--check` for render-only.
+- Dev only: `vite build` has a single entry, and a scratch build had no gallery marker, file or fixture text. tsc and the import audit pass.
+- Not covered: the Debloat page (another session's, needs `debloat_*` fixtures), and what only the real window shows (CURRENT.md "By-eye checklist").
+- Findings went to CURRENT.md for Phase 1.
+
 ## Debloat toolset (2026-11-30)
 The user approved the recommended approach on 2026-11-30: a Debloat page under Tools (sidebar "Debloat"), per-user app removal only (no all-users deprovisioning), admin items in one batch behind one Windows prompt. Tabs: Windows settings, Startup, Apps, What we skip.
 

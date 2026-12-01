@@ -108,8 +108,32 @@ Statuses: `pending` · `active` · `done` · `blocked`. Work top to bottom. Each
 | W4 | Non-admin background-scan hold with rollback triggers and kill switch, off by default | done | Standard games only. Built without local evidence and not verified live here (Ethernet); **Save Wi-Fi log** collects evidence from players. See PAST.md |
 | W5 | Network judge | blocked | After W4 |
 | D1 | Origami dock animations: launch fly-away doesn't play, hover isn't smooth; everything at 60 fps or more | done | See PAST.md. The cause was FX's Performance Mode being on (by design it cuts the animations); turn it off for the full fly-away and hover. Frame-loop costs fixed; not measured by eye here |
+| P0 | Fable plan Phase 0: fixture gallery and by-eye checklist | done | See PAST.md and "By-eye checklist" below. The checklist needs about 10 minutes of the user's time in the real window |
+| P1 | Fable plan Phase 1: cleanup (FUTURE.md items 3-7) | active | Gallery findings below feed it |
 | Z | Present innovation ideas found along the way | done | Presented 2026-11-30; see "Ideas found along the way" |
 | DB | Debloat toolset: Windows settings (ads, privacy, AI, background), startup programs, per-user app removal, "What we skip" list | done | See PAST.md. Approved 2026-11-30. **Not verified by hand:** the page was not opened in the running app (not checked by eye), and no real setting was changed on this PC, per-user items included: changes ran only against scratch keys and parsers. The admin batch (UAC prompt, restore point, services, tasks, all-accounts startup items) and real app removal/put-back are untested. Scans and task queries were checked live at medium integrity. Deferred items are in FUTURE.md |
+
+## By-eye checklist (Phase 0, for the user)
+The fixture gallery shows every page and state, but only the real window shows these. About 10 minutes, no game needed except item 4.
+1. **Window look:** the main window is frosted (Mica/blur), not flat black. The title bar drags; minimise, maximise and close work.
+2. **Real covers and icons** load in the library and the dock (the gallery only shows lettered covers).
+3. **Focus return:** open and close a dialog (Add app, a delete confirmation) with the keyboard; focus lands back on the button that opened it.
+4. **Dock, Performance Mode off:** hover across the covers is smooth; Play shows the full fly-away and the dock closes. Pinned (pin icon), it stays open after a launch.
+5. **Calm mode:** with a game running, switch away from FX; its animations stop, and they resume without a jump when you come back.
+6. **Two monitors or different scaling:** move the main window across; text stays sharp. Open the dock on each monitor; it sits top-centre.
+7. **Tray and hotkey:** the tray menu works and the hotkey opens the dock.
+8. **Drag an .exe** onto the window; it is added.
+9. **Debloat page** opens and scans (it isn't in the gallery yet).
+
+**Gallery** (dev only, never in a release build): with `npm run tauri dev` running, open `http://localhost:1420/gallery.html?state=healthy&view=optimizer&tab=sessions` (states: empty, healthy, learning, worse, live, errors; see the header of `src/dev/gallery.tsx`). Screenshots: `node scripts/gallery-shots.mjs <folder>`; `--check` only checks that every page renders with nothing unmocked.
+
+**What the gallery showed (2026-11-30), for Phase 1:**
+- The library's search, Scan PC and Add stay in the top bar on PC Health and Settings (item 6).
+- A failed load shows only toasts; the Sessions tab then looks like "no checks yet" (item 6). The gallery shows each toast twice; that is React's dev-only double run, so check a release build before de-duplicating.
+- Changes: an undone change still says "Waiting for a check" and asks for a bottleneck check (item 3).
+- The report's Stutters tile is cramped: "0.2 a minute · over 50 ms 0.1, over 100 ms 0.0 a minute" (item 5).
+- The normal-range list under "Measure my games" puts the first game's name on its own line and the rest inline (item 5).
+- One check, three names: "Bottleneck check", "Play & check", "Measure my games while I play" (item 3, already planned).
 
 ## Ideas found along the way
 Added to the plan 2026-11-30: FUTURE.md "Proposed plan: ideas + GUI pass (Fable, awaiting OK)" turns these into phased work. Not approved until the user confirms.

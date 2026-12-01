@@ -1,0 +1,466 @@
+// Dev-only fixture data for gallery.tsx: what each backend command answers in
+// each gallery state. Everything here is invented (games, hardware, times).
+// Typed against src/lib/api.ts, so `tsc` flags drift when the API changes.
+import type {
+  AppSettings,
+  Baseline,
+  Candidate,
+  Compat,
+  HealthReport,
+  Intervention,
+  Item,
+  ItemInfo,
+  MonitorInfo,
+  OptimizerConfig,
+  PerfLive,
+  PerfPoint,
+  PerfReport,
+  ProofResult,
+  Telemetry,
+  WowAddonStatus,
+} from "../lib/api";
+import type { BuildStatus } from "../lib/buildChip";
+import { DEFAULT_SETTINGS } from "../lib/store";
+
+/** The gallery's "now" in Unix seconds; the page clock is pinned near it. */
+export const NOW = 1798675200;
+const H = 3600;
+const D = 86400;
+
+export const STATES = ["empty", "healthy", "learning", "worse", "live", "errors"] as const;
+export type GalleryState = (typeof STATES)[number];
+
+/** Command name -> response type, for the commands answered from fixtures. */
+export interface Responses {
+  get_items: Item[];
+  get_settings: AppSettings;
+  window_effect: "mica" | "acrylic" | "none";
+  running_items: number[];
+  startup_notices: string[];
+  perf_status: PerfLive | null;
+  game_info: ItemInfo[];
+  scan_pc: Candidate[];
+  ignored_count: number;
+  build_status: BuildStatus;
+  optimizer_get_config: OptimizerConfig;
+  health_scan: HealthReport;
+  compat_all: Record<number, Compat>;
+  proof_results: ProofResult[];
+  interventions_list: Intervention[];
+  perf_reports: PerfReport[];
+  perf_baselines: Baseline[];
+  wow_addon_status: WowAddonStatus[];
+  dock_monitors: MonitorInfo[];
+  dock_hotkey_error: string | null;
+  telemetry_sample: Telemetry;
+}
+export type Cmd = keyof Responses;
+
+export interface Fixture {
+  responses: Responses;
+  /** Commands that reject on purpose (the errors state). */
+  reject: Cmd[];
+  /** Events emitted once the page has mounted. */
+  events: { event: string; payload: unknown }[];
+  /** Click "Check my PC" when showing the health or network tab. */
+  autoCheck: boolean;
+}
+
+// ---------- items ----------
+
+function item(id: number, name: string, extra: Partial<Item> = {}): Item {
+  return {
+    id,
+    name,
+    kind: "game",
+    source: "steam",
+    path: null,
+    launchUri: null,
+    args: null,
+    workingDir: null,
+    installDir: null,
+    steamAppid: null,
+    artworkPath: null,
+    iconPath: null,
+    favorite: false,
+    hidden: false,
+    optimizeOnLaunch: false,
+    totalPlaytimeSeconds: 0,
+    lastPlayed: null,
+    addedAt: NOW - 40 * D,
+    ...extra,
+  };
+}
+
+const ITEMS: Item[] = [
+  item(1, "Starfall Tactics", { favorite: true, optimizeOnLaunch: true, totalPlaytimeSeconds: 52 * H + 1200, lastPlayed: NOW - 2 * H }),
+  item(2, "Ember Road", { source: "epic", optimizeOnLaunch: true, totalPlaytimeSeconds: 31 * H, lastPlayed: NOW - 1 * D }),
+  item(3, "Hollow Signal", { source: "gog", totalPlaytimeSeconds: 9 * H + 600, lastPlayed: NOW - 4 * D }),
+  item(4, "Tidebreaker Online", { source: "battlenet", favorite: true, totalPlaytimeSeconds: 140 * H, lastPlayed: NOW - 6 * H }),
+  item(5, "Paper Lanterns", { source: "manual", totalPlaytimeSeconds: 2 * H, lastPlayed: NOW - 12 * D }),
+  item(6, "Northwind Rally", { totalPlaytimeSeconds: 18 * H, lastPlayed: NOW - 20 * D }),
+  item(7, "Copperline Racing", { source: "xbox", addedAt: NOW - 3 * D }),
+  item(8, "Quiet Harbor Studio", { kind: "app", source: "manual", totalPlaytimeSeconds: 5 * H, lastPlayed: NOW - 3 * D }),
+];
+
+const settings = (patch: Partial<AppSettings> = {}): AppSettings => ({
+  ...DEFAULT_SETTINGS,
+  firstRunDone: true,
+  autoScanOnStartup: false,
+  ...patch,
+});
+
+// ---------- PC health ----------
+
+const CONFIG: OptimizerConfig = {
+  powerPlanBoost: true,
+  beforeCommand: "",
+  afterCommand: "",
+  scanCommand: "",
+  commandTimeoutSecs: 60,
+  wifiScanHold: false,
+};
+
+const SUMMARY = [
+  { label: "Processor", value: "Gallery Ryzen 7 7700 (8 cores)" },
+  { label: "Graphics card", value: "Gallery RTX 4070 (12 GB), driver 999.01" },
+  { label: "Memory", value: "32 GB at 6000 MT/s" },
+  { label: "Display", value: "2560 × 1440 at 165 Hz" },
+];
+
+type Check = HealthReport["checks"][number];
+const check = (id: string, category: string, title: string, value: string, status: Check["status"], why: string, extra: Partial<Check> = {}): Check => ({
+  id,
+  category,
+  title,
+  value,
+  status,
+  why,
+  fix: null,
+  undo: null,
+  link: null,
+  steps: [],
+  ...extra,
+});
+
+const GOOD_CHECKS: Check[] = [
+  check("gpudriver", "Graphics", "Graphics driver", "Up to date", "good", "Released 3 weeks ago."),
+  check("refresh", "Display", "Monitor refresh rate", "165 Hz", "good", "Your monitor runs at its fastest setting."),
+  check("ram", "Memory", "Memory speed", "6000 MT/s", "good", "The memory runs at its rated speed (XMP/EXPO is on)."),
+  check("gamemode", "Windows", "Game Mode", "On", "good", "Windows gives games priority while they run."),
+  check("power", "Windows", "Power plan", "Balanced", "good", "FX switches to High Performance while boosted games run."),
+  check("storage", "Storage", "Free space on the game drive", "412 GB free", "good", "Plenty of room for updates and shader caches."),
+  check("network", "Network", "Connection", "Ethernet, 1 Gbit/s", "good", "A cable connection: steady, no Wi-Fi searches to worry about."),
+];
+
+const HEALTHY_REPORT: HealthReport = {
+  summary: SUMMARY,
+  checks: [
+    ...GOOD_CHECKS,
+    check("hags", "Graphics", "Hardware-accelerated GPU scheduling", "Off", "info", "Some games run a little smoother with it on, others don't. Worth a try if a game stutters.", {
+      steps: ["Open Settings > System > Display > Graphics.", "Turn on Hardware-accelerated GPU scheduling.", "Restart the PC."],
+    }),
+  ],
+};
+
+const WORSE_REPORT: HealthReport = {
+  summary: SUMMARY,
+  checks: [
+    check("gamedvr", "Windows", "Background recording", "Fixed", "good", "Done. You can undo this at any time.", { undo: "gamedvr" }),
+    check("refresh", "Display", "Monitor refresh rate", "60 Hz", "critical", "Your monitor can do 165 Hz but Windows runs it at 60 Hz, so games can't show more than 60 frames a second.", {
+      link: { label: "Open display settings", target: "ms-settings:display-advanced" },
+      steps: ["Open Settings > System > Display > Advanced display.", "Pick 165 Hz under Choose a refresh rate."],
+    }),
+    check("mouseaccel", "Input", "Mouse acceleration", "On", "warn", "Aim changes with how fast you move the mouse. Most players turn it off.", {
+      fix: { label: "Turn it off", target: "mouseaccel" },
+    }),
+    check("network", "Network", "Connection", "Wi-Fi, fair signal (-67 dBm)", "warn", "Wi-Fi can add lag spikes when Windows searches for networks. A cable is steadier.", {
+      steps: ["Use an Ethernet cable if you can.", "Or move closer to the router."],
+    }),
+    ...GOOD_CHECKS.filter((c) => c.id !== "refresh" && c.id !== "network"),
+  ],
+};
+
+const COMPAT: Record<number, Compat> = {
+  4: { policy: "strict", antiCheat: [{ name: "Gallery Guard", certainty: "detected", evidence: "driver file in the game folder" }], reason: "Anti-cheat found, so your own commands never run for this game." },
+};
+
+// ---------- game sessions ----------
+
+/** A smooth, repeatable timeline (no randomness, so screenshots are stable). */
+function timeline(n: number, gpu: number, thread: number, fps: number, stutterEvery = 0): PerfPoint[] {
+  return Array.from({ length: n }, (_, i) => {
+    const w = Math.sin(i / 3) * 4 + Math.sin(i / 7) * 3;
+    const stutter = stutterEvery > 0 && i % stutterEvery === stutterEvery - 1;
+    return {
+      t: i * 10,
+      gpu: Math.round(gpu + w),
+      thread: Math.round(thread - w / 2),
+      cpu: Math.round(thread * 0.6 + w / 3),
+      counted: i > 1,
+      fps: Math.round(fps + w * 2 - (stutter ? 18 : 0)),
+      worstMs: stutter ? 72 : Math.round(1000 / fps + 4 + Math.abs(w)),
+      stutters: stutter ? 3 : 0,
+      scans: 0,
+    };
+  });
+}
+
+const STATS_BASE: PerfReport["stats"] = {
+  cpuName: "Gallery Ryzen 7 7700",
+  gpuName: "Gallery RTX 4070",
+  avgGpu: 96,
+  avgCpu: 34,
+  avgThread: 58,
+  peakVram: 71,
+  peakRam: 48,
+  frames: { avgFps: 118, low1Fps: 84, low01Fps: 66, medianMs: 8.4, stutters: 2, stuttersPerMin: 0.2, frames: 70800, over50PerMin: 0.1, over100PerMin: 0 },
+  fxCpu: 0.6,
+  fxMemMb: 182,
+  presentation: { gpuLimitedShare: 0.91, droppedShare: 0.002, presentMode: "Hardware: Independent Flip", presentModeShare: 0.99, shownFps: 117, shownLow1Fps: 83, pacingMs: 0.42 },
+};
+
+function report(id: number, itemId: number, game: string, createdAt: number, extra: Partial<PerfReport> = {}): PerfReport {
+  return {
+    id,
+    itemId,
+    game,
+    createdAt,
+    partial: false,
+    sessionS: 640,
+    measuredS: 590,
+    verdict: "gpu",
+    confidence: "high",
+    headline: "Your graphics card is the limit",
+    summary: "The graphics card was busy nearly all the time while the processor had room to spare. Lower graphics settings or resolution scaling would raise FPS the most.",
+    tips: ["Try DLSS or FSR on Quality: it usually gives 20-40% more FPS here.", "Shadows and volumetric fog cost the most in this game."],
+    shares: { gpu: 0.88, cpu: 0.03, capped: 0.04, balanced: 0.05, unknown: 0 },
+    stats: STATS_BASE,
+    findings: [],
+    notes: ["Measured with frame timing (PresentMon)."],
+    timeline: timeline(59, 95, 56, 118),
+    frameTiming: "ok",
+    auto: false,
+    apps: ["Gallery Chat Overlay"],
+    ...extra,
+  };
+}
+
+const HEALTHY_REPORTS: PerfReport[] = [
+  report(101, 1, "Starfall Tactics", NOW - 2 * H),
+  report(102, 4, "Tidebreaker Online", NOW - 6 * H, {
+    verdict: "cpu",
+    headline: "Your processor is the limit",
+    summary: "One processor thread was nearly maxed while the graphics card waited. Settings that load the processor (crowd density, view distance) matter most.",
+    shares: { gpu: 0.12, cpu: 0.71, capped: 0.06, balanced: 0.11, unknown: 0 },
+    stats: { ...STATS_BASE, avgGpu: 62, avgThread: 93, frames: { ...STATS_BASE.frames!, avgFps: 74, low1Fps: 49, low01Fps: 38 } },
+    timeline: timeline(40, 60, 92, 74),
+    auto: true,
+  }),
+  report(103, 2, "Ember Road", NOW - 1 * D, { verdict: "capped", headline: "Running at your frame-rate limit", confidence: "medium", shares: { gpu: 0.1, cpu: 0.05, capped: 0.8, balanced: 0.05, unknown: 0 } }),
+];
+
+const NORMAL: Baseline[] = [
+  { itemId: 1, game: "Starfall Tactics", sessions: 7, needed: 3, avgFps: 118, floor: { fps: 0.05, low: 0.08, hitch: 1.5, wide: false }, settingsChanged: false, latencyMs: 31, smoothness: { allowancePerHour: 12, lastPerHour: 6, slower: [] } },
+  { itemId: 4, game: "Tidebreaker Online", sessions: 12, needed: 3, avgFps: 74, floor: { fps: 0.14, low: 0.2, hitch: 4, wide: true }, settingsChanged: false },
+  { itemId: 2, game: "Ember Road", sessions: 4, needed: 3, avgFps: 60, floor: { fps: 0.02, low: 0.05, hitch: 1, wide: false }, settingsChanged: false },
+];
+
+const LEARNING: Baseline[] = [
+  { itemId: 1, game: "Starfall Tactics", sessions: 2, needed: 3, avgFps: null, floor: null, settingsChanged: false },
+  { itemId: 2, game: "Ember Road", sessions: 1, needed: 3, avgFps: null, floor: null, settingsChanged: true },
+  { itemId: 3, game: "Hollow Signal", sessions: 1, needed: 3, avgFps: null, floor: null, settingsChanged: false, lastWarmUp: true },
+];
+
+const WORSE_REPORTS: PerfReport[] = [
+  report(201, 1, "Starfall Tactics", NOW - 3 * H, {
+    headline: "Your graphics card is the limit, with more stutters than usual",
+    stats: { ...STATS_BASE, frames: { ...STATS_BASE.frames!, avgFps: 104, low1Fps: 58, low01Fps: 31, stutters: 41, stuttersPerMin: 4.2, over50PerMin: 2.8 }, avgDpc: 3.4, avgPerfLimit: 12 },
+    findings: [
+      { id: "stutter", important: true, title: "Stutters every few seconds", detail: "41 frames took over 50 ms, far more than this game's usual 1 or 2.", steps: ["Close the overlay apps listed below.", "Check that background recording is off."], link: null },
+      { id: "dpc", important: false, title: "Drivers kept the processor busy", detail: "3.4% of processor time went to drivers, which is high.", steps: [], link: null },
+    ],
+    timeline: timeline(59, 95, 58, 104, 6),
+    blackBox: {
+      usual: { gpu: 95, cpu: 35, thread: 57, dpc: 0.8, ram: 48 },
+      moments: [
+        { t: 50, stutters: 3, worstMs: 88, at: { gpu: 99, cpu: 52, thread: 71, dpc: 6.2, ram: 49 }, topProgram: "Gallery Sync Tool", topProgramCpu: 14, signs: ["driver time high"] },
+        { t: 110, stutters: 3, worstMs: 72, at: { gpu: 97, cpu: 48, thread: 66, dpc: 5.1, ram: 49 }, topProgram: "Gallery Sync Tool", topProgramCpu: 11, signs: ["driver time high"] },
+      ],
+    },
+    drift: { fpsChange: -0.11, perfLimitUp: 9 },
+    apps: ["Gallery Chat Overlay", "Gallery Sync Tool"],
+  }),
+  ...HEALTHY_REPORTS.slice(1),
+];
+
+const WORSE_BASELINES: Baseline[] = [
+  { ...NORMAL[0], smoothness: { allowancePerHour: 12, lastPerHour: 168, slower: ["low1", "low01"] } },
+  ...NORMAL.slice(1),
+];
+
+const WORSE_PROOFS: ProofResult[] = [
+  {
+    experiment: { id: 7, fix: "fix:gamedvr", label: "Turned off background recording", itemId: null, appliedAt: NOW - 3 * D, undoneAt: null },
+    verdict: "worse",
+    games: [{ itemId: 1, game: "Starfall Tactics", verdict: "worse", beforeN: 5, afterN: 2, text: "about 12% lower FPS and more stutters than before, more than its usual ups and downs.", caveat: null, afterIds: [201] }],
+    canUndo: true,
+  },
+  {
+    experiment: { id: 6, fix: "noticed_driver", label: "Graphics driver updated to 999.01", itemId: null, appliedAt: NOW - 5 * D, undoneAt: null },
+    verdict: "no_change",
+    games: [{ itemId: 4, game: "Tidebreaker Online", verdict: "no_change", beforeN: 6, afterN: 3, text: "within its usual ups and downs.", caveat: "This game varies a lot, so only big changes show up.", afterIds: [102] }],
+    canUndo: false,
+  },
+  {
+    experiment: { id: 5, fix: "power_plan", label: "High Performance while playing", itemId: 2, appliedAt: NOW - 9 * D, undoneAt: NOW - 8 * D },
+    verdict: "not_enough",
+    games: [],
+    canUndo: false,
+  },
+];
+
+const HEALTHY_PROOFS: ProofResult[] = [
+  {
+    experiment: { id: 3, fix: "fix:gamemode", label: "Turned on Game Mode", itemId: null, appliedAt: NOW - 12 * D, undoneAt: null },
+    verdict: "helped",
+    games: [{ itemId: 1, game: "Starfall Tactics", verdict: "helped", beforeN: 4, afterN: 3, text: "about 7% higher 1% lows than before, more than its usual ups and downs.", caveat: null, afterIds: [101] }],
+    canUndo: true,
+  },
+];
+
+const change = (id: number, at: number, action: string, event: Intervention["event"], extra: Partial<Intervention> = {}): Intervention => ({
+  id,
+  at,
+  itemId: null,
+  action,
+  event,
+  scope: "persistent",
+  authorization: "click",
+  reason: "You asked for it from the PC health check.",
+  expected: "Fewer background interruptions while playing.",
+  rollback: "Undo puts the old value back.",
+  outcome: null,
+  experimentId: null,
+  ...extra,
+});
+
+const WORSE_CHANGES: Intervention[] = [
+  change(40, NOW - 3 * H, "power_plan", "reverted", { itemId: 1, scope: "session", authorization: "setting", reason: "Starfall Tactics closed.", expected: "", rollback: "Your usual power plan is back.", outcome: "Back to Balanced." }),
+  change(39, NOW - 3 * H - 640, "user_commands", "skipped", { itemId: 4, scope: "session", authorization: "policy", reason: "Tidebreaker Online uses anti-cheat.", expected: "Your commands didn't run.", rollback: "Nothing to undo." }),
+  change(38, NOW - 3 * H - 700, "power_plan", "applied", { itemId: 1, scope: "session", authorization: "setting", reason: "Starfall Tactics is boosted.", expected: "Full processor speed while it runs.", rollback: "Switched back when the game closes." }),
+  change(37, NOW - 3 * D, "fix:gamedvr", "applied", { outcome: "Background recording is off.", experimentId: 7 }),
+  change(36, NOW - 4 * D, "wifi_scan_hold", "failed", { scope: "session", authorization: "setting", reason: "Wi-Fi was connected.", expected: "Pause network searches while playing.", rollback: "Nothing changed.", outcome: "Windows refused the change." }),
+  change(35, NOW - 9 * D, "fix:mouseaccel", "reverted", { outcome: "Mouse acceleration is back on." }),
+];
+
+const HEALTHY_CHANGES: Intervention[] = [
+  change(12, NOW - 2 * H, "power_plan", "reverted", { itemId: 1, scope: "session", authorization: "setting", reason: "Starfall Tactics closed.", expected: "", rollback: "Your usual power plan is back.", outcome: "Back to Balanced." }),
+  change(11, NOW - 2 * H - 640, "power_plan", "applied", { itemId: 1, scope: "session", authorization: "setting", reason: "Starfall Tactics is boosted.", expected: "Full processor speed while it runs.", rollback: "Switched back when the game closes." }),
+  change(10, NOW - 12 * D, "fix:gamemode", "applied", { outcome: "Game Mode is on.", experimentId: 3 }),
+];
+
+const LIVE: PerfLive = {
+  itemId: 1,
+  game: "Starfall Tactics",
+  phase: "measuring",
+  measuredS: 184,
+  gpu: 94,
+  cpu: 37,
+  thread: 61,
+  inFront: true,
+  idle: false,
+  fps: 112,
+  auto: false,
+  wifi: true,
+  scanHold: true,
+};
+
+const WIFI_REPORTS: PerfReport[] = HEALTHY_REPORTS.map((r, i) => ({
+  ...r,
+  stats: { ...r.stats, wifiSignal: -58 - i * 6, wifiRetry: 3 + i * 4, wifiSearches: i, wifiHoldS: i === 0 ? 590 : null, netRttMs: 24 + i * 9, netPauseMs: 180 + i * 400, netResends: i * 2 },
+}));
+
+// ---------- states ----------
+
+const BASE: Responses = {
+  get_items: ITEMS,
+  get_settings: settings(),
+  window_effect: "none",
+  running_items: [],
+  startup_notices: [],
+  perf_status: null,
+  game_info: [],
+  scan_pc: [],
+  ignored_count: 2,
+  build_status: "official",
+  optimizer_get_config: CONFIG,
+  health_scan: HEALTHY_REPORT,
+  compat_all: COMPAT,
+  proof_results: HEALTHY_PROOFS,
+  interventions_list: HEALTHY_CHANGES,
+  perf_reports: HEALTHY_REPORTS,
+  perf_baselines: NORMAL,
+  wow_addon_status: [],
+  dock_monitors: [{ name: "GALLERY-1", primary: true, width: 2560, height: 1440 }],
+  dock_hotkey_error: null,
+  telemetry_sample: { cpu: 37, gpu: 94, ram: 48, fps: 112, game: null },
+};
+
+const fixture = (patch: Partial<Responses>, extra: Partial<Omit<Fixture, "responses">> = {}): Fixture => ({
+  responses: { ...BASE, ...patch },
+  reject: [],
+  events: [],
+  autoCheck: true,
+  ...extra,
+});
+
+export function getFixture(state: GalleryState, perf: boolean): Fixture {
+  const f = FIXTURES[state]();
+  f.responses.get_settings = { ...f.responses.get_settings, reducedMotion: perf };
+  return f;
+}
+
+const FIXTURES: Record<GalleryState, () => Fixture> = {
+  empty: () =>
+    fixture(
+      { get_items: [], ignored_count: 0, compat_all: {}, proof_results: [], interventions_list: [], perf_reports: [], perf_baselines: [] },
+      { autoCheck: false },
+    ),
+  healthy: () => fixture({ get_settings: settings({ measureGames: true }) }),
+  learning: () =>
+    fixture({
+      get_settings: settings({ measureGames: true }),
+      perf_reports: [HEALTHY_REPORTS[0], { ...HEALTHY_REPORTS[2], itemId: 3, game: "Hollow Signal", id: 104, createdAt: NOW - 4 * D, warmUp: "driver" }],
+      perf_baselines: LEARNING,
+      proof_results: [{ ...HEALTHY_PROOFS[0], verdict: "not_enough", games: [{ ...HEALTHY_PROOFS[0].games[0], verdict: "not_enough", afterN: 1, text: "1 of 2 sessions measured so far." }] }],
+    }),
+  worse: () =>
+    fixture({
+      get_settings: settings({ measureGames: true }),
+      health_scan: WORSE_REPORT,
+      perf_reports: WORSE_REPORTS,
+      perf_baselines: WORSE_BASELINES,
+      proof_results: WORSE_PROOFS,
+      interventions_list: WORSE_CHANGES,
+      optimizer_get_config: { ...CONFIG, wifiScanHold: true },
+    }),
+  live: () =>
+    fixture(
+      {
+        get_settings: settings({ measureGames: true }),
+        running_items: [1],
+        perf_status: LIVE,
+        perf_reports: WIFI_REPORTS,
+        health_scan: WORSE_REPORT,
+        optimizer_get_config: { ...CONFIG, wifiScanHold: true },
+        telemetry_sample: { cpu: 37, gpu: 94, ram: 52, fps: 112, game: "Starfall Tactics" },
+      },
+      { events: [{ event: "perf-live", payload: { ...LIVE, measuredS: 196, fps: 109 } satisfies PerfLive }] },
+    ),
+  errors: () =>
+    fixture(
+      {},
+      { reject: ["perf_reports", "proof_results", "interventions_list", "optimizer_get_config", "health_scan", "perf_baselines", "ignored_count"] },
+    ),
+};

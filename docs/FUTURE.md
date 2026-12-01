@@ -34,7 +34,7 @@ Designs for gated phases and ideas that are not approved yet. Approved work live
 ## Plan: ideas + GUI pass (Fable, approved 2026-11-30)
 Planned 2026-11-30 by a Fable agent from the six ideas in CURRENT.md and a review of the frontend. Approved 2026-11-30; it runs after W4, phase by phase. Phase 4 items still need the user's decisions. Nothing needs a game launch.
 
-**Phase 0, see it (first).**
+**Phase 0, see it (first).** Done 2026-11-30; see PAST.md and the by-eye checklist in CURRENT.md.
 1. Fixture gallery (M): a dev-only route renders the real pages and the dock over `@tauri-apps/api/mocks` with fixture states (empty, learning, healthy, worse with undo, live, load failures). Headless Edge screenshots at two widths, Performance Mode on and off. Absent from release builds.
 2. By-eye checklist (S): what only the real window shows (blur, calm mode, focus return, dock hover and fly-away with Performance Mode off, pinned dock, multi-monitor DPI). About 10 minutes of the user's time.
 
