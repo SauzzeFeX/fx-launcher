@@ -439,6 +439,8 @@ export interface PerfReport {
   auto?: boolean;
   /** WoW only: time per frame by addon, from the FX companion addon. */
   addons?: AddonStats | null;
+  /** WoW only: the kind of place the player was in, from the FX companion addon. Never a place's name. */
+  places?: Place[];
   /** First session after a graphics driver or game update: "driver" | "game" | "driver_game". Not counted. */
   warmUp?: string | null;
   /** FPS change from the first to the last third of a long session. Shown only. */
@@ -481,6 +483,17 @@ export interface WowAddonStatus {
   itemId: number;
   game: string;
   state: "missing" | "outdated" | "installed" | "foreign";
+  /** Outdated because FX has a newer addon, not only a WoW patch. */
+  older?: boolean;
+}
+
+export type PlaceKind = "city" | "world" | "dungeon" | "raid" | "pvp";
+
+/** A stretch of a WoW session in one kind of place (wow_addon.rs). Seconds since the game started. */
+export interface Place {
+  from: number;
+  to: number;
+  kind: PlaceKind;
 }
 
 export type ProofVerdict = "helped" | "no_change" | "worse" | "not_enough";

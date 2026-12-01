@@ -30,7 +30,7 @@ If you used the app when it was called NexusLaunch, the old folder `%APPDATA%\co
 - For the game's own network connections, second by second: the round-trip time, how often data had to be resent, and the longest wait for incoming data. FX reads these from Windows' built-in event tracing. It uses the connection details only to tell which connections belong to the game, and does not keep addresses, ports or any data the game sent or received.
 - Which programs from a fixed list (overlays, capture tools, lighting and wallpaper apps) ran beside the game for a minute or more.
 - For the session's worst stutters: the name of the busiest other program in that second.
-- World of Warcraft only: the names and timings of your loaded addons (if you installed the FX companion addon), and a fixed list of graphics settings from `Config.wtf`.
+- World of Warcraft only: the names and timings of your loaded addons and the kind of place you were in (city or inn, open world, dungeon, raid, PvP), if you installed the FX companion addon; and a fixed list of graphics settings from `Config.wtf`.
 
 While measuring, FX asks Windows how long ago the last keyboard or mouse input was, and whether a controller's state changed. It uses this only to leave idle time out of a report. It does not read which keys or buttons were pressed. PresentMon is started with input tracking off. FX does not read game memory.
 
@@ -78,7 +78,7 @@ Off by default. When you turn it on, and a boosted game that isn't Strict starts
 
 ## The WoW companion addon
 
-The addon is optional. It is installed only when you click **Install FX addon**. When you log out, it saves WoW's own per-addon timings, with addon names, to WoW's saved-variables file. FX reads that file after the game closes. The addon sends nothing over the network.
+The addon is optional. It is installed only when you click **Install FX addon**. When you log out, it saves WoW's own per-addon timings, with addon names, to WoW's saved-variables file. Since version 2 it also saves when the kind of place you were in changed: city or inn, open world, dungeon, raid or PvP, from WoW's `IsInInstance` and `IsResting` only. It never saves a zone, map, character, guild or realm name. FX reads that file after the game closes. The addon sends nothing over the network.
 
 ## Deleting your data
 

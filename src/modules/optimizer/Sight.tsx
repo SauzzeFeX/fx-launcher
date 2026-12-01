@@ -56,7 +56,7 @@ export function SightCard() {
   if (wow.length > 0)
     lines.push({
       name: "WoW addon",
-      what: "How much time each addon takes per frame, from WoW's own profiler.",
+      what: "How much time each addon takes per frame, from WoW's own profiler, and the kind of place you were in (never its name).",
       on: wow.some((w) => w.state === "installed" || w.state === "outdated"),
       off: wow.some((w) => w.state === "foreign")
         ? "Another addon already uses the FXLauncher folder name, so FX leaves it alone."

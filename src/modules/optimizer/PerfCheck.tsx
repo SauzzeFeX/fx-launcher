@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Activity, ChevronDown, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MonitorPlay, OctagonAlert, Square, Trash2, TriangleAlert } from "lucide-react";
 import { Chip, Collapse, Disclosure, EYEBROW, LoadError, Section, Select, Toggle } from "../../components/ui";
-import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type Presentation, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
+import { api, errorText, type AddonStats, type Baseline, type BlackBox, type Drift, type FrameStats, type PerfFinding, type PerfLive, type PerfPoint, type PerfReport, type PerfVerdict, type Place, type PlaceKind, type Presentation, type ProofResult, type Readings, type WowAddonStatus } from "../../lib/api";
 import { formatRelative, formatWhen } from "../../lib/format";
 import { useStore } from "../../lib/store";
 import { useMotionOn } from "../../lib/motionOn";
@@ -21,6 +21,15 @@ const STUTTER_COLOR = "#fbbf24";
 const FRAME_COLOR = "#a1a1aa";
 const SCAN_COLOR = "#38bdf8";
 const WAIT_COLOR = "#c4b5fd";
+/** WoW place kinds from the FX addon, in the order they're listed. */
+const PLACE: Record<PlaceKind, { label: string; color: string }> = {
+  city: { label: "City or inn", color: "#f0abfc" },
+  world: { label: "Open world", color: "#86efac" },
+  dungeon: { label: "Dungeon", color: "#fdba74" },
+  raid: { label: "Raid", color: "#fca5a5" },
+  pvp: { label: "PvP", color: "#5eead4" },
+};
+const placeAt = (places: Place[] | undefined, t: number) => places?.find((p) => t >= p.from && t < p.to) ?? null;
 const MIN_S = 120;
 const GOOD_S = 300;
 
@@ -475,8 +484,8 @@ function ReportView({
             {p && r.verdict !== "too_short" && <FrameSplit p={p} />}
 
             {r.timeline.length > 1 && <Timeline points={r.timeline} />}
-            {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} />}
-            {r.blackBox && r.blackBox.moments.length > 0 && <StutterMoments bb={r.blackBox} />}
+            {r.timeline.some((p) => p.worstMs != null) && <FrameTimeline points={r.timeline} places={r.places} />}
+            {r.blackBox && r.blackBox.moments.length > 0 && <StutterMoments bb={r.blackBox} places={r.places} />}
 
             <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-lg bg-black/20 px-3 py-2.5 text-body">
               <Stat label="Played">{mmss(r.sessionS)}</Stat>
@@ -630,7 +639,7 @@ const SLOW_FRAME = { card_busy: "Card busy", card_waited: "Card waiting", held: 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 /** The worst stutter seconds, next to what was usual. Describes, doesn't diagnose. */
-function StutterMoments({ bb }: { bb: BlackBox }) {
+function StutterMoments({ bb, places }: { bb: BlackBox; places?: Place[] }) {
   const [open, setOpen] = useState(false);
   const rows = READING_ROWS.filter(([k]) => bb.usual[k] != null || bb.moments.some((m) => m.at[k] != null));
   const cell = (v: number | null | undefined, f: (v: number) => string) => (v == null ? "–" : f(v));
@@ -664,6 +673,20 @@ function StutterMoments({ bb }: { bb: BlackBox }) {
                 </tr>
               </thead>
               <tbody className="text-zinc-200">
+                {(places?.length ?? 0) > 0 && (
+                  <tr>
+                    <td className="pr-4 whitespace-nowrap text-zinc-500">Where</td>
+                    <td className="pr-4 text-right">–</td>
+                    {bb.moments.map((m) => {
+                      const p = placeAt(places, m.t);
+                      return (
+                        <td key={m.t} className="pr-4 text-right whitespace-nowrap">
+                          {p ? PLACE[p.kind].label : "–"}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                )}
                 {bb.moments.some((m) => m.signs?.length) && (
                   <tr>
                     <td className="pr-4 align-top whitespace-nowrap text-zinc-500">Stood out</td>
@@ -1068,7 +1091,7 @@ Over 100 ms: ${f.over100PerMin.toFixed(1)} a minute`
 }
 
 /** Slowest frame in each stretch of the session, with stutter markers. */
-function FrameTimeline({ points }: { points: PerfPoint[] }) {
+function FrameTimeline({ points, places = [] }: { points: PerfPoint[]; places?: Place[] }) {
   const W = 640;
   const H = 130;
   const pad = { l: 40, r: 12, t: 10, b: 22 };
@@ -1094,6 +1117,9 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
   const scans = points.filter((p) => (p.scans ?? 0) > 0);
   const waits = points.filter((p) => p.wait);
   const grid = [0, Math.round(yMax / 2), yMax];
+  const shown = places.filter((p) => p.from < tMax);
+  const kinds = (Object.keys(PLACE) as PlaceKind[]).filter((k) => shown.some((p) => p.kind === k));
+  const hpPlace = hp ? placeAt(shown, hp.t) : null;
 
 
   return (
@@ -1116,6 +1142,16 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
           </span>
         )}
       </div>
+      {kinds.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-zinc-400">
+          <span className="text-zinc-500">Where (from the FX addon):</span>
+          {kinds.map((k) => (
+            <span key={k} className="flex items-center gap-1.5">
+              <span className="h-1.5 w-3 rounded-full" style={{ background: PLACE[k].color }} /> {PLACE[k].label}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="relative">
         <svg
           {...svg}
@@ -1137,6 +1173,21 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
           ))}
           {hp && <line x1={x(hp.t)} x2={x(hp.t)} y1={pad.t} y2={H - pad.b} stroke="rgba(255,255,255,0.35)" strokeWidth={1} />}
         </svg>
+        {shown.length > 0 && (
+          <div className="relative mt-1 h-1.5" aria-hidden>
+            {shown.map((p, i) => (
+              <span
+                key={i}
+                className="absolute inset-y-0 rounded-full opacity-70"
+                style={{
+                  left: `${(x(p.from) / W) * 100}%`,
+                  width: `${((x(Math.min(p.to, tMax)) - x(p.from)) / W) * 100}%`,
+                  background: PLACE[p.kind].color,
+                }}
+              />
+            ))}
+          </div>
+        )}
         {hp && (
           <ChartTip at={x(hp.t) / W}>
             <div className="text-zinc-400">{mmss(hp.t)}</div>
@@ -1145,6 +1196,7 @@ function FrameTimeline({ points }: { points: PerfPoint[] }) {
             {(hp.stutters ?? 0) > 0 && <div style={{ color: STUTTER_COLOR }}>{hp.stutters} stutter{hp.stutters === 1 ? "" : "s"}</div>}
             {(hp.scans ?? 0) > 0 && <div style={{ color: SCAN_COLOR }}>Wi-Fi searched for networks</div>}
             {hp.wait && <div style={{ color: WAIT_COLOR }}>Around a wait for game data</div>}
+            {hpPlace && <div style={{ color: PLACE[hpPlace.kind].color }}>{PLACE[hpPlace.kind].label}</div>}
             {!hp.counted && <div className="text-zinc-500">Not counted</div>}
           </ChartTip>
         )}
@@ -1418,13 +1470,15 @@ function WowAddonAlert({ s, reload }: { s: WowAddonStatus; reload: () => void })
         <TriangleAlert size={16} className="mt-0.5 shrink-0 text-amber-300" />
         <div className="grid min-w-0 flex-1 gap-1">
           <p className="text-body text-zinc-100">
-            {outdated
-              ? `${s.game}: the FX addon needs updating for this WoW version, or WoW may skip it as out of date.`
-              : `${s.game}: the FX addon isn't installed, so reports can't show which addons take frame time.`}
+            {outdated && s.older
+              ? `${s.game}: a newer FX addon is ready. It also notes the kind of place you're in (city, dungeon, raid…), never its name.`
+              : outdated
+                ? `${s.game}: the FX addon needs updating for this WoW version, or WoW may skip it as out of date.`
+                : `${s.game}: the FX addon isn't installed, so reports can't show which addons take frame time.`}
           </p>
           <p className="text-small leading-relaxed text-zinc-400">
-            It adds one small folder, Interface\AddOns\FXLauncher. When you log out, it saves WoW's own per-addon timings, and
-            FX Launcher reads them after WoW closes. FX Launcher never talks to the running game. If WoW is open, type /reload
+            It adds one small folder, Interface\AddOns\FXLauncher. When you log out, it saves WoW's own per-addon timings and
+            the kind of place you were in (never its name), and FX Launcher reads them after WoW closes. FX Launcher never talks to the running game. If WoW is open, type /reload
             after installing.
           </p>
         </div>

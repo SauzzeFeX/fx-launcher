@@ -6,6 +6,11 @@
 //! FX reads that one file after the game closes. FX never talks to the
 //! running game.
 //!
+//! Since version 2 it also notes the kind of place the player is in (city
+//! or inn, open world, dungeon, raid, PvP) and when it changed, from
+//! `IsInInstance()` and `IsResting()` only: never a zone, map, character or
+//! realm name.
+//!
 //! FX writes only its own folder `<edition>\Interface\AddOns\FXLauncher`,
 //! and only when the user clicks Install, Update or Remove. It reads only
 //! `<edition>\WTF\Account\*\SavedVariables\FXLauncher.lua`. Account folder
@@ -19,7 +24,7 @@ use crate::models::Item;
 
 /// Bump when the Lua changes; installed copies with a lower number show
 /// "Update FX addon".
-pub const ADDON_VERSION: u32 = 1;
+pub const ADDON_VERSION: u32 = 2;
 const FOLDER: &str = "FXLauncher";
 const LUA: &str = include_str!("../addon/FXLauncher/FXLauncher.lua");
 const TOC: &str = include_str!("../addon/FXLauncher/FXLauncher.toc");
@@ -36,6 +41,8 @@ pub struct Status {
     pub game: String,
     /// "missing" | "outdated" | "installed" | "foreign" (another addon uses the name)
     pub state: &'static str,
+    /// Outdated because FX has a newer addon (not only a WoW patch).
+    pub older: bool,
 }
 
 /// Per-addon time per frame over one play session, from WoW's profiler.
@@ -70,6 +77,40 @@ pub struct AddonTime {
     pub peak_ms: f32,
     /// Average ms per frame during boss encounters; 0 when there were none.
     pub boss_ms: f32,
+}
+
+/// The kind of place, never its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceKind {
+    /// Resting: a city or an inn.
+    City,
+    World,
+    /// Dungeons and scenarios (delves included).
+    Dungeon,
+    Raid,
+    /// Battlegrounds and arenas.
+    Pvp,
+}
+
+/// Where the player was for a stretch of the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    /// Seconds since the game started, like the timeline's `t`.
+    pub from: u32,
+    pub to: u32,
+    pub kind: PlaceKind,
+}
+
+/// Place changes read from one record; the addon keeps 200 per login.
+const MAX_PLACES: usize = 500;
+
+/// One login's place changes: (unix time, kind); None ends a stretch.
+#[derive(Debug, Clone, PartialEq)]
+struct PlaceRecord {
+    start: i64,
+    stop: i64,
+    marks: Vec<(i64, Option<PlaceKind>)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -128,40 +169,47 @@ fn is_our_lua(p: &Path) -> bool {
 }
 
 fn state_of(dir: &Path) -> &'static str {
+    state_and_older(dir).0
+}
+
+/// The state, and whether an installed copy is older than FX's addon.
+fn state_and_older(dir: &Path) -> (&'static str, bool) {
     let ad = addon_dir(dir);
     match std::fs::symlink_metadata(&ad) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return "missing",
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ("missing", false),
         // A link could point the writes somewhere else; anything unreadable
         // is treated as someone else's.
-        Err(_) => return "foreign",
-        Ok(m) if !m.is_dir() => return "foreign",
+        Err(_) => return ("foreign", false),
+        Ok(m) if !m.is_dir() => return ("foreign", false),
         Ok(_) => {}
     }
     let toc = match std::fs::read(ad.join(format!("{FOLDER}.toc"))) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // No .toc: empty, or only our own leftover .lua, counts as missing.
-            let Ok(entries) = std::fs::read_dir(&ad) else { return "foreign" };
+            let Ok(entries) = std::fs::read_dir(&ad) else { return ("foreign", false) };
             let ours_only = entries.into_iter().all(|e| {
                 e.is_ok_and(|e| e.file_name().eq_ignore_ascii_case(format!("{FOLDER}.lua")) && is_our_lua(&e.path()))
             });
-            return if ours_only { "missing" } else { "foreign" };
+            return (if ours_only { "missing" } else { "foreign" }, false);
         }
-        Err(_) => return "foreign",
+        Err(_) => return ("foreign", false),
     };
-    let Some(ours) = toc_field(&toc, "X-FX-Launcher").and_then(|v| v.parse::<u32>().ok()) else { return "foreign" };
+    let Some(ours) = toc_field(&toc, "X-FX-Launcher").and_then(|v| v.parse::<u32>().ok()) else { return ("foreign", false) };
     let interface = toc_field(&toc, "Interface").and_then(|v| v.split(',').next().and_then(|n| n.trim().parse::<u32>().ok()));
     let stale_game = current_interface(dir).is_some_and(|cur| interface != Some(cur));
-    if ours < ADDON_VERSION || stale_game || !ad.join(format!("{FOLDER}.lua")).is_file() {
-        "outdated"
+    let older = ours < ADDON_VERSION;
+    if older || stale_game || !ad.join(format!("{FOLDER}.lua")).is_file() {
+        ("outdated", older)
     } else {
-        "installed"
+        ("installed", false)
     }
 }
 
 pub fn status(item: &Item) -> Option<Status> {
     let dir = edition_dir(item)?;
-    Some(Status { item_id: item.id, game: item.name.clone(), state: state_of(&dir) })
+    let (state, older) = state_and_older(&dir);
+    Some(Status { item_id: item.id, game: item.name.clone(), state, older })
 }
 
 fn write_error(e: std::io::Error) -> String {
@@ -222,7 +270,13 @@ const MAX_STRING: usize = 200_000;
 
 /// The string literals in a saved-variables file that are FX records.
 /// WoW writes them as `"..."` with backslash escapes.
+#[cfg(test)]
 fn parse_saved(src: &str) -> Vec<Record> {
+    literals(src).iter().filter_map(|s| parse_record(s)).collect()
+}
+
+/// The string literals in a saved-variables file (over-long ones skipped).
+fn literals(src: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut chars = src.chars();
     while let Some(c) = chars.next() {
@@ -250,10 +304,64 @@ fn parse_saved(src: &str) -> Vec<Record> {
         if too_long {
             continue;
         }
-        if let Some(r) = parse_record(&s) {
-            out.push(r);
+        out.push(s);
+    }
+    out
+}
+
+/// `FXL1;<start>;<stop>;<unix>:<kind>;...` from the addon's place notes.
+/// Only the closed list of kinds is kept; anything else ends a stretch.
+fn parse_places(s: &str) -> Option<PlaceRecord> {
+    let mut parts = s.split(';');
+    if parts.next()? != "FXL1" {
+        return None;
+    }
+    let start = parts.next()?.parse().ok()?;
+    let stop = parts.next()?.parse().ok()?;
+    let marks = parts
+        .take(MAX_PLACES)
+        .filter_map(|m| {
+            let (t, k) = m.split_once(':')?;
+            let kind = match k {
+                "c" => Some(PlaceKind::City),
+                "w" => Some(PlaceKind::World),
+                "d" => Some(PlaceKind::Dungeon),
+                "r" => Some(PlaceKind::Raid),
+                "p" => Some(PlaceKind::Pvp),
+                _ => None,
+            };
+            Some((t.parse().ok()?, kind))
+        })
+        .collect();
+    Some(PlaceRecord { start, stop, marks })
+}
+
+/// Stretches of each place kind in a session that started at `start` (unix
+/// seconds) and lasted `len` seconds, from logins that ended inside
+/// `since..=until` (the same rule as the addon numbers).
+fn places(records: &[PlaceRecord], since: i64, until: i64, start: i64, len: u32) -> Vec<Place> {
+    let mut picked: Vec<&PlaceRecord> = records.iter().filter(|r| r.stop >= since && r.stop <= until && r.start <= r.stop).collect();
+    picked.sort_by_key(|r| (r.start, r.stop));
+    // Saturating: the times come from a file.
+    let rel = |t: i64| t.saturating_sub(start).clamp(0, len as i64) as u32;
+    let mut out: Vec<Place> = Vec::new();
+    for r in picked {
+        let mut marks = r.marks.clone();
+        marks.sort_by_key(|m| m.0);
+        for (i, &(t, kind)) in marks.iter().enumerate() {
+            let Some(kind) = kind else { continue };
+            let end = marks.get(i + 1).map_or(r.stop, |m| m.0).min(r.stop);
+            let (from, to) = (rel(t.max(r.start)), rel(end));
+            if to <= from {
+                continue;
+            }
+            match out.last_mut() {
+                Some(p) if p.kind == kind && p.to >= from => p.to = p.to.max(to),
+                _ => out.push(Place { from, to, kind }),
+            }
         }
     }
+    out.truncate(MAX_PLACES);
     out
 }
 
@@ -323,13 +431,15 @@ fn combine(records: &[Record], since: i64, until: i64) -> Option<AddonStats> {
     })
 }
 
-/// The addon numbers for a WoW session that ran from `since` to `until`
-/// (unix seconds). None when the game isn't WoW or nothing was saved, for
-/// example when the game is still running or closed without logging out.
-pub fn session_stats(item: &Item, since: i64, until: i64) -> Option<AddonStats> {
-    let dir = edition_dir(item)?;
-    let accounts = std::fs::read_dir(dir.join("WTF").join("Account")).ok()?;
-    let mut records = Vec::new();
+/// What the addon saved for a WoW session that started at `start` and lasted
+/// `len` seconds; logins that ended inside `since..=until` (unix seconds)
+/// count. The addon numbers are None, and the places empty, when the game
+/// isn't WoW or nothing was saved, for example when the game is still
+/// running or closed without logging out.
+pub fn session(item: &Item, since: i64, until: i64, start: i64, len: u32) -> (Option<AddonStats>, Vec<Place>) {
+    let Some(dir) = edition_dir(item) else { return (None, Vec::new()) };
+    let Ok(accounts) = std::fs::read_dir(dir.join("WTF").join("Account")) else { return (None, Vec::new()) };
+    let (mut records, mut place_records) = (Vec::new(), Vec::new());
     for acc in accounts.flatten() {
         let p = acc.path().join("SavedVariables").join(format!("{FOLDER}.lua"));
         let Ok(meta) = std::fs::metadata(&p) else { continue };
@@ -337,10 +447,16 @@ pub fn session_stats(item: &Item, since: i64, until: i64) -> Option<AddonStats> 
             continue;
         }
         if let Ok(src) = std::fs::read_to_string(&p) {
-            records.extend(parse_saved(&src));
+            for s in literals(&src) {
+                if let Some(r) = parse_record(&s) {
+                    records.push(r);
+                } else if let Some(r) = parse_places(&s) {
+                    place_records.push(r);
+                }
+            }
         }
     }
-    combine(&records, since, until)
+    (combine(&records, since, until), places(&place_records, since, until, start, len))
 }
 
 #[cfg(test)]
@@ -453,6 +569,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(ed.parent().unwrap());
     }
 
+    /// The addon may ask only the kind of place: no zone, map, instance,
+    /// character, guild, friend or realm name.
+    #[test]
+    fn addon_never_asks_for_names() {
+        for bad in [
+            "GetZoneText", "GetRealZoneText", "GetSubZoneText", "GetMinimapZoneText", "C_Map", "GetInstanceInfo", "UnitName", "UnitFullName",
+            "GetUnitName", "UnitGUID", "GetRealmName", "GetNormalizedRealmName", "GetGuildInfo", "BNGet", "C_BattleNet", "C_FriendList", "SendAddonMessage",
+            "C_ChatInfo",
+        ] {
+            assert!(!LUA.contains(bad), "the addon must not call {bad}");
+        }
+        for need in ["IsInInstance", "IsResting", "FXL1;"] {
+            assert!(LUA.contains(need), "{need} missing from the addon");
+        }
+    }
+
+    #[test]
+    fn places_become_stretches_in_session_time() {
+        // Session started at unix 1000 and lasted 900 s. A login 1010-1600:
+        // city, then a dungeon, then something unknown; a /reload login
+        // 1610-1890 back in the open world.
+        let src = r#"FXLauncherDB = { ["p"] = {
+"FXL1;1010;1600;1012:c;1100:d;1500:x", "FXL1;1610;1890;1611:w;1700:w;1800:r",
+"FXL1;100;200;150:r", "FXL1;bad", "FXL1;1;2;nope:c;5:zzz",
+} }"#;
+        let recs: Vec<PlaceRecord> = literals(src).iter().filter_map(|s| parse_places(s)).collect();
+        assert_eq!(recs.len(), 4);
+        // Unknown letters end a stretch; a bad time drops that note.
+        assert_eq!(recs[3].marks, vec![(5, None)]);
+        let p = places(&recs, 940, 1960, 1000, 900);
+        use PlaceKind::*;
+        assert_eq!(
+            p,
+            vec![
+                Place { from: 12, to: 100, kind: City },
+                Place { from: 100, to: 500, kind: Dungeon },
+                Place { from: 611, to: 800, kind: World },
+                Place { from: 800, to: 890, kind: Raid },
+            ]
+        );
+        // The old login (ended at 200) isn't part of this session.
+        assert!(places(&recs, 940, 1960, 1000, 900).iter().all(|p| p.from >= 12));
+        // Clipped to the session's length.
+        assert_eq!(places(&recs, 940, 1960, 1000, 300).last(), Some(&Place { from: 100, to: 300, kind: Dungeon }));
+        // The addon numbers ignore place records, and the other way round.
+        assert!(literals(src).iter().all(|s| parse_record(s).is_none()));
+        assert!(parse_places("FXP1;1;2;3;4.0;1").is_none());
+        let json = serde_json::to_string(&p[0]).unwrap();
+        assert_eq!(json, r#"{"from":12,"to":100,"kind":"city"}"#);
+    }
+
+    #[test]
+    fn older_addon_says_so() {
+        let ed = tmp("older");
+        let it = item(&ed);
+        install(&it).unwrap();
+        assert!(!status(&it).unwrap().older);
+        let toc = addon_dir(&ed).join("FXLauncher.toc");
+        let old = std::fs::read_to_string(&toc).unwrap().replace(&format!("X-FX-Launcher: {ADDON_VERSION}"), "X-FX-Launcher: 1");
+        std::fs::write(&toc, old).unwrap();
+        let s = status(&it).unwrap();
+        assert_eq!((s.state, s.older), ("outdated", true));
+        let _ = std::fs::remove_dir_all(ed.parent().unwrap());
+    }
+
     #[test]
     fn addon_files_keep_what_fx_relies_on() {
         assert!(LUA.starts_with("-- FX Launcher companion addon."));
@@ -547,7 +728,9 @@ FXLauncherDB = {
             std::fs::create_dir_all(&sv).unwrap();
             std::fs::write(sv.join("FXLauncher.lua"), format!("FXLauncherDB = {{ [\"s\"] = {{ \"{rec}\" }} }}")).unwrap();
         }
-        let s = session_stats(&item(&ed), 900, 2000).unwrap();
+        let (s, places) = session(&item(&ed), 900, 2000, 1000, 600);
+        let s = s.unwrap();
+        assert!(places.is_empty());
         // Both folders were read; the later record covers the whole run.
         assert_eq!(s.loads, 2);
         assert_eq!(s.addons.len(), 1);

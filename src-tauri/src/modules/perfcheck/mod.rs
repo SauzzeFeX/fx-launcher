@@ -444,6 +444,10 @@ pub struct Report {
     /// saved file. None for other games, or when nothing was saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addons: Option<crate::wow_addon::AddonStats>,
+    /// WoW only: the kind of place the player was in (city, dungeon…),
+    /// from the companion addon. Never a place's name. Shown only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<crate::wow_addon::Place>,
     /// WoW only: the graphics settings the session ran at (a fixed list from
     /// Config.wtf). Sessions at different settings aren't one normal range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -983,6 +987,7 @@ pub fn build_report(ctx: &Ctx, samples: &[Sample], partial: bool) -> Report {
         frames_v: FRAMES_VERSION,
         auto: ctx.auto,
         addons: None,
+        places: Vec::new(),
         game_settings: None,
         warm_up: None,
         drift: drift(samples, &counted),
@@ -1763,7 +1768,8 @@ fn session(app: &AppHandle, act: &Active, item: &Item) -> DoneEvent {
     // which is before the game closes. Only loads that ended during this
     // session count.
     let until = now_unix();
-    report.addons = crate::wow_addon::session_stats(item, until - fs.elapsed().as_secs() as i64 - 60, until + 60);
+    let began = until - fs.elapsed().as_secs() as i64;
+    (report.addons, report.places) = crate::wow_addon::session(item, began - 60, until + 60, began, (until - began).max(0) as u32);
     // WoW writes Config.wtf on exit, so this is what the session ran at.
     report.game_settings = crate::wow_config::read(item);
     let past = reports(&st).unwrap_or_default();

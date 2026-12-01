@@ -297,6 +297,12 @@ const WORSE_REPORTS: PerfReport[] = [
       ],
     },
     drift: { fpsChange: -0.11, perfLimitUp: 9 },
+    places: [
+      { from: 0, to: 60, kind: "city" },
+      { from: 60, to: 100, kind: "world" },
+      { from: 100, to: 420, kind: "dungeon" },
+      { from: 432, to: 580, kind: "world" },
+    ],
     apps: ["Gallery Chat Overlay", "Gallery Sync Tool"],
   }),
   ...HEALTHY_REPORTS.slice(1),
@@ -581,6 +587,7 @@ const FIXTURES: Record<GalleryState, () => Fixture> = {
       proof_results: WORSE_PROOFS,
       interventions_list: WORSE_CHANGES,
       optimizer_get_config: { ...CONFIG, wifiScanHold: true },
+      wow_addon_status: [{ itemId: 1, game: "Starfall Tactics", state: "outdated", older: true }],
     }),
   live: () =>
     fixture(

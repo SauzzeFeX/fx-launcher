@@ -260,6 +260,7 @@ mod tests {
                 ..Default::default()
             }),
             // Game settings stay local too.
+            places: vec![crate::wow_addon::Place { from: 0, to: 10, kind: crate::wow_addon::PlaceKind::Raid }],
             game_settings: Some([("graphicsviewdistance".to_string(), "1".to_string())].into()),
             warm_up: Some(secret.into()),
             drift: None,
