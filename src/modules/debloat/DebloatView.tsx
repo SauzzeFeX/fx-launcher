@@ -111,6 +111,7 @@ export default function DebloatView() {
       <Tabs name="debloat" tabs={TABS} value={tab} onChange={setTab} label="Debloat sections" className="mb-6" />
 
       <div {...tabPanel("debloat", tab)} className="grid max-w-3xl gap-8">
+        {scan && scan.unreadableLists.length > 0 && <UnreadableList lists={scan.unreadableLists} busy={busy} onDone={rescan} />}
         {last && <LastResult r={last} titleOf={titleOf} onClose={() => setLast(null)} />}
         {scanError && !scan && <LoadError what="the Windows settings" error={scanError} />}
         {!scan && !scanError && (
@@ -131,6 +132,55 @@ export default function DebloatView() {
           has those.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** A saved list FX can't read blocks every change; this is the way out. */
+function UnreadableList({ lists, busy, onDone }: { lists: DebloatScan["unreadableLists"]; busy: boolean; onDone: () => void }) {
+  const toast = useStore((s) => s.toast);
+  const [sure, setSure] = useState(false);
+  const [working, setWorking] = useState(false);
+  const what = lists.map((l) => (l === "apps" ? "the apps it removed" : "the changes it made")).join(" and ");
+  const go = async () => {
+    setWorking(true);
+    try {
+      await debloatApi.startFresh();
+      toast("Started a new list. Debloat works again.", "success");
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setWorking(false);
+      setSure(false);
+      onDone();
+    }
+  };
+  return (
+    <div role="alert" className="grid gap-2 rounded-xl bg-amber-400/[0.06] p-4 inner-line">
+      <p className="flex items-start gap-2 text-body text-zinc-200">
+        <CircleAlert size={16} className="mt-0.5 shrink-0 text-amber-300" />
+        <span>
+          FX can't read its list of {what}, so it won't change anything here: it might save over something it needs to undo later.
+        </span>
+      </p>
+      <p className="text-small text-zinc-400">
+        Starting a new list makes Debloat work again. What FX changed before stays as it is, but loses its Undo button here; you can still change
+        it back in Windows Settings. The old list is kept in FX's settings, not deleted.
+      </p>
+      {sure ? (
+        <div className="flex flex-wrap gap-2">
+          <button className="btn !py-1 text-small" onClick={go} disabled={busy || working}>
+            {working ? <Loader2 size={14} className="animate-spin" /> : null} Yes, start a new list
+          </button>
+          <button className="btn !py-1 text-small" onClick={() => setSure(false)} disabled={working}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button className="btn !py-1 text-small justify-self-start" onClick={() => setSure(true)} disabled={busy}>
+          Start a new list
+        </button>
+      )}
     </div>
   );
 }

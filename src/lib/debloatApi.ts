@@ -47,6 +47,8 @@ export interface DebloatScan {
   startup: StartupEntry[];
   newSuggestions: number;
   restorePoints: boolean;
+  /** Saved lists FX can't read: changes stop until the user starts fresh. */
+  unreadableLists: ("undo" | "apps")[];
   myths: Myth[];
 }
 
@@ -76,4 +78,5 @@ export const debloatApi = {
   removeApps: (names: string[]) => invoke<BatchResult>("debloat_remove_apps", { names }),
   reinstallApp: (name: string) => invoke<void>("debloat_reinstall_app", { name }),
   openStore: (name: string) => invoke<void>("debloat_open_store", { name }),
+  startFresh: () => invoke<void>("debloat_start_fresh"),
 };

@@ -263,7 +263,7 @@ Passing these checks shows observed compatibility only; it is not proof that an 
   - the SteamGridDB key is stored in plain text (low value);
   - the installer is not Authenticode-signed;
   - turn on 2FA and protect `v*` tags on GitHub;
-  - Debloat's admin step starts FX's own exe elevated, and FX installs per user, so a program already running as the user could replace the exe before the Windows prompt (the prompt then runs that program). Options: offer admin changes only when FX is installed under Program Files, or check the exe's signature first.
+  - Debloat's admin step starts FX's own exe elevated, and FX installs per user, so a program already running as the user could replace the exe before the Windows prompt (the prompt then runs that program). Frame timing's admin step has the same exposure: it elevates Windows PowerShell, but the per-user FX exe writes the script. Rechecked 2026-11-30: elevating Windows tools instead of FX ("option 1") doesn't close it, since a swapped FX would hand them different commands, and it would drop the helper's checks (ids only, rebuilt from the catalog, backups checked). A signature check doesn't close it either (the file can change after the check). The only real fix: admin changes only when FX runs from a folder the user can't write (Program Files), keeping the current helper. Waiting on the user's choice.
 - **Not verified by hand:**
   - dock focus behaviour;
   - multi-monitor DPI;

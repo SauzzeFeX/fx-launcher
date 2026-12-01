@@ -390,6 +390,42 @@ fn load_or_empty(db: &Db) -> UndoMap {
     load(db).unwrap_or_default()
 }
 
+/// The list exists but can't be read (a database error doesn't count).
+fn undo_is_broken(db: &Db) -> bool {
+    matches!(db.get_setting(UNDO_KEY), Ok(Some(_))) && load(db).is_err()
+}
+
+/// The saved lists FX can't read: "undo" (settings and startup) and/or "apps".
+pub fn unreadable_lists(db: &Db) -> Vec<&'static str> {
+    let mut v = Vec::new();
+    if undo_is_broken(db) {
+        v.push("undo");
+    }
+    if apps::load_is_broken(db) {
+        v.push("apps");
+    }
+    v
+}
+
+/// Starts a new list in place of one FX can't read. The old text is kept
+/// aside in the settings (`<key>.unreadable.<time>`), never deleted, and a
+/// list that reads fine is never touched. Returns which lists were reset.
+pub fn start_fresh(db: &Db) -> Result<Vec<&'static str>> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut done = Vec::new();
+    for (which, key, broken) in [("undo", UNDO_KEY, undo_is_broken(db)), ("apps", apps::REMOVED_KEY, apps::load_is_broken(db))] {
+        if !broken {
+            continue;
+        }
+        if let Some(raw) = db.get_setting(key)? {
+            db.set_setting(&format!("{key}.unreadable.{}", crate::models::now_unix()), &raw)?;
+        }
+        db.delete_setting(key)?;
+        done.push(which);
+    }
+    Ok(done)
+}
+
 fn save(db: &Db, m: &UndoMap) -> Result<()> {
     if m.is_empty() {
         db.delete_setting(UNDO_KEY)
@@ -794,6 +830,8 @@ pub struct Scan {
     /// Suggestion switches Windows added that this list doesn't know yet.
     pub new_suggestions: usize,
     pub restore_points: bool,
+    /// Saved lists FX can't read ("undo", "apps"): changes stop until the user starts fresh.
+    pub unreadable_lists: Vec<&'static str>,
     pub myths: &'static [catalog::Myth],
 }
 
@@ -859,6 +897,7 @@ fn scan_with(roots: &Roots, db: &Db) -> Scan {
         startup: startup::list(&m),
         new_suggestions: new_suggestions(roots),
         restore_points: restore_points_on(),
+        unreadable_lists: unreadable_lists(db),
         myths: catalog::MYTHS,
         items,
         windows: w,
@@ -909,6 +948,26 @@ mod tests {
         assert!(res.done.is_empty() && res.failed.len() == 1, "{res:?}");
         assert_eq!(db.get_setting(UNDO_KEY).unwrap().as_deref(), Some("{not json"));
         assert_eq!(item_state(&s.roots, catalog::item("ads.tips").unwrap()), "windows", "nothing was written");
+    }
+
+    #[test]
+    fn start_fresh_keeps_the_old_text_and_leaves_good_lists_alone() {
+        let db = Db::open_in_memory().unwrap();
+        let good = r#"{"Microsoft.BingNews":{"family":"Microsoft.BingNews_8wekyb3d8bbwe","at":1}}"#;
+        db.set_setting(apps::REMOVED_KEY, good).unwrap();
+        assert!(unreadable_lists(&db).is_empty());
+        assert!(start_fresh(&db).unwrap().is_empty(), "nothing to fix, nothing touched");
+        assert_eq!(db.get_setting(apps::REMOVED_KEY).unwrap().as_deref(), Some(good));
+
+        db.set_setting(UNDO_KEY, "{not json").unwrap();
+        assert_eq!(unreadable_lists(&db), vec!["undo"]);
+        let t = crate::models::now_unix();
+        assert_eq!(start_fresh(&db).unwrap(), vec!["undo"]);
+        assert_eq!(db.get_setting(UNDO_KEY).unwrap(), None);
+        let kept = (t..=t + 2).find_map(|s| db.get_setting(&format!("{UNDO_KEY}.unreadable.{s}")).unwrap());
+        assert_eq!(kept.as_deref(), Some("{not json"), "old text kept aside");
+        assert_eq!(db.get_setting(apps::REMOVED_KEY).unwrap().as_deref(), Some(good), "readable list untouched");
+        assert!(unreadable_lists(&db).is_empty());
     }
 
     #[test]

@@ -18,7 +18,7 @@ use crate::db::Db;
 use crate::models::now_unix;
 use crate::modules::perfcheck::frames::system32;
 
-const REMOVED_KEY: &str = "module.debloat.apps";
+pub(super) const REMOVED_KEY: &str = "module.debloat.apps";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Removed {
@@ -54,6 +54,12 @@ fn load(db: &Db) -> Result<BTreeMap<String, Removed>> {
         None => Ok(BTreeMap::new()),
         Some(s) => serde_json::from_str(&s).map_err(|e| anyhow!("FX's list of removed apps can't be read ({e})")),
     }
+}
+
+/// The list exists but can't be read (a database error doesn't count: that
+/// isn't the list's fault, and starting fresh wouldn't fix it).
+pub(super) fn load_is_broken(db: &Db) -> bool {
+    matches!(db.get_setting(REMOVED_KEY), Ok(Some(_))) && load(db).is_err()
 }
 
 fn save(db: &Db, m: &BTreeMap<String, Removed>) -> Result<()> {

@@ -154,6 +154,30 @@ pub async fn debloat_reinstall_app(state: State<'_, AppState>, name: String) -> 
     .map_err(err)?
 }
 
+/// Replaces a saved list FX can't read with an empty one (the old text is
+/// kept aside). Changes nothing in Windows.
+#[tauri::command]
+pub async fn debloat_start_fresh(state: State<'_, AppState>) -> CmdResult<()> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let done = super::start_fresh(&db).map_err(|e| format!("{e:#}"))?;
+        for which in done {
+            let what = if which == "apps" { "removed apps" } else { "things to undo" };
+            let e = Entry::new(&format!("debloat-list:{which}"), Event::Applied, Scope::Persistent, Authorization::Click)
+                .why(
+                    &format!("FX's list of {what} couldn't be read, and you chose to start a new one."),
+                    "Debloat works again. Changes made before stay as they are, without an Undo button in FX.",
+                    "The old list is kept in FX's settings, not deleted.",
+                )
+                .outcome("Done.");
+            interventions::log(&db, e);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(err)?
+}
+
 #[tauri::command]
 pub async fn debloat_open_store(state: State<'_, AppState>, name: String) -> CmdResult<()> {
     let db = state.db.clone();

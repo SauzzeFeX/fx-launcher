@@ -174,6 +174,7 @@ pub fn run() {
             modules::debloat::cmds::debloat_remove_apps,
             modules::debloat::cmds::debloat_reinstall_app,
             modules::debloat::cmds::debloat_open_store,
+            modules::debloat::cmds::debloat_start_fresh,
             commands::health_apply_fix,
             commands::health_undo_fix,
             commands::proof_results,
