@@ -102,6 +102,10 @@ function special(cmd: string, args: Record<string, unknown>): { value: unknown }
 if (isDock) window.__fxDockGallery = { lite: q.get("docklite") === "1" };
 mockWindows(isDock ? "dock" : "main");
 mockConvertFileSrc("windows");
+// Fixture art is served by Vite ("/src/dev/art/..."): pass those through; real paths still become asset URLs.
+const tauri = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (path: string, protocol?: string) => string } }).__TAURI_INTERNALS__;
+const assetUrl = tauri.convertFileSrc;
+tauri.convertFileSrc = (path, protocol) => (path.startsWith("/") ? path : assetUrl(path, protocol));
 mockIPC(
   (cmd, payload) => {
     const args = (payload ?? {}) as Record<string, unknown>;

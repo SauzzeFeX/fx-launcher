@@ -25,6 +25,11 @@ import type { BuildStatus } from "../lib/buildChip";
 import type { DebloatApp, DebloatGroup, DebloatItem, DebloatScan } from "../lib/debloatApi";
 import type { SpaceBlock, SpaceMapView, SpaceReport, SpaceScan, SpaceTarget } from "../lib/spaceApi";
 import { DEFAULT_SETTINGS } from "../lib/store";
+// Wide art for four games, cut from the Marquee design handoff (invented art, like the games).
+import copperlineArt from "./art/copperline-racing.jpg";
+import emberArt from "./art/ember-road.jpg";
+import starfallArt from "./art/starfall-tactics.jpg";
+import tidebreakerArt from "./art/tidebreaker-online.jpg";
 
 /** The gallery's "now" in Unix seconds; the page clock is pinned near it. */
 export const NOW = 1798675200;
@@ -106,13 +111,13 @@ function item(id: number, name: string, extra: Partial<Item> = {}): Item {
 }
 
 const ITEMS: Item[] = [
-  item(1, "Starfall Tactics", { favorite: true, optimizeOnLaunch: true, totalPlaytimeSeconds: 52 * H + 1200, lastPlayed: NOW - 2 * H }),
-  item(2, "Ember Road", { source: "epic", optimizeOnLaunch: true, totalPlaytimeSeconds: 31 * H, lastPlayed: NOW - 1 * D }),
+  item(1, "Starfall Tactics", { heroPath: starfallArt, favorite: true, optimizeOnLaunch: true, totalPlaytimeSeconds: 52 * H + 1200, lastPlayed: NOW - 2 * H }),
+  item(2, "Ember Road", { heroPath: emberArt, source: "epic", optimizeOnLaunch: true, totalPlaytimeSeconds: 31 * H, lastPlayed: NOW - 1 * D }),
   item(3, "Hollow Signal", { source: "gog", totalPlaytimeSeconds: 9 * H + 600, lastPlayed: NOW - 4 * D }),
-  item(4, "Tidebreaker Online", { source: "battlenet", favorite: true, totalPlaytimeSeconds: 140 * H, lastPlayed: NOW - 6 * H }),
+  item(4, "Tidebreaker Online", { heroPath: tidebreakerArt, source: "battlenet", favorite: true, totalPlaytimeSeconds: 140 * H, lastPlayed: NOW - 6 * H }),
   item(5, "Paper Lanterns", { source: "manual", totalPlaytimeSeconds: 2 * H, lastPlayed: NOW - 12 * D }),
   item(6, "Northwind Rally", { totalPlaytimeSeconds: 18 * H, lastPlayed: NOW - 20 * D }),
-  item(7, "Copperline Racing", { source: "xbox", addedAt: NOW - 3 * D }),
+  item(7, "Copperline Racing", { heroPath: copperlineArt, source: "xbox", addedAt: NOW - 3 * D }),
   item(8, "Quiet Harbor Studio", { kind: "app", source: "manual", category: "Creative", totalPlaytimeSeconds: 5 * H, lastPlayed: NOW - 3 * D }),
   item(9, "Gallery Notes", { kind: "app", source: "manual", category: "Work", addedAt: NOW - 9 * D }),
   item(10, "Gallery Capture", { kind: "app", source: "manual", addedAt: NOW - 2 * D }),
