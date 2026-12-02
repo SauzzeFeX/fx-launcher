@@ -80,10 +80,40 @@ function throughput(conns: number, mbps: number, secs: number, loaded: PingStats
   };
 }
 
-/** A whole run: every part measured. */
-type Whole = SpeedResult & { down6: Throughput; up: Throughput };
+/** A whole M-Lab run: one connection each way; no ping step, so the lowest round trip stands in. */
+function mlab(at: number, hour: number, link: "cable" | "wifi", down: number, up: number, minRtt: number, lag: number): SpeedResult & { up: Throughput } {
+  const down1 = throughput(1, down, 10.2, ping(minRtt + lag, 5.8, 38), link === "cable" ? 12 : 0);
+  const upT = throughput(1, up, 10.1, null);
+  return {
+    v: 1,
+    mode: "standard",
+    at,
+    hour,
+    link,
+    linkMbps: link === "cable" ? 1000 : 866.7,
+    wifiSignal: link === "wifi" ? -61 : null,
+    server: "M-Lab",
+    site: "SEA",
+    dnsMs: 8.7,
+    connectMs: 12.3,
+    idle: null,
+    minRttMs: minRtt,
+    lagDown: lag,
+    lagUp: null,
+    sqmHint: lag >= 50,
+    down1,
+    down6: null,
+    up: upT,
+    bytesTotal: down1.bytes + upT.bytes,
+    secondsTotal: 21.4,
+    cutShort: null,
+  };
+}
 
-function result(at: number, hour: number, link: "cable" | "wifi", down: number, up: number, idle: number, lag: number): Whole {
+/** A whole Cloudflare run, as saved before Cloudflare was removed (2026-12-02): idle pings, then 1, 6 and 4 connections. */
+type OldWhole = SpeedResult & { down6: Throughput; up: Throughput };
+
+function cloudflare(at: number, hour: number, link: "cable" | "wifi", down: number, up: number, idle: number, lag: number): OldWhole {
   const idleStats = ping(idle, 1.2);
   const down6 = throughput(6, down, 8.1, ping(idle + lag, 6.5, 32), link === "cable" ? 12 : 0);
   const upT = throughput(4, up, 7.6, ping(idle + lag * 0.66, 5.2, 30));
@@ -114,17 +144,26 @@ function result(at: number, hour: number, link: "cable" | "wifi", down: number, 
   };
 }
 
-/** The mockup's run: 912 down, 38.4 up, 11 ms idle, +80 ms busy-line lag. */
-export const SPEED_RESULT: SpeedResult = result(NOW - 2 * 60, 14, "cable", 912, 38.4, 11, 80);
+/** The mockup's run: 912 down, 38.4 up, a 10.4 ms lowest round trip, +80 ms busy-line lag. */
+export const SPEED_RESULT: SpeedResult = mlab(NOW - 2 * 60, 14, "cable", 912, 38.4, 10.4, 80);
 
+/** Results saved before Cloudflare was removed: still listed, by their 6-connection download. */
+const OLD_RUNS: SpeedHistory["runs"] = [
+  { id: 3, result: cloudflare(NOW - 4 * D + 6 * H, 20, "cable", 655, 38.0, 12, 86) },
+  { id: 2, result: cloudflare(NOW - 4 * D - 3 * H, 9, "wifi", 330, 30.5, 17, 128) },
+  { id: 1, result: cloudflare(NOW - 5 * D, 11, "cable", 918, 38.4, 11, 81) },
+];
+
+/** Six M-Lab runs (the patterns come from these alone, as in the app), then three older Cloudflare ones. */
 export const SPEED_HISTORY: SpeedHistory = {
   runs: [
     { id: 9, result: SPEED_RESULT },
-    { id: 8, result: result(NOW - 1 * D + 7 * H, 21, "cable", 640, 37.9, 12, 92) },
-    { id: 7, result: result(NOW - 1 * D - 2 * H, 10, "wifi", 318, 31.2, 16, 138) },
-    { id: 6, result: result(NOW - 2 * D + 6 * H, 20, "cable", 650, 38.1, 12, 88) },
-    { id: 5, result: result(NOW - 2 * D - 3 * H, 9, "wifi", 324, 30.8, 17, 131) },
-    { id: 4, result: result(NOW - 3 * D, 11, "cable", 922, 38.6, 11, 79) },
+    { id: 8, result: mlab(NOW - 1 * D + 7 * H, 21, "cable", 640, 37.9, 11.2, 92) },
+    { id: 7, result: mlab(NOW - 1 * D - 2 * H, 10, "wifi", 318, 31.2, 15.1, 138) },
+    { id: 6, result: mlab(NOW - 2 * D + 6 * H, 20, "cable", 650, 38.1, 11.6, 88) },
+    { id: 5, result: mlab(NOW - 2 * D - 3 * H, 9, "wifi", 324, 30.8, 16.2, 131) },
+    { id: 4, result: mlab(NOW - 3 * D, 11, "cable", 922, 38.6, 10.8, 79) },
+    ...OLD_RUNS,
   ],
   patterns: [
     { kind: "evening", text: "Evenings run about 30% slower on this line (645 vs 917 Mbps in the daytime)." },
@@ -134,7 +173,6 @@ export const SPEED_HISTORY: SpeedHistory = {
 };
 
 export const SPEED_PREFLIGHT: SpeedPreflight = {
-  server: "cloudflare",
   mlabConsent: false,
   link: { kind: "cable", adapter: "Ethernet controller (2.5 GbE)", alias: "Ethernet", downMbps: 1000, upMbps: 1000, mtu: 1500, wifiSignal: null },
   metered: false,
@@ -144,36 +182,31 @@ export const SPEED_PREFLIGHT: SpeedPreflight = {
   whyNot: null,
   suggested: "standard",
   modes: [
-    { mode: "standard", bytes: 1_250_000_000 },
+    { mode: "standard", bytes: null },
     { mode: "light", bytes: 145_000_000 },
   ],
 };
 
 const LIVE_SAMPLES = samples(905, 4.6);
 
-/** Mid-way through the download on 6 connections. */
+/** Mid-way through M-Lab's download (one connection). */
 export const SPEED_RUNNING: SpeedStatus = {
   state: "running",
   id: 10,
   mode: "standard",
-  server: "cloudflare",
-  phase: "down6",
-  progress: 46.5,
+  phase: "down1",
+  progress: 27.3,
   phaseS: 4.6,
   mbps: 905.2,
-  lanes: [151.2, 149.8, 152.6, 150.1, 148.9, 152.6],
+  lanes: [905.2],
   samples: LIVE_SAMPLES,
   warmupS: 2,
-  idlePings: [11.2, 10.8, 11.6, 10.9, 12.1, 11.0, 10.7, 11.3, 11.9, 10.6, 11.1, 11.4, 10.9, 12.4, 11.0, 10.8, 11.2, 11.7, 10.9, 11.1],
-  pingCount: 20,
-  idleMs: 11.1,
   loadedPings: [64.2, 78.9, 88.1, 90.4, 91.7, 89.8, 92.3, 90.9, 93.1, 91.2, 90.4, 92.8, 89.9, 91.6, 90.7, 92.2, 91.4, 90.1],
-  bytesUsed: 812_000_000,
-  bytesPlanned: 1_250_000_000,
+  bytesUsed: 452_000_000,
+  bytesPlanned: null,
   link: "cable",
   site: "SEA",
-  down1Mbps: 310.1,
-  down6Mbps: null,
+  down1Mbps: null,
 };
 
 /**
@@ -191,7 +224,7 @@ export function simSpeed(tick: number): SpeedStatus {
     return Math.round(ramp * rise * dip + wobble * 4);
   });
   const mbps = n ? v.slice(-10).reduce((a, b) => a + b, 0) / Math.min(10, n) : 0;
-  return { ...(SPEED_RUNNING as Extract<SpeedStatus, { state: "running" }>), phase: "down6", phaseS: n / 10, samples: v, mbps: Math.round(mbps), progress: 35 + (30 * n) / 120 };
+  return { ...(SPEED_RUNNING as Extract<SpeedStatus, { state: "running" }>), phase: "down1", phaseS: n / 10, samples: v, mbps: Math.round(mbps), progress: 10 + (45 * n) / 120 };
 }
 
 export const SPEED_DONE: SpeedStatus = { state: "done", id: 9, runId: 9, result: SPEED_RESULT };
@@ -199,8 +232,7 @@ export const SPEED_DONE: SpeedStatus = { state: "done", id: 9, runId: 9, result:
 export const SPEED_STOPPED: SpeedStatus = {
   state: "stopped",
   id: 10,
-  why: "Cloudflare's test server said FX asked too often (code 429), so the test stopped. Nothing was saved. Try again later.",
-  refusedBy: "cloudflare",
+  why: "M-Lab said FX asked too often (code 429), so the test stopped. Nothing was saved. Try again later.",
 };
 
 export const CONNECTION: Connection = {
@@ -239,23 +271,16 @@ export const CONNECTION_TIMES: ConnectionTimes = {
 
 // ---------- variants, so every way a result can read shows up somewhere ----------
 
-const rough = result(NOW - 40 * 60, 21, "wifi", 186, 22.5, 24, 392);
-/** Wi-Fi in the evening: a varied download, loaded pings that ran out at 3 s ("3 s or more"). */
+const rough = mlab(NOW - 40 * 60, 21, "wifi", 186, 22.5, 24, 392);
+/** Wi-Fi in the evening: a varied download that ran to the time limit, other programs' traffic, a lot of lag. */
 export const SPEED_RESULT_ROUGH: SpeedResult = {
   ...rough,
   wifiSignal: -71,
-  down6: {
-    ...rough.down6,
-    steady: false,
-    spreadPct: 14.2,
-    ended: "time",
-    otherMbps: 3.4,
-    loaded: { ...rough.down6.loaded!, p95: 3000, p99: 3000, max: 3000 },
-  },
+  down1: { ...rough.down1, steady: false, spreadPct: 14.2, ended: "time", otherMbps: 3.4 },
 };
 
-const fast = result(NOW - 3 * H, 15, "cable", 1480, 410, 6, 9);
-/** Light mode on a fast line: its data ran out first ("at least"); little lag, so no SQM hint. */
+const fast = cloudflare(NOW - 3 * D - 6 * H, 15, "cable", 1480, 410, 6, 9);
+/** An old Cloudflare Light run on a fast line: its data ran out first ("at least"); little lag, so no SQM hint. */
 export const SPEED_RESULT_CAPPED: SpeedResult = {
   ...fast,
   mode: "light",
@@ -266,16 +291,14 @@ export const SPEED_RESULT_CAPPED: SpeedResult = {
   secondsTotal: 9.8,
 };
 
-const cut = result(NOW - 20 * 60, 19, "cable", 905, 38, 11, 74);
-/** The server refused the upload: the downloads are kept, the upload isn't measured. */
+const cut = mlab(NOW - 20 * 60, 19, "cable", 905, 38, 11, 74);
+/** M-Lab refused the upload: the download is kept, the upload isn't measured. */
 export const SPEED_RESULT_CUT: SpeedResult = {
   ...cut,
   up: null,
-  lagUp: null,
-  bytesTotal: cut.down1.bytes + cut.down6.bytes + 21_000_000,
-  secondsTotal: 22.6,
-  cutShort:
-    "Cloudflare's test server said FX asked too often (code 429), so the test stopped early. What was measured before that is kept. Try again later.",
+  bytesTotal: cut.down1.bytes + 21_000_000,
+  secondsTotal: 12.6,
+  cutShort: "M-Lab's test server turned an upload away (code 403), so the test stopped early. What was measured before that is kept. Try again later.",
 };
 
 export const SPEED_DONE_CUT: SpeedStatus = { state: "done", id: 12, runId: 12, result: SPEED_RESULT_CUT };
@@ -284,7 +307,8 @@ export const SPEED_DONE_ROUGH: SpeedStatus = { state: "done", id: 11, runId: 11,
 export const SPEED_HISTORY_EMPTY: SpeedHistory = { runs: [], patterns: [], keep: 50 };
 export const SPEED_HISTORY_ROUGH: SpeedHistory = { ...SPEED_HISTORY, runs: [{ id: 11, result: SPEED_RESULT_ROUGH }, ...SPEED_HISTORY.runs] };
 export const SPEED_HISTORY_CUT: SpeedHistory = { ...SPEED_HISTORY, runs: [{ id: 12, result: SPEED_RESULT_CUT }, ...SPEED_HISTORY.runs] };
-export const SPEED_HISTORY_CAPPED: SpeedHistory = { ...SPEED_HISTORY, runs: [{ id: 10, result: SPEED_RESULT_CAPPED }, ...SPEED_HISTORY.runs] };
+/** The last result is an old Cloudflare one, saved before Cloudflare was removed; too few runs for a pattern. */
+export const SPEED_HISTORY_OLD: SpeedHistory = { runs: [{ id: 10, result: SPEED_RESULT_CAPPED }, ...OLD_RUNS], patterns: [], keep: 50 };
 
 /** Windows says the connection is metered: Light comes first. */
 export const SPEED_PREFLIGHT_METERED: SpeedPreflight = { ...SPEED_PREFLIGHT, metered: true, suggested: "light" };
@@ -292,7 +316,7 @@ export const SPEED_PREFLIGHT_COOLDOWN: SpeedPreflight = {
   ...SPEED_PREFLIGHT,
   cooldownS: 42,
   canStart: false,
-  whyNot: "You can run another test on this server in 42 seconds, so it isn't asked too often.",
+  whyNot: "You can run another test in 42 seconds, so the test server isn't asked too often.",
 };
 export const SPEED_PREFLIGHT_GAME: SpeedPreflight = {
   ...SPEED_PREFLIGHT,
@@ -328,47 +352,6 @@ export const CONNECTION_TIMES_CGNAT: ConnectionTimes = {
     { ttl: 4, kind: "internet", ms: 14.6 },
   ],
   cgnat: true,
-};
-
-/** An M-Lab run: one connection each way, no ping step (the lowest round trip stands in). */
-const mlabDown = throughput(1, 684, 10.2, ping(41, 5.8, 38));
-const mlabUp = throughput(1, 37.6, 10.1, null);
-export const SPEED_RESULT_MLAB: SpeedResult = {
-  v: 1,
-  mode: "standard",
-  at: NOW - 25 * 60,
-  hour: 14,
-  link: "cable",
-  linkMbps: 1000,
-  wifiSignal: null,
-  server: "M-Lab",
-  site: "SEA",
-  dnsMs: 8.7,
-  connectMs: 12.3,
-  idle: null,
-  minRttMs: 10.4,
-  lagDown: 30.6,
-  lagUp: null,
-  sqmHint: false,
-  down1: mlabDown,
-  down6: null,
-  up: mlabUp,
-  bytesTotal: mlabDown.bytes + mlabUp.bytes,
-  secondsTotal: 21.4,
-  cutShort: null,
-};
-export const SPEED_HISTORY_MLAB: SpeedHistory = {
-  ...SPEED_HISTORY_CAPPED,
-  runs: [{ id: 13, result: SPEED_RESULT_MLAB }, ...SPEED_HISTORY_CAPPED.runs],
-};
-/** M-Lab picked, its question not answered yet; Standard is bounded by time, not data. */
-export const SPEED_PREFLIGHT_MLAB_GAME: SpeedPreflight = {
-  ...SPEED_PREFLIGHT_GAME,
-  server: "mlab",
-  modes: [
-    { mode: "standard", bytes: null },
-    { mode: "light", bytes: 145_000_000 },
-  ],
 };
 
 /** Command name -> fixture answer, ready to merge into the gallery's responses. */

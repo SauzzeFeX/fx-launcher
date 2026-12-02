@@ -322,11 +322,17 @@ pub fn parse_trace(text: &str) -> Trace {
         match line.split_once('=') {
             Some(("ip", v)) => t.ip = v.trim().parse().ok(),
             Some(("loc", v)) => t.country = country(v),
-            Some(("colo", v)) => t.site = crate::modules::speedtest::server::site_code(v),
+            Some(("colo", v)) => t.site = site_code(v),
             _ => {}
         }
     }
     t
+}
+
+/// A site code: three capital letters (an airport code), or nothing.
+pub fn site_code(v: &str) -> Option<String> {
+    let v = v.trim();
+    (v.len() == 3 && v.bytes().all(|b| b.is_ascii_uppercase())).then(|| v.to_string())
 }
 
 fn country(v: &str) -> Option<String> {
@@ -407,7 +413,7 @@ pub async fn public() -> Result<Public, &'static str> {
         out.asn = m.asn.filter(|a| *a > 0);
         out.city = clean(m.city);
         out.country = m.country.as_deref().and_then(country).or(out.country);
-        out.site = m.colo.and_then(|c| c.iata).as_deref().and_then(crate::modules::speedtest::server::site_code).or(out.site);
+        out.site = m.colo.and_then(|c| c.iata).as_deref().and_then(site_code).or(out.site);
     }
     if out.ipv4.is_none() && out.ipv6.is_none() && !out.full {
         return Err(NO);
@@ -616,6 +622,13 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn site_codes() {
+        assert_eq!(site_code("TST"), Some("TST".into()));
+        assert_eq!(site_code(" iad"), None);
+        assert_eq!(site_code("LONDON"), None);
     }
 
     #[test]

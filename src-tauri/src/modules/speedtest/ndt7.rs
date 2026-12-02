@@ -27,8 +27,7 @@ use tokio_tungstenite::tungstenite::{Bytes, Error as WsError, Message};
 use tokio_tungstenite::WebSocketStream;
 
 use super::run::{noise, Dir, Refusal, Req, Stop, BROKE, NO_NET};
-use super::server::site_code;
-use super::ServerKind;
+use crate::netinfo::site_code;
 
 pub const LOCATE: &str = "https://locate.measurementlab.net/v2/nearest/ndt/ndt7";
 const PROTOCOL: &str = "net.measurementlab.ndt.v7";
@@ -45,7 +44,7 @@ const MAX_MSG: usize = 1 << 20;
 /// The server may send messages up to 16 MB (2^24 bytes).
 const MAX_IN: usize = 1 << 24;
 
-pub const BUSY: &str = "M-Lab has no free test server right now. Nothing was saved. Try again later, or use Cloudflare.";
+pub const BUSY: &str = "M-Lab has no free test server right now. Nothing was saved. Try again later.";
 pub const NO_SERVER: &str = "FX couldn't get a test server from M-Lab. Nothing was saved. Try again in a few minutes.";
 pub const DOWN: &str = "M-Lab's nearby test servers didn't answer. Nothing was saved. Try again in a few minutes.";
 
@@ -135,7 +134,7 @@ pub async fn locate(l: &Locate) -> Result<Vec<Target>, Stop> {
         .map_err(|_| Stop::Failed(NO_NET))?;
     let resp = c.get(&l.url).send().await.map_err(|e| Stop::Failed(if e.is_connect() || e.is_timeout() { NO_NET } else { NO_SERVER }))?;
     // 403 or 429 (M-Lab's daily limit): a refusal, never retried.
-    if let Some(r) = Refusal::of(resp.status(), resp.headers(), Req::Locate, ServerKind::Mlab) {
+    if let Some(r) = Refusal::of(resp.status(), resp.headers(), Req::Locate) {
         return Err(Stop::Refused(r));
     }
     match resp.status().as_u16() {
@@ -216,7 +215,7 @@ pub async fn open(url: &str, lane: Arc<AtomicU64>, dir: Dir) -> Result<Ws, Stop>
         .send();
     let resp = timeout(HANDSHAKE, send).await.map_err(fail)?.map_err(fail)?;
     let on = if dir == Dir::Down { Req::Download } else { Req::Upload };
-    if let Some(r) = Refusal::of(resp.status(), resp.headers(), on, ServerKind::Mlab) {
+    if let Some(r) = Refusal::of(resp.status(), resp.headers(), on) {
         return Err(Stop::Refused(r));
     }
     let h = resp.headers();

@@ -326,7 +326,7 @@ function useLiveDraw(shown: number[], on: boolean): { upTo: number; top: number 
 /**
  * One phase's 100 ms samples over time: the faded band at the left is the
  * warm-up FX doesn't count, the lit band the steady ±5% window when there is
- * one. With `pings`, the idle pings as dots instead.
+ * one.
  */
 export function Graph({
   samples,
@@ -335,7 +335,6 @@ export function Graph({
   tone,
   band,
   live,
-  pings,
   title,
   note,
 }: {
@@ -346,7 +345,6 @@ export function Graph({
   /** The counted span (seconds into the phase) and its mean, when it was steady. */
   band: { mid: number; fromS: number; toS: number; label: string } | null;
   live: boolean;
-  pings?: number[] | null;
   title: string;
   note: string;
 }) {
@@ -355,17 +353,16 @@ export function Graph({
   const c = TONE[tone];
   const W = 600;
   const H = 200;
-  const pingView = pings != null;
   const shown = smooth(samples);
-  const drawing = useLiveDraw(shown, live && motion && !pingView);
+  const drawing = useLiveDraw(shown, live && motion);
   // Before the first live frame the eased top is still 0: use the plain one.
-  const top = pingView ? Math.max(1, ...pings) * 1.4 : drawing && drawing.top > 0 ? drawing.top : Math.max(1, band?.mid ?? 0, ...shown) * 1.25;
+  const top = drawing && drawing.top > 0 ? drawing.top : Math.max(1, band?.mid ?? 0, ...shown) * 1.25;
   const y = (v: number) => H - (Math.min(v, top) / top) * (H - 16);
   const x = (i: number) => (Math.min((i + 1) / 10, spanS) / spanS) * W;
   const pts = shown.map((v, i) => [x(i), y(v)] as const);
   const { d: line, end: last } = curve(pts, H, drawing?.upTo);
   const area = line && last && last[0] > pts[0][0] ? `${line} L ${last[0].toFixed(1)} ${H} L ${pts[0][0].toFixed(1)} ${H} Z` : "";
-  const warmW = pingView ? 0 : (Math.min(warmupS, spanS) / spanS) * W;
+  const warmW = (Math.min(warmupS, spanS) / spanS) * W;
   const bandTop = band ? y(band.mid * 1.05) : 0;
   const bandBottom = band ? y(band.mid * 0.95) : 0;
   return (
@@ -401,10 +398,10 @@ export function Graph({
               opacity={0.16}
             />
           )}
-          {!pingView && area && <path d={area} fill={c.glow} opacity={0.22} />}
+          {area && <path d={area} fill={c.glow} opacity={0.22} />}
           {/* The glow is a wider faint stroke under the line, not a filter, so redrawing it every frame stays cheap. */}
-          {!pingView && line && <path d={line} fill="none" stroke={c.glow} strokeWidth={7} strokeOpacity={0.35} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
-          {!pingView && line && (
+          {line && <path d={line} fill="none" stroke={c.glow} strokeWidth={7} strokeOpacity={0.35} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+          {line && (
             <path data-graph-line d={line} fill="none" stroke={c.base} strokeWidth={2.2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           )}
         </svg>
@@ -414,23 +411,14 @@ export function Graph({
             {band.label}
           </span>
         )}
-        {pingView &&
-          pings.map((v, i) => (
-            <span
-              key={i}
-              aria-hidden="true"
-              className="absolute -mt-1 -ml-1 size-2 rounded-full"
-              style={{ left: `${3 + (i / Math.max(1, pings.length - 1, 19)) * 94}%`, top: `${(y(v) / H) * 100}%`, background: c.base, boxShadow: `0 0 8px ${c.glow}` }}
-            />
-          ))}
-        {live && last && !pingView && (
+        {live && last && (
           <span data-graph-head aria-hidden="true" className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2" style={{ left: `${(last[0] / W) * 100}%`, top: `${(last[1] / H) * 100}%` }}>
             <span className="absolute inset-0 rounded-full" style={{ background: c.base }} />
             {motion && <span className="absolute inset-0 animate-ping rounded-full border" style={{ borderColor: c.base }} />}
           </span>
         )}
         <span data-graph-scale className="absolute right-2.5 bottom-2 font-mono text-[10px] text-zinc-400">
-          {pingView ? `0–${Math.round(top)} ms` : `0–${Math.round(top).toLocaleString("en-US")} Mbps · ${spanS} s`}
+          {`0–${Math.round(top).toLocaleString("en-US")} Mbps · ${spanS} s`}
         </span>
       </div>
     </div>

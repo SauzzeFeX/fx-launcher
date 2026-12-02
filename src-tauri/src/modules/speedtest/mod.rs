@@ -1,7 +1,9 @@
-//! PC Health > Network: the internet speed test. `run` does the measuring,
-//! `math` the sums, `server` knows Cloudflare's addresses and headers,
-//! `ndt7` speaks M-Lab's test (the other server), `link` reads Windows'
-//! counters, and `cmds` holds the Tauri commands.
+//! PC Health > Network: the internet speed test, on M-Lab's servers. `run`
+//! does the measuring, `math` the sums, `ndt7` speaks M-Lab's test, `link`
+//! reads Windows' counters, and `cmds` holds the Tauri commands.
+//!
+//! Cloudflare's test server was the first one; it turned FX away (403) and
+//! was removed. Results saved from it still read back and show.
 //!
 //! A stored result keeps the numbers, the link kind (cable, Wi-Fi, VPN or
 //! other), the Wi-Fi signal and the server's site code. Never the IP
@@ -12,7 +14,6 @@ pub mod link;
 pub mod math;
 pub mod ndt7;
 pub mod run;
-pub mod server;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -27,43 +28,25 @@ use run::Plan;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
-    /// About 2 GB at most.
+    /// About 10 s each way; only time bounds it.
     Standard,
     /// About 150 MB at most, for metered or slow lines.
     Light,
 }
 
-/// Which test server a run uses. The user picks; the pick is remembered.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ServerKind {
-    #[default]
-    Cloudflare,
-    /// M-Lab's ndt7 test: one connection each way, about 10 s each. M-Lab
-    /// publishes each test's IP address and time, so it needs the user's consent.
-    Mlab,
-}
-
-impl ServerKind {
-    pub fn name(self) -> &'static str {
-        match self {
-            ServerKind::Cloudflare => "Cloudflare",
-            ServerKind::Mlab => "M-Lab",
-        }
-    }
-}
+/// The test server's name, as stored with each result. M-Lab's ndt7 test:
+/// one connection each way, about 10 s each. M-Lab publishes each test's IP
+/// address and time, so it needs the user's consent.
+pub const SERVER_NAME: &str = "M-Lab";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Phase {
     /// Looking up the server, timing a connect.
     Prepare,
-    Ping,
     /// Download on 1 connection.
     Down1,
-    /// Download on 6 connections (Cloudflare only).
-    Down6,
-    /// Upload on 4 connections (Cloudflare) or 1 (M-Lab).
+    /// Upload on 1 connection.
     Up,
 }
 
@@ -73,7 +56,6 @@ pub enum Phase {
 pub struct Live {
     pub id: u64,
     pub mode: Mode,
-    pub server: ServerKind,
     pub phase: Phase,
     /// The whole run, 0 to 100.
     pub progress: f64,
@@ -87,30 +69,23 @@ pub struct Live {
     pub samples: Vec<f64>,
     /// The first this many seconds of a phase aren't counted.
     pub warmup_s: f64,
-    /// Idle pings so far, ms, of `ping_count` (0 on M-Lab, which has no ping phase).
-    pub idle_pings: Vec<f64>,
-    pub ping_count: u32,
-    /// Idle ping (median) once known, ms.
-    pub idle_ms: Option<f64>,
-    /// Pings while this phase's data moves, ms. On M-Lab, the server's own round-trip readings.
+    /// The server's own round-trip readings while this phase's data moves, ms (download only).
     pub loaded_pings: Vec<f64>,
     pub bytes_used: u64,
-    /// The most this run can use; None when only time bounds it (M-Lab Standard).
+    /// The most this run can use; None when only time bounds it (Standard).
     pub bytes_planned: Option<u64>,
     pub link: Option<LinkKind>,
     /// The server's site code, a three-letter airport code, once known.
     pub site: Option<String>,
-    /// Phases already finished.
+    /// The download's result, once it's done.
     pub down1_mbps: Option<f64>,
-    pub down6_mbps: Option<f64>,
 }
 
 impl Live {
-    pub fn new(id: u64, mode: Mode, server: ServerKind, plan: Plan, link: Option<LinkKind>) -> Live {
+    pub fn new(id: u64, mode: Mode, plan: Plan, link: Option<LinkKind>) -> Live {
         Live {
             id,
             mode,
-            server,
             phase: Phase::Prepare,
             progress: 0.0,
             phase_s: 0.0,
@@ -118,16 +93,12 @@ impl Live {
             lanes: Vec::new(),
             samples: Vec::new(),
             warmup_s: plan.rule.warmup,
-            idle_pings: Vec::new(),
-            ping_count: plan.pings as u32,
-            idle_ms: None,
             loaded_pings: Vec::new(),
             bytes_used: 0,
             bytes_planned: plan.bytes(),
             link,
             site: None,
             down1_mbps: None,
-            down6_mbps: None,
         }
     }
 }
@@ -185,27 +156,29 @@ pub struct SpeedResult {
     pub link_mbps: Option<f64>,
     /// dBm, on Wi-Fi.
     pub wifi_signal: Option<i32>,
-    /// "Cloudflare" or "M-Lab"
+    /// "M-Lab"; older results "Cloudflare".
     pub server: String,
     pub site: Option<String>,
     /// One DNS question to the first DNS server Windows uses, ms.
     pub dns_ms: Option<f64>,
     /// A plain TCP connect to the test server, ms.
     pub connect_ms: Option<f64>,
-    /// Idle pings; None on M-Lab, which has no ping phase.
+    /// Idle pings; Cloudflare's results only (M-Lab has no ping phase).
     pub idle: Option<PingStats>,
-    /// The lowest round trip M-Lab's server saw during the download, ms. None on Cloudflare.
+    /// The lowest round trip M-Lab's server saw during the download, ms. None in Cloudflare's results.
     #[serde(default)]
     pub min_rtt_ms: Option<f64>,
-    /// Extra ping while downloading (Cloudflare: 6 connections) / uploading, ms
-    /// (medians). On M-Lab, the download's round trips over its lowest; no upload lag.
+    /// Extra ping while downloading / uploading, ms (medians). On M-Lab, the
+    /// download's round trips over its lowest; no upload lag. (Cloudflare's
+    /// results: its own pings, during the 6-connection download.)
     pub lag_down: Option<f64>,
     pub lag_up: Option<f64>,
     /// The busy-line lag is high enough that a router's SQM / Smart Queue setting would help.
     pub sqm_hint: bool,
     pub down1: Throughput,
-    /// None when the server refused this part, or an earlier one.
+    /// Cloudflare's results only: the download on 6 connections.
     pub down6: Option<Throughput>,
+    /// None when the server refused it.
     pub up: Option<Throughput>,
     pub bytes_total: u64,
     pub seconds_total: f64,
@@ -222,8 +195,7 @@ pub enum Status {
     /// `run_id` is None when saving failed; the result still shows.
     Done { id: u64, run_id: Option<i64>, result: Box<SpeedResult> },
     /// Stopped, refused or failed; nothing was saved. `why` is ready to show.
-    /// `refused_by`: the server that turned the test away, so the page can offer the other one.
-    Stopped { id: u64, why: String, refused_by: Option<ServerKind> },
+    Stopped { id: u64, why: String },
 }
 
 /// Seconds between the end of one test and the start of the next.
@@ -233,19 +205,11 @@ struct Inner {
     next: u64,
     status: Status,
     stop: Option<Arc<AtomicBool>>,
-    /// Per server (Cloudflare, M-Lab): when its last test ended and how long
-    /// to wait after it. A run on one server doesn't clear the other's wait.
-    ended: [Option<(Instant, Duration)>; 2],
+    /// When the last test ended and how long to wait after it.
+    ended: Option<(Instant, Duration)>,
 }
 
-static STATE: Mutex<Inner> = Mutex::new(Inner { next: 1, status: Status::Idle, stop: None, ended: [None, None] });
-
-fn slot(server: ServerKind) -> usize {
-    match server {
-        ServerKind::Cloudflare => 0,
-        ServerKind::Mlab => 1,
-    }
-}
+static STATE: Mutex<Inner> = Mutex::new(Inner { next: 1, status: Status::Idle, stop: None, ended: None });
 
 fn state() -> std::sync::MutexGuard<'static, Inner> {
     STATE.lock().unwrap_or_else(|p| p.into_inner())
@@ -255,22 +219,22 @@ pub fn status() -> Status {
     state().status.clone()
 }
 
-/// Seconds until another test may start on `server`.
-pub fn cooldown_left(server: ServerKind) -> u32 {
-    match state().ended[slot(server)] {
+/// Seconds until another test may start.
+pub fn cooldown_left() -> u32 {
+    match state().ended {
         Some((e, wait)) => wait.saturating_sub(e.elapsed()).as_secs_f64().ceil() as u32,
         None => 0,
     }
 }
 
 /// Marks a new run as started; returns its id and its stop flag.
-fn begin(mode: Mode, server: ServerKind, plan: Plan, link: Option<LinkKind>) -> (u64, Arc<AtomicBool>) {
+fn begin(mode: Mode, plan: Plan, link: Option<LinkKind>) -> (u64, Arc<AtomicBool>) {
     let mut s = state();
     let id = s.next;
     s.next += 1;
     let stop = Arc::new(AtomicBool::new(false));
     s.stop = Some(stop.clone());
-    s.status = Status::Running(Box::new(Live::new(id, mode, server, plan, link)));
+    s.status = Status::Running(Box::new(Live::new(id, mode, plan, link)));
     (id, stop)
 }
 
@@ -283,11 +247,11 @@ fn progress(live: &Live) {
 }
 
 /// `wait`: at least COOLDOWN; longer when the server asked for it.
-fn end(status: Status, server: ServerKind, wait: Duration) {
+fn end(status: Status, wait: Duration) {
     let mut s = state();
     s.status = status;
     s.stop = None;
-    s.ended[slot(server)] = Some((Instant::now(), wait.max(COOLDOWN)));
+    s.ended = Some((Instant::now(), wait.max(COOLDOWN)));
 }
 
 /// Presses Stop on the running test, if any.
@@ -330,13 +294,14 @@ pub fn runs(db: &crate::db::Db) -> anyhow::Result<Vec<Run>> {
 pub fn history(db: &crate::db::Db) -> anyhow::Result<History> {
     let runs = runs(db)?;
     // Patterns compare like with like: only runs on the newest run's server.
-    // Cloudflare's main download is on 6 connections; M-Lab's is its only one.
+    // Older results are Cloudflare's, whose main download is on 6 connections;
+    // M-Lab's is its only one.
     let newest = runs.first().map(|r| r.result.server.clone());
     let past: Vec<Past> = runs
         .iter()
         .filter(|r| Some(&r.result.server) == newest.as_ref())
         .map(|r| {
-            let down = if r.result.server == ServerKind::Mlab.name() { Some(r.result.down1.mbps) } else { r.result.down6.as_ref().map(|t| t.mbps) };
+            let down = if r.result.server == SERVER_NAME { Some(r.result.down1.mbps) } else { r.result.down6.as_ref().map(|t| t.mbps) };
             Past { link: r.result.link.as_str().into(), hour: Some(r.result.hour), down, lag: r.result.lag_down }
         })
         .collect();
@@ -354,12 +319,12 @@ mod tests {
 
     // The only test that touches the run state.
     #[test]
-    fn each_server_keeps_its_own_wait() {
-        end(Status::Idle, ServerKind::Mlab, Duration::from_secs(600));
-        end(Status::Idle, ServerKind::Cloudflare, Duration::ZERO);
-        assert!(cooldown_left(ServerKind::Mlab) > 590, "a Cloudflare run leaves M-Lab's wait, Retry-After and all, alone");
-        let cf = cooldown_left(ServerKind::Cloudflare);
-        assert!(cf > 50 && cf <= 60, "never shorter than the cool-down: {cf}");
+    fn the_wait_is_the_cooldown_or_what_the_server_asked() {
+        end(Status::Idle, Duration::ZERO);
+        let w = cooldown_left();
+        assert!(w > 50 && w <= 60, "never shorter than the cool-down: {w}");
+        end(Status::Idle, Duration::from_secs(600));
+        assert!(cooldown_left() > 590, "a refusal's Retry-After is kept");
     }
 
     fn throughput(mbps: f64) -> Throughput {
@@ -387,6 +352,7 @@ mod tests {
         }
     }
 
+    /// A result as Cloudflare's test saved them, before it was removed.
     pub fn result(link: LinkKind, hour: u8, down: f64, lag: f64) -> SpeedResult {
         SpeedResult {
             v: 1,
@@ -439,7 +405,7 @@ mod tests {
         }
         let mlab = |h: u8, d: f64| {
             let mut r = result(LinkKind::Cable, h, d, 5.0);
-            r.server = ServerKind::Mlab.name().into();
+            r.server = SERVER_NAME.into();
             (r.idle, r.min_rtt_ms, r.down6) = (None, Some(9.0), None);
             r.down1 = throughput(d);
             r
@@ -474,15 +440,15 @@ mod tests {
 
     #[test]
     fn status_is_tagged_for_the_page() {
-        let s = serde_json::to_value(Status::Stopped { id: 3, why: "x".into(), refused_by: Some(ServerKind::Cloudflare) }).unwrap();
-        assert_eq!(s, serde_json::json!({"state": "stopped", "id": 3, "why": "x", "refusedBy": "cloudflare"}));
-        let l = Live::new(4, Mode::Light, ServerKind::Cloudflare, Plan::of(Mode::Light, ServerKind::Cloudflare), Some(LinkKind::Wifi));
+        let s = serde_json::to_value(Status::Stopped { id: 3, why: "x".into() }).unwrap();
+        assert_eq!(s, serde_json::json!({"state": "stopped", "id": 3, "why": "x"}));
+        let l = Live::new(4, Mode::Light, Plan::of(Mode::Light), Some(LinkKind::Wifi));
         let s = serde_json::to_value(Status::Running(Box::new(l))).unwrap();
-        assert_eq!((&s["state"], &s["server"]), (&serde_json::json!("running"), &serde_json::json!("cloudflare")));
+        assert_eq!((&s["state"], &s["phase"], &s["link"]), (&serde_json::json!("running"), &serde_json::json!("prepare"), &serde_json::json!("wifi")));
         assert_eq!(s["bytesPlanned"], 145_000_000);
-        let l = Live::new(4, Mode::Standard, ServerKind::Mlab, Plan::of(Mode::Standard, ServerKind::Mlab), None);
+        let l = Live::new(4, Mode::Standard, Plan::of(Mode::Standard), None);
         let s = serde_json::to_value(Status::Running(Box::new(l))).unwrap();
-        assert_eq!((&s["server"], &s["bytesPlanned"], &s["pingCount"]), (&serde_json::json!("mlab"), &serde_json::Value::Null, &serde_json::json!(0)));
+        assert_eq!(s["bytesPlanned"], serde_json::Value::Null, "only time bounds Standard");
         let d = serde_json::to_value(Status::Done { id: 1, run_id: Some(9), result: Box::new(result(LinkKind::Cable, 1, 1.0, 1.0)) }).unwrap();
         assert_eq!((d["state"].as_str(), d["runId"].as_i64()), (Some("done"), Some(9)));
     }

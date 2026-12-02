@@ -4,13 +4,11 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type SpeedMode = "standard" | "light";
-/** cloudflare: HTTP, up to 6 connections. mlab: M-Lab's ndt7, one connection each way, about 10 s each;
- *  M-Lab publishes each test's IP address and time, so it needs the user's consent first. */
-export type SpeedServer = "cloudflare" | "mlab";
 export type LinkKind = "cable" | "wifi" | "vpn" | "other";
-/** prepare: looking up and connecting; down1 / down6: download on 1 / 6 connections; up: upload on 4
- *  (on M-Lab: ping and down6 never come; up is on 1). */
-export type SpeedPhase = "prepare" | "ping" | "down1" | "down6" | "up";
+/** The test runs on M-Lab's servers (ndt7: one connection each way, about 10 s each). M-Lab publishes
+ *  each test's IP address and time, so it needs the user's consent first.
+ *  prepare: looking up and connecting; down1: the download; up: the upload. */
+export type SpeedPhase = "prepare" | "down1" | "up";
 /** stable: three 1 s windows agreed; time: the 12 s limit; cap: the mode's data ran out ("at least"). */
 export type SpeedEnded = "stable" | "time" | "cap";
 
@@ -90,24 +88,26 @@ export interface SpeedResult {
   link: LinkKind;
   linkMbps: number | null;
   wifiSignal: number | null;
-  /** "Cloudflare" or "M-Lab" */
+  /** "M-Lab"; results saved before Cloudflare was removed (2026-12-02) say "Cloudflare". */
   server: string;
   /** The server's three-letter site code. */
   site: string | null;
   dnsMs: number | null;
   connectMs: number | null;
-  /** null on M-Lab, which has no ping phase: see minRttMs. */
+  /** Cloudflare's results only; M-Lab has no ping phase: see minRttMs. */
   idle: PingStats | null;
   /** M-Lab only: the lowest round trip the server measured, ms. */
   minRttMs: number | null;
-  /** Busy-line lag: extra ping (medians) while downloading on 6 connections / uploading. */
+  /** Busy-line lag while downloading: on M-Lab, the download's round trips over its lowest. */
   lagDown: number | null;
+  /** Cloudflare's results only. */
   lagUp: number | null;
   /** Lag high enough that the SQM / Smart Queue hint shows. */
   sqmHint: boolean;
   down1: Throughput;
-  /** null when the server refused this part, or an earlier one. */
+  /** Cloudflare's results only: the download on 6 connections. */
   down6: Throughput | null;
+  /** null when the server refused the upload. */
   up: Throughput | null;
   bytesTotal: number;
   secondsTotal: number;
@@ -119,7 +119,6 @@ export interface SpeedResult {
 export interface SpeedLive {
   id: number;
   mode: SpeedMode;
-  server: SpeedServer;
   phase: SpeedPhase;
   /** The whole run, 0-100. */
   progress: number;
@@ -132,18 +131,14 @@ export interface SpeedLive {
   samples: number[];
   /** The first this many seconds of a phase aren't counted. */
   warmupS: number;
-  idlePings: number[];
-  pingCount: number;
-  idleMs: number | null;
-  /** Pings while this phase's data moves. */
+  /** The server's round trips while this phase's data moves (download only). */
   loadedPings: number[];
   bytesUsed: number;
-  /** null when only time bounds the run (M-Lab Standard). */
+  /** null when only time bounds the run (Standard). */
   bytesPlanned: number | null;
   link: LinkKind | null;
   site: string | null;
   down1Mbps: number | null;
-  down6Mbps: number | null;
 }
 
 /** Where the test stands; also the `speed-progress` event. */
@@ -153,17 +148,9 @@ export type SpeedStatus =
   /** runId is null when saving failed; the result still shows. */
   | { state: "done"; id: number; runId: number | null; result: SpeedResult }
   /** Stopped, refused or failed; nothing was saved. `why` is ready to show. */
-  /** refusedBy: the server that turned the test away, so the page can offer the other one. */
-  | {
-      state: "stopped";
-      id: number;
-      why: string;
-      refusedBy: SpeedServer | null;
-    };
+  | { state: "stopped"; id: number; why: string };
 
 export interface SpeedPreflight {
-  /** The server the rest is for: the one asked about, else the one picked last. */
-  server: SpeedServer;
   /** The user agreed that M-Lab publishes each test's IP address and time. */
   mlabConsent: boolean;
   /** null: no route to the internet. */
@@ -171,14 +158,14 @@ export interface SpeedPreflight {
   /** Windows' metered setting; null when it doesn't say. */
   metered: boolean | null;
   gameRunning: boolean;
-  /** Seconds until another test may start on this server. */
+  /** Seconds until another test may start. */
   cooldownS: number;
   canStart: boolean;
   /** Ready to show when canStart is false. */
   whyNot: string | null;
   /** Light on a metered connection. */
   suggested: SpeedMode;
-  /** The most each mode uses on this server, bytes; null when only time bounds it. */
+  /** The most each mode uses, bytes; null when only time bounds it. */
   modes: { mode: SpeedMode; bytes: number | null }[];
 }
 
@@ -241,10 +228,9 @@ export interface ConnectionTimes {
 export const SPEED_PROGRESS_EVENT = "speed-progress";
 
 export const speedApi = {
-  /** For `server`, which is then remembered; without it, for the server picked last. */
-  preflight: (server?: SpeedServer) => invoke<SpeedPreflight>("speed_preflight", { server: server ?? null }),
+  preflight: () => invoke<SpeedPreflight>("speed_preflight"),
   /** Resolves with the run's id; progress and the end come as `speed-progress` events. */
-  start: (mode: SpeedMode, server: SpeedServer) => invoke<number>("speed_start", { mode, server }),
+  start: (mode: SpeedMode) => invoke<number>("speed_start", { mode }),
   /** Records the answer to M-Lab's one-time question about publishing the IP address and time. */
   mlabConsent: (yes: boolean) => invoke<void>("speed_mlab_consent", { yes }),
   /** Opens M-Lab's privacy policy in the browser. */

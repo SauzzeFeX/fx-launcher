@@ -200,17 +200,6 @@ impl PingStats {
     }
 }
 
-/// Time to first byte minus the time the server says it spent: the ping.
-/// Never below zero (the server reports whole milliseconds).
-pub fn ping_ms(ttfb_ms: f64, server_ms: f64) -> f64 {
-    (ttfb_ms - server_ms).max(0.0)
-}
-
-/// The extra ping while the line is busy, ms, from the medians.
-pub fn busy_lag(idle: &PingStats, loaded: &PingStats) -> f64 {
-    (loaded.p50 - idle.p50).max(0.0)
-}
-
 /// Busy-line lag from which the SQM / Smart Queue hint shows (first guess:
 /// about where calls and games start to feel it).
 pub const SQM_FROM_MS: f64 = 50.0;
@@ -234,19 +223,6 @@ pub fn other_mbps(if_bytes: u64, counted: u64, seconds: f64, test_mbps: f64) -> 
     }
 }
 
-/// Splits what's left of a phase's data cap into request sizes: a fair part
-/// for each of `conns` connections, never more than `max_chunk` (the server
-/// refuses large requests), never less than 64 KB unless that's all that's
-/// left. 0 when the cap is used up.
-pub fn next_chunk(left: u64, conns: u64, max_chunk: u64) -> u64 {
-    const MIN: u64 = 64 * 1024;
-    if left == 0 {
-        return 0;
-    }
-    let fair = left.div_ceil(2 * conns.max(1));
-    fair.clamp(MIN.min(left), max_chunk.max(1)).min(left)
-}
-
 // ---------- history ----------
 
 /// The parts of a stored run that History's patterns look at.
@@ -255,7 +231,7 @@ pub struct Past {
     pub link: String,
     /// Local hour, 0-23.
     pub hour: Option<u8>,
-    /// Download on 6 connections, Mbps.
+    /// The download, Mbps (from a Cloudflare result: on 6 connections).
     pub down: Option<f64>,
     /// Busy-line lag while downloading, ms.
     pub lag: Option<f64>,
@@ -418,11 +394,6 @@ mod tests {
         assert!(close(s.jitter, (2.0 + 1.0 + 4.0) / 3.0, 1e-9));
         assert!(close(s.p50, 11.5, 1e-9));
         assert_eq!(PingStats::of(&[]), None);
-        assert!((ping_ms(32.6, 25.0) - 7.6).abs() < 1e-9);
-        assert_eq!(ping_ms(3.0, 4.0), 0.0);
-        let idle = PingStats::of(&[11.0]).unwrap();
-        assert_eq!(busy_lag(&idle, &PingStats::of(&[91.0]).unwrap()), 80.0);
-        assert_eq!(busy_lag(&idle, &PingStats::of(&[9.0]).unwrap()), 0.0);
     }
 
     #[test]
@@ -435,24 +406,6 @@ mod tests {
         assert!(close(other_mbps((counted as f64 * 1.045 + extra) as u64, counted, 5.0, 900.0), 60.0, 0.1));
         assert_eq!(other_mbps(10, 100, 5.0, 10.0), 0.0, "counters can lag behind");
         assert_eq!(other_mbps(10, 0, 0.0, 10.0), 0.0);
-    }
-
-    #[test]
-    fn chunks_share_the_cap_and_stay_under_the_server_limit() {
-        const MB: u64 = 1_000_000;
-        assert_eq!(next_chunk(0, 6, 50 * MB), 0);
-        assert_eq!(next_chunk(1_200 * MB, 6, 50 * MB), 50 * MB);
-        assert_eq!(next_chunk(70 * MB, 6, 50 * MB), 70 * MB / 12 + 1);
-        assert_eq!(next_chunk(100_000, 6, 50 * MB), 65_536, "64 KB at the least");
-        assert_eq!(next_chunk(1_000, 6, 50 * MB), 1_000, "the last bit");
-        // Taking chunks until the cap is gone never goes over it.
-        let mut left = 150 * MB;
-        let mut taken = 0;
-        while let n @ 1.. = next_chunk(left, 4, 50 * MB) {
-            left -= n;
-            taken += n;
-        }
-        assert_eq!(taken, 150 * MB);
     }
 
     fn past(link: &str, hour: u8, down: f64, lag: f64) -> Past {
