@@ -90,6 +90,7 @@ const matrix = [
   ["healthy-speed-details", "state=healthy&view=optimizer&tab=network&expand=Details%20and%20raw", ...ONE],
   ["history-speed-test", "state=history&view=optimizer&tab=network&scroll=speed-test", ...ONE],
   ["live-speed-test", "state=live&view=optimizer&tab=network&scroll=speed-test", ...ONE],
+  ["live-speed-details", "state=live&view=optimizer&tab=network&expand=Details%20and%20raw", ...ONE],
   ["worse-speed-test", "state=worse&view=optimizer&tab=network&scroll=speed-test", ...ONE],
   ["errors-speed-test", "state=errors&view=optimizer&tab=network&scroll=speed-test", ...ONE],
   ["healthy-your-connection", "state=healthy&view=optimizer&tab=network&expand=Show%20my%20public,Measure%20router&scroll=your-connection", ...ONE],

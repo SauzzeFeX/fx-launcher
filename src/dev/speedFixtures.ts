@@ -101,6 +101,7 @@ function result(at: number, hour: number, link: "cable" | "wifi", down: number, 
     dnsMs: 9.1,
     connectMs: 11.4,
     idle: idleStats,
+    minRttMs: null,
     lagDown: lag,
     lagUp: Math.round(lag * 0.66 * 10) / 10,
     sqmHint: lag >= 50,
@@ -133,6 +134,8 @@ export const SPEED_HISTORY: SpeedHistory = {
 };
 
 export const SPEED_PREFLIGHT: SpeedPreflight = {
+  server: "cloudflare",
+  mlabConsent: false,
   link: { kind: "cable", adapter: "Ethernet controller (2.5 GbE)", alias: "Ethernet", downMbps: 1000, upMbps: 1000, mtu: 1500, wifiSignal: null },
   metered: false,
   gameRunning: false,
@@ -153,6 +156,7 @@ export const SPEED_RUNNING: SpeedStatus = {
   state: "running",
   id: 10,
   mode: "standard",
+  server: "cloudflare",
   phase: "down6",
   progress: 46.5,
   phaseS: 4.6,
@@ -192,7 +196,12 @@ export function simSpeed(tick: number): SpeedStatus {
 
 export const SPEED_DONE: SpeedStatus = { state: "done", id: 9, runId: 9, result: SPEED_RESULT };
 
-export const SPEED_STOPPED: SpeedStatus = { state: "stopped", id: 10, why: "Cloudflare's test server said FX asked too often (code 429), so the test stopped. Nothing was saved. Try again later." };
+export const SPEED_STOPPED: SpeedStatus = {
+  state: "stopped",
+  id: 10,
+  why: "Cloudflare's test server said FX asked too often (code 429), so the test stopped. Nothing was saved. Try again later.",
+  refusedBy: "cloudflare",
+};
 
 export const CONNECTION: Connection = {
   link: SPEED_PREFLIGHT.link,
@@ -283,7 +292,7 @@ export const SPEED_PREFLIGHT_COOLDOWN: SpeedPreflight = {
   ...SPEED_PREFLIGHT,
   cooldownS: 42,
   canStart: false,
-  whyNot: "You can run another test in 42 seconds, so the test server isn't asked too often.",
+  whyNot: "You can run another test on this server in 42 seconds, so it isn't asked too often.",
 };
 export const SPEED_PREFLIGHT_GAME: SpeedPreflight = {
   ...SPEED_PREFLIGHT,
@@ -319,6 +328,47 @@ export const CONNECTION_TIMES_CGNAT: ConnectionTimes = {
     { ttl: 4, kind: "internet", ms: 14.6 },
   ],
   cgnat: true,
+};
+
+/** An M-Lab run: one connection each way, no ping step (the lowest round trip stands in). */
+const mlabDown = throughput(1, 684, 10.2, ping(41, 5.8, 38));
+const mlabUp = throughput(1, 37.6, 10.1, null);
+export const SPEED_RESULT_MLAB: SpeedResult = {
+  v: 1,
+  mode: "standard",
+  at: NOW - 25 * 60,
+  hour: 14,
+  link: "cable",
+  linkMbps: 1000,
+  wifiSignal: null,
+  server: "M-Lab",
+  site: "SEA",
+  dnsMs: 8.7,
+  connectMs: 12.3,
+  idle: null,
+  minRttMs: 10.4,
+  lagDown: 30.6,
+  lagUp: null,
+  sqmHint: false,
+  down1: mlabDown,
+  down6: null,
+  up: mlabUp,
+  bytesTotal: mlabDown.bytes + mlabUp.bytes,
+  secondsTotal: 21.4,
+  cutShort: null,
+};
+export const SPEED_HISTORY_MLAB: SpeedHistory = {
+  ...SPEED_HISTORY_CAPPED,
+  runs: [{ id: 13, result: SPEED_RESULT_MLAB }, ...SPEED_HISTORY_CAPPED.runs],
+};
+/** M-Lab picked, its question not answered yet; Standard is bounded by time, not data. */
+export const SPEED_PREFLIGHT_MLAB_GAME: SpeedPreflight = {
+  ...SPEED_PREFLIGHT_GAME,
+  server: "mlab",
+  modes: [
+    { mode: "standard", bytes: null },
+    { mode: "light", bytes: 145_000_000 },
+  ],
 };
 
 /** Command name -> fixture answer, ready to merge into the gallery's responses. */

@@ -47,14 +47,14 @@ import {
   PUBLIC_INFO_PARTIAL,
   SPEED_DONE_ROUGH,
   SPEED_FIXTURES,
-  SPEED_HISTORY_CAPPED,
   SPEED_DONE_CUT,
   SPEED_HISTORY_CUT,
   SPEED_HISTORY_EMPTY,
+  SPEED_HISTORY_MLAB,
   SPEED_HISTORY_ROUGH,
   SPEED_PREFLIGHT_COOLDOWN,
-  SPEED_PREFLIGHT_GAME,
   SPEED_PREFLIGHT_METERED,
+  SPEED_PREFLIGHT_MLAB_GAME,
   SPEED_RUNNING,
   SPEED_STOPPED,
 } from "./speedFixtures";
@@ -121,6 +121,8 @@ export interface Responses {
   speed_history: SpeedHistory;
   speed_start: number;
   speed_stop: null;
+  speed_mlab_consent: null;
+  speed_mlab_privacy: null;
   speed_delete: null;
   speed_export: string | null;
   connection_info: SpeedConnection;
@@ -935,6 +937,8 @@ const BASE: Responses = {
   ...SPEED_FIXTURES,
   speed_start: 12,
   speed_stop: null,
+  speed_mlab_consent: null,
+  speed_mlab_privacy: null,
   speed_delete: null,
   speed_export: "fx-speed-test.json",
 };
@@ -1042,8 +1046,8 @@ for (const [state, patch] of Object.entries(SPACE_STATES) as [GalleryState, (f: 
 }
 
 // Speed test UI, per state: empty = idle on a metered line with no history; healthy = a test just done;
-// learning = running; history = cut short by the server (what was measured kept), in the cooldown; live = blocked by a game, a capped
-// result last; worse = a rough Wi-Fi result (CGNAT, partial public info); errors = the reads fail after a run the server refused.
+// learning = running; history = cut short by the server (what was measured kept), in the cooldown; live = M-Lab picked but blocked by a game, an M-Lab
+// result last (a capped one before it); worse = a rough Wi-Fi result (CGNAT, partial public info); errors = the reads fail after a run the server refused.
 const SPEED_STATES: Partial<Record<GalleryState, (f: Fixture) => void>> = {
   empty: (f) => {
     f.responses.speed_status = { state: "idle" };
@@ -1060,8 +1064,8 @@ const SPEED_STATES: Partial<Record<GalleryState, (f: Fixture) => void>> = {
   },
   live: (f) => {
     f.responses.speed_status = { state: "idle" };
-    f.responses.speed_preflight = SPEED_PREFLIGHT_GAME;
-    f.responses.speed_history = SPEED_HISTORY_CAPPED;
+    f.responses.speed_preflight = SPEED_PREFLIGHT_MLAB_GAME;
+    f.responses.speed_history = SPEED_HISTORY_MLAB;
   },
   worse: (f) => {
     f.responses.speed_status = SPEED_DONE_ROUGH;

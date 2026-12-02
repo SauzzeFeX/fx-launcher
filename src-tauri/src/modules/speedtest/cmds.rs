@@ -135,6 +135,13 @@ pub fn speed_mlab_consent(state: State<'_, AppState>, yes: bool) -> CmdResult<()
     state.db.set_setting(MLAB_CONSENT, if yes { "1" } else { "0" }).map_err(|e| e.to_string())
 }
 
+/// Opens M-Lab's privacy policy in the browser, for the consent question.
+/// The address is fixed here; the page can't pass one.
+#[tauri::command]
+pub fn speed_mlab_privacy() -> CmdResult<()> {
+    crate::win::shell_open("https://www.measurementlab.net/privacy/", None, None).map_err(|e| e.to_string())
+}
+
 fn halt(app: &AppHandle) -> Option<&'static str> {
     if perfcheck::is_active() {
         return Some(HALT_CHECK);

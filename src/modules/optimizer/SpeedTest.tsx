@@ -13,6 +13,7 @@ import {
   type SpeedPhase,
   type SpeedPreflight,
   type SpeedResult,
+  type SpeedServer,
   type SpeedStatus,
   type Throughput,
 } from "../../lib/speedApi";
@@ -24,6 +25,7 @@ import {
   connectionsVerdict,
   downloadTime,
   headline,
+  isMlab,
   lagVerdict,
   linkSpeed,
   linkVerdict,
@@ -37,6 +39,7 @@ import {
   recentMedian,
   speedWords,
   steadiness,
+  stoppedEarly,
 } from "./speedText";
 
 const HEADING = `px-1 ${EYEBROW}`;
@@ -50,12 +53,21 @@ const PHASE_WORDS: Record<SpeedPhase, string> = {
   up: "Uploading on 4 connections…",
 };
 const ORDER: SpeedPhase[] = ["prepare", "ping", "down1", "down6", "up"];
-const STEPS: { phase: SpeedPhase; label: string }[] = [
-  { phase: "ping", label: "Idle ping" },
-  { phase: "down1", label: "Download · 1" },
-  { phase: "down6", label: "Download · 6" },
-  { phase: "up", label: "Upload · 4" },
-];
+const STEPS: Record<SpeedServer, { phase: SpeedPhase; label: string }[]> = {
+  cloudflare: [
+    { phase: "ping", label: "Idle ping" },
+    { phase: "down1", label: "Download · 1" },
+    { phase: "down6", label: "Download · 6" },
+    { phase: "up", label: "Upload · 4" },
+  ],
+  // M-Lab's ndt7: one connection each way, no ping step.
+  mlab: [
+    { phase: "down1", label: "Download · 1" },
+    { phase: "up", label: "Upload · 1" },
+  ],
+};
+const SERVER_NAME: Record<SpeedServer, string> = { cloudflare: "Cloudflare", mlab: "M-Lab" };
+const OTHER: Record<SpeedServer, SpeedServer> = { cloudflare: "mlab", mlab: "cloudflare" };
 const ENDED = { stable: "steady for 3 s", time: "12 s limit", cap: "data limit" } as const;
 /** A phase runs at most 12 s (run.rs). */
 const PHASE_S = 12;
@@ -79,15 +91,20 @@ export default function SpeedTest() {
   const [starting, setStarting] = useState(false);
   // Set once from the backend's suggestion (Light on metered), then the user's.
   const [mode, setMode] = useState<SpeedMode | null>(null);
+  // The user's pick, shown at once; the backend remembers it (preflight with a server).
+  const [pickedServer, setPickedServer] = useState<SpeedServer | null>(null);
+  // M-Lab's one-time question is on show.
+  const [asking, setAsking] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [heardDone, setHeardDone] = useState(false);
 
   // Polls can overlap: only the newest answer counts.
   const preSeq = useRef(0);
-  const loadPre = useCallback(() => {
+  // With a server: the user just picked it, and the backend remembers it.
+  const loadPre = useCallback((server?: SpeedServer) => {
     const seq = ++preSeq.current;
     speedApi
-      .preflight()
+      .preflight(server)
       .then((p) => {
         if (seq !== preSeq.current) return;
         setPre(p);
@@ -162,18 +179,41 @@ export default function SpeedTest() {
   }, [running, cooling, loadPre]);
 
   const chosen: SpeedMode = mode ?? pre?.suggested ?? "standard";
-  const start = async () => {
+  const server: SpeedServer = pickedServer ?? pre?.server ?? "cloudflare";
+  const pickServer = (s: SpeedServer) => {
+    setPickedServer(s);
+    setAsking(false);
     setStartErr(null);
+    loadPre(s);
+  };
+  // `agreed`: the user just answered M-Lab's question.
+  const start = async (agreed = false) => {
+    setStartErr(null);
+    if (server === "mlab" && !pre?.mlabConsent && !agreed) {
+      setAsking(true);
+      return;
+    }
+    setAsking(false);
     setStarting(true);
     setSelected(null);
     try {
-      await speedApi.start(chosen);
+      await speedApi.start(chosen, server);
     } catch (e) {
       setStartErr(errorText(e));
       loadPre();
     } finally {
       setStarting(false);
     }
+  };
+  const agree = async () => {
+    try {
+      await speedApi.mlabConsent(true);
+    } catch (e) {
+      setStartErr(errorText(e));
+      return;
+    }
+    setPre((p) => (p ? { ...p, mlabConsent: true } : p));
+    await start(true);
   };
   const stop = () => {
     speedApi.stop().catch((e) => setStartErr(errorText(e)));
@@ -232,14 +272,24 @@ export default function SpeedTest() {
           ? null
           : (pre.whyNot ?? "Can't start right now. Try again in a moment.");
   const again = shown != null || (history?.runs.length ?? 0) > 0;
+  // One server turned the test away (or cut it short): offer the other one.
+  const turnedAway: SpeedServer | null =
+    status.state === "stopped"
+      ? status.refusedBy
+      : doneFresh && done?.result.cutShort
+        ? isMlab(done.result)
+          ? "mlab"
+          : "cloudflare"
+        : null;
+  const offer = turnedAway && turnedAway === server ? OTHER[turnedAway] : null;
 
   return (
     <>
       <section data-find="speed-test" className="grid scroll-mt-4 gap-3">
         <h2 className={HEADING}>Speed test</h2>
         <p className="-mt-1 px-1 text-small text-zinc-500">
-          Optional. Measures your download and upload speed and how much ping rises while the line is busy, against Cloudflare's test server. It runs only when you
-          click Start, never on its own.
+          Optional. Measures your download and upload speed and how much ping rises while the line is busy, against Cloudflare's or M-Lab's test server (pick
+          below). It runs only when you click Start, never on its own.
         </p>
 
         <TestDial status={status} shown={running ? null : shown} fresh={doneFresh && shown?.result === done?.result}>
@@ -260,12 +310,14 @@ export default function SpeedTest() {
                   <span className="block h-full rounded-full transition-[width] duration-300" style={{ width: `${status.progress}%`, background: TONE.down.base }} />
                 </span>
                 <span className="font-mono text-cap text-zinc-400">
-                  {bytes(status.bytesUsed)} of up to {bytes(status.bytesPlanned)} used{status.site ? ` · Cloudflare ${status.site}` : ""}
+                  {bytes(status.bytesUsed)}
+                  {status.bytesPlanned != null ? ` of up to ${bytes(status.bytesPlanned)}` : ""} used · {SERVER_NAME[status.server]}
+                  {status.site ? ` ${status.site}` : ""}
                 </span>
               </>
             ) : (
               <>
-                <span className="text-body text-zinc-200">{modeLine(pre, chosen)}</span>
+                <span className="text-body text-zinc-200">{modeLine(pre, chosen, server)}</span>
                 {whyNot && <span className="text-small text-zinc-400">{whyNot}</span>}
               </>
             )}
@@ -275,13 +327,15 @@ export default function SpeedTest() {
               <Square size={13} /> Stop
             </button>
           ) : (
-            <button className="btn btn-primary" onClick={start} disabled={whyNot != null}>
+            <button className="btn btn-primary" onClick={() => start()} disabled={whyNot != null}>
               {starting ? <Loader2 size={15} className="animate-spin" /> : again ? <RotateCcw size={15} /> : <Gauge size={15} />}
               {again ? "Run again" : "Start"}
             </button>
           )}
         </TestDial>
 
+        {asking && !running && <MlabConsent onAgree={agree} onCancel={() => setAsking(false)} onError={setStartErr} />}
+        {!running && pre && <ServerPicker server={server} onChange={pickServer} />}
         {!running && pre && pre.modes.length > 1 && <ModePicker pre={pre} mode={chosen} onChange={setMode} />}
         {preErr && <LoadError what="the speed test" error={preErr} />}
         {startErr && (
@@ -290,6 +344,13 @@ export default function SpeedTest() {
           </p>
         )}
         {status.state === "stopped" && <p className="px-1 text-body text-amber-300">{status.why}</p>}
+        {offer && !running && (
+          <div className="px-1">
+            <button className="btn !py-1 text-small" onClick={() => pickServer(offer)}>
+              Use {SERVER_NAME[offer]} instead
+            </button>
+          </div>
+        )}
 
         {status.state === "running" ? <Live live={status} /> : shown && <Results shown={shown} onDelete={remove} />}
       </section>
@@ -301,10 +362,110 @@ export default function SpeedTest() {
   );
 }
 
-function modeLine(pre: SpeedPreflight | null, mode: SpeedMode): string {
-  const most = pre?.modes.find((m) => m.mode === mode)?.bytes;
-  const name = mode === "light" ? "Light" : "Standard";
+function modeLine(pre: SpeedPreflight | null, mode: SpeedMode, server: SpeedServer): string {
+  // The modes' sizes are for pre.server; right after a pick they may be the other server's.
+  const most = pre?.server === server ? pre.modes.find((m) => m.mode === mode)?.bytes : null;
+  const name = `${SERVER_NAME[server]} · ${mode === "light" ? "Light" : "Standard"}`;
   return most ? `${name}: uses up to ${bytes(most)} of data. Takes under a minute.` : `${name}. Takes under a minute.`;
+}
+
+/** Which test server; the backend remembers the pick. */
+function ServerPicker({
+  server,
+  onChange,
+}: {
+  server: SpeedServer;
+  onChange: (s: SpeedServer) => void;
+}) {
+  const options: { s: SpeedServer; sub: string }[] = [
+    {
+      s: "cloudflare",
+      sub: "One connection, then six at once, with ping. Measures the whole line.",
+    },
+    {
+      s: "mlab",
+      sub: "Open measurement project. One connection each way. Publishes each test's IP address and time.",
+    },
+  ];
+  return (
+    <div className="grid gap-1.5">
+      <span className="px-1 text-small text-zinc-500">Test server</span>
+      <div
+        role="radiogroup"
+        aria-label="Test server"
+        className="grid grid-cols-2 gap-2"
+      >
+        {options.map(({ s, sub }) => {
+          const on = s === server;
+          return (
+            <button
+              key={s}
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(s)}
+              className={`grid gap-0.5 rounded-xl px-4 py-2.5 text-left inner-line transition-colors ${on ? "bg-accent-400/10 ring-1 ring-accent-400/40" : "bg-white/[0.03] hover:bg-white/[0.05]"}`}
+            >
+              <span
+                className={`text-body font-medium ${on ? "text-zinc-50" : "text-zinc-300"}`}
+              >
+                {SERVER_NAME[s]}
+              </span>
+              <span className="text-small text-zinc-400">{sub}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Asked once, before the first M-Lab test. */
+function MlabConsent({
+  onAgree,
+  onCancel,
+  onError,
+}: {
+  onAgree: () => void;
+  onCancel: () => void;
+  onError: (e: string) => void;
+}) {
+  const policy = () => {
+    speedApi.mlabPrivacy().catch((e) => onError(errorText(e)));
+  };
+  return (
+    <div
+      role="group"
+      aria-label="Before your first M-Lab test"
+      className={`grid gap-2 ring-1 ring-amber-300/30 ${CARD}`}
+    >
+      <span className="text-body font-medium text-zinc-100">
+        Before your first M-Lab test
+      </span>
+      <p className="text-small text-zinc-300">
+        M-Lab is an open measurement project. It publishes every test it runs as
+        open data that anyone can use, including your IP address and the time of
+        the test, and keeps it indefinitely. FX sends M-Lab nothing beyond the
+        test itself.
+      </p>
+      <p className="text-small text-zinc-400">
+        If you'd rather not, pick Cloudflare.{" "}
+        <button
+          className="text-accent-300 underline underline-offset-2 hover:text-accent-200"
+          onClick={policy}
+        >
+          Read M-Lab's privacy policy
+        </button>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-primary" onClick={onAgree}>
+          Agree and start
+        </button>
+        <button className="btn" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /** The dial, fed from the live test or the result on show. */
@@ -320,7 +481,19 @@ function TestDial({ status, shown, fresh, children }: { status: SpeedStatus; sho
         tone={up ? "up" : "down"}
         big={pinging ? (ping != null ? String(Math.round(ping)) : "–") : mbps(status.mbps)}
         unit={pinging ? "ms ping" : "Mbps"}
-        label={pinging ? "Idle ping" : up ? "Upload · 4 connections" : status.phase === "down1" ? "Download · 1 connection" : "Download · 6 connections"}
+        label={
+          pinging
+            ? status.server === "mlab"
+              ? "Finding the test server"
+              : "Idle ping"
+            : up
+              ? status.server === "mlab"
+                ? "Upload · 1 connection"
+                : "Upload · 4 connections"
+              : status.phase === "down1"
+                ? "Download · 1 connection"
+                : "Download · 6 connections"
+        }
         state="Testing"
         stateTone="live"
         live
@@ -350,7 +523,8 @@ function ModePicker({ pre, mode, onChange }: { pre: SpeedPreflight; mode: SpeedM
   // Light first on a metered connection.
   const modes = [...pre.modes].sort((a, b) => (pre.metered ? (a.mode === "light" ? -1 : b.mode === "light" ? 1 : 0) : 0));
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-1.5">
+      <span className="px-1 text-small text-zinc-500">Data</span>
       <div role="radiogroup" aria-label="How much data the test may use" className="grid grid-cols-2 gap-2">
         {modes.map((m) => {
           const on = m.mode === mode;
@@ -364,7 +538,11 @@ function ModePicker({ pre, mode, onChange }: { pre: SpeedPreflight; mode: SpeedM
             >
               <span className={`text-body font-medium ${on ? "text-zinc-50" : "text-zinc-300"}`}>{m.mode === "light" ? "Light" : "Standard"}</span>
               <span className="text-small text-zinc-400">
-                {m.mode === "light" ? `About ${bytes(m.bytes)}. For metered or capped plans; fast lines read "at least".` : `Up to ${bytes(m.bytes)}. The most accurate.`}
+                {m.mode === "light"
+                  ? `About ${m.bytes != null ? bytes(m.bytes) : "a little"}. For metered or capped plans; fast lines read "at least".`
+                  : m.bytes != null
+                    ? `Up to ${bytes(m.bytes)}. The most accurate.`
+                    : "About 10 s each way; the data depends on your speed. The most accurate."}
               </span>
             </button>
           );
@@ -382,6 +560,8 @@ function Live({ live }: { live: SpeedLive }) {
   const tone: Tone = live.phase === "up" ? "up" : "down";
   const lanesTop = Math.max(1, ...live.lanes);
   const busy = recentMedian(live.loadedPings);
+  const mlab = live.server === "mlab";
+  const steps = STEPS[live.server];
   const stepValue = (p: SpeedPhase): string | null => {
     if (p === "ping") return live.idleMs != null ? ms(live.idleMs) : null;
     if (p === "down1") return live.down1Mbps != null ? `${mbps(live.down1Mbps)} Mbps` : null;
@@ -390,8 +570,10 @@ function Live({ live }: { live: SpeedLive }) {
   };
   return (
     <div className="grid gap-3">
-      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {STEPS.map((s) => {
+      <ol
+        className={`grid grid-cols-2 gap-2 ${steps.length > 2 ? "sm:grid-cols-4" : ""}`}
+      >
+        {steps.map((s) => {
           const i = ORDER.indexOf(s.phase);
           const state = i < at ? "done" : i === at ? "now" : "later";
           const v = state === "now" && s.phase !== "ping" ? `${mbps(live.mbps)} Mbps` : stepValue(s.phase);
@@ -411,7 +593,7 @@ function Live({ live }: { live: SpeedLive }) {
         tone={tone}
         band={null}
         live
-        title={pinging ? "Idle ping" : STEPS.find((s) => s.phase === live.phase)?.label ?? ""}
+        title={pinging ? "Idle ping" : (steps.find((s) => s.phase === live.phase)?.label ?? "")}
         note={pinging ? `${live.idlePings.length} pings` : `${live.phaseS.toFixed(1)} s`}
       />
       {!pinging && (
@@ -429,9 +611,17 @@ function Live({ live }: { live: SpeedLive }) {
             ))}
           </div>
           <div className={`grid content-start gap-1 ${CARD}`}>
-            <span className={EYEBROW}>Ping while the line is busy</span>
-            <span className="text-lead text-zinc-100 tabular-nums">{busy != null ? loadedMs(busy) : "Measuring…"}</span>
-            <span className="text-small text-zinc-400">{live.idleMs != null ? `${ms(live.idleMs)} when the line was quiet.` : "Compared with the quiet line once both are in."}</span>
+            <span className={EYEBROW}>{mlab ? "Round trip while the line is busy" : "Ping while the line is busy"}</span>
+            <span className="text-lead text-zinc-100 tabular-nums">{busy != null ? loadedMs(busy) : mlab && live.phase === "up" ? "–" : "Measuring…"}</span>
+            <span className="text-small text-zinc-400">
+              {mlab
+                ? live.phase === "up"
+                  ? "M-Lab measures it during the download only."
+                  : "Measured by M-Lab's server during the download."
+                : live.idleMs != null
+                  ? `${ms(live.idleMs)} when the line was quiet.`
+                  : "Compared with the quiet line once both are in."}
+            </span>
           </div>
         </div>
       )}
@@ -453,17 +643,25 @@ function Results({ shown, onDelete }: { shown: Shown; onDelete: (id: number) => 
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-1">
         <span className={EYEBROW}>Results</span>
         <span className="text-small text-zinc-500">
-          {shown.label} · {LINK_WORD[r.link]} · {r.mode === "light" ? "Light" : "Standard"}
+          {shown.label} · {r.server} · {LINK_WORD[r.link]} · {r.mode === "light" ? "Light" : "Standard"}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <Stat label="Download" value={speedWords(down)} sub={`${mbs(down.mbps)} MB/s · ${r.down6 ? steadiness(down) : "1 connection only"}`} />
+        <Stat
+          label="Download"
+          value={speedWords(down)}
+          sub={`${mbs(down.mbps)} MB/s · ${r.down6 ? steadiness(down) : isMlab(r) ? `${steadiness(down)} · 1 connection` : "1 connection only"}`}
+        />
         {r.up ? (
           <Stat label="Upload" value={speedWords(r.up)} sub={`${mbs(r.up.mbps)} MB/s · ${steadiness(r.up)}`} />
         ) : (
           <Stat label="Upload" value="–" sub="Not measured: the test stopped early" />
         )}
-        <Stat label="Ping, quiet line" value={ms(r.idle.p50)} sub={`Jitter ${ms(r.idle.jitter)}`} />
+        {r.idle ? (
+          <Stat label="Ping, quiet line" value={ms(r.idle.p50)} sub={`Jitter ${ms(r.idle.jitter)}`} />
+        ) : (
+          <Stat label="Ping, lowest" value={r.minRttMs != null ? ms(r.minRttMs) : "–"} sub="The lowest round trip M-Lab's server saw" />
+        )}
         <Stat
           label="Busy-line lag"
           value={lagCard}
@@ -476,7 +674,7 @@ function Results({ shown, onDelete }: { shown: Shown; onDelete: (id: number) => 
         {r.cutShort && <li className="text-amber-200">{r.cutShort}</li>}
         <li>
           A 60 GB game: {downloadTime(60, down.mbps)}
-          {down.atLeast || !r.down6 ? " or less" : ""}.
+          {down.atLeast || stoppedEarly(r) ? " or less" : ""}.
         </li>
         <li>{connectionsVerdict(r)}</li>
         {lag && <li>{lag}</li>}
@@ -494,7 +692,11 @@ function Results({ shown, onDelete }: { shown: Shown; onDelete: (id: number) => 
         <Fact
           title="Data used"
           head={`${bytes(r.bytesTotal)} in ${Math.round(r.secondsTotal)} s`}
-          sub={`Server: ${r.server}${r.site ? `, site ${r.site}` : ""}. FX keeps the site code, not your address.`}
+          sub={
+            isMlab(r)
+              ? `Server: M-Lab${r.site ? `, site ${r.site}` : ""}. M-Lab publishes your IP address and the test time; FX keeps only the site code.`
+              : `Server: ${r.server}${r.site ? `, site ${r.site}` : ""}. FX keeps the site code, not your address.`
+          }
         />
       </div>
 
@@ -535,15 +737,25 @@ function Fact({ title, head, sub }: { title: string; head: string; sub: string }
   );
 }
 
-const PHASES = [
+type PhaseKey = "down1" | "down6" | "up";
+const PHASES: { key: PhaseKey; label: string; tone: Tone }[] = [
   { key: "down1", label: "Download · 1", tone: "down" },
   { key: "down6", label: "Download · 6", tone: "down" },
   { key: "up", label: "Upload · 4", tone: "up" },
-] as const;
+];
+const MLAB_PHASES: typeof PHASES = [
+  { key: "down1", label: "Download · 1", tone: "down" },
+  { key: "up", label: "Upload · 1", tone: "up" },
+];
+
+/** The parts this result's server measures. */
+function phasesOf(r: SpeedResult): typeof PHASES {
+  return isMlab(r) ? MLAB_PHASES : PHASES;
+}
 
 function PhaseGraph({ r }: { r: SpeedResult }) {
-  const [phase, setPhase] = useState<(typeof PHASES)[number]["key"]>("down6");
-  const have = PHASES.filter((x) => r[x.key]);
+  const [phase, setPhase] = useState<PhaseKey>("down6");
+  const have = phasesOf(r).filter((x) => r[x.key]);
   const p = have.find((x) => x.key === phase) ?? have.find((x) => x.key === "down6") ?? have[0];
   const t: Throughput = r[p.key] ?? r.down1;
   const span = Math.max(1, Math.ceil(t.samples.length / 10));
@@ -583,6 +795,7 @@ function Details({ r }: { r: SpeedResult }) {
     ["Server", `${r.server}${r.site ? `, site ${r.site}` : ""}`],
     ["Name lookup (DNS)", r.dnsMs != null ? ms(r.dnsMs) : "Not measured"],
     ["Connecting", r.connectMs != null ? ms(r.connectMs) : "Not measured"],
+    ...(r.minRttMs != null ? [["Lowest round trip", ms(r.minRttMs)] as [string, string]] : []),
     ["Link", `${LINK_WORD[r.link]}${r.linkMbps ? ` at ${linkSpeed(r.linkMbps)}` : ""}`],
   ];
   if (r.wifiSignal != null) facts.push(["Wi-Fi signal", `${r.wifiSignal} dBm`]);
@@ -607,7 +820,7 @@ function Details({ r }: { r: SpeedResult }) {
               </tr>
             </thead>
             <tbody className="text-zinc-200 select-text">
-              {PHASES.map((p) => {
+              {phasesOf(r).map((p) => {
                 const t = r[p.key];
                 if (!t)
                   return (
@@ -677,13 +890,15 @@ function Details({ r }: { r: SpeedResult }) {
             </tbody>
           </table>
           <p className="pt-2 text-small text-zinc-500">
-            Times to Cloudflare's server, with its own processing time taken off. A ping that got no answer within 3 s counts as "3 s or more".
+            {isMlab(r)
+              ? "Round trips measured by M-Lab's server on the test connection during the download. M-Lab has no separate ping step."
+              : `Times to Cloudflare's server, with its own processing time taken off. A ping that got no answer within 3 s counts as "3 s or more".`}
           </p>
         </div>
 
         <div className={`grid gap-2 ${CARD}`}>
           <span className={EYEBROW}>Each second, Mbps</span>
-          {PHASES.map((p) => {
+          {phasesOf(r).map((p) => {
             const t = r[p.key];
             if (!t) return null;
             return (
@@ -790,25 +1005,28 @@ const History = memo(function History({
               <button
                 aria-pressed={selected === id}
                 onClick={() => onSelect(id)}
-                className={`grid flex-1 grid-cols-[minmax(5.5rem,auto)_4rem_1fr] items-center gap-x-3 gap-y-1 rounded-xl px-4 py-2 text-left text-small inner-line sm:grid-cols-[6.5rem_4rem_1fr_5.5rem_4.5rem_5.5rem] ${
+                className={`grid flex-1 grid-cols-[minmax(5.5rem,auto)_6.5rem_1fr] items-center gap-x-3 gap-y-1 rounded-xl px-4 py-2 text-left text-small inner-line sm:grid-cols-[6.5rem_6.5rem_1fr_5.5rem_4.5rem_5.5rem] ${
                   selected === id ? "bg-accent-400/10" : "bg-white/[0.03] hover:bg-white/[0.05]"
                 }`}
               >
                 <span className="text-zinc-200">{formatRelative(r.at)}</span>
-                <span className="text-zinc-400">{LINK_WORD[r.link]}</span>
+                <span className="text-zinc-400">
+                  {LINK_WORD[r.link]}
+                  {isMlab(r) ? " · M-Lab" : ""}
+                </span>
                 <span className="flex items-center gap-2">
                   <span className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.06] sm:block">
                     <span className="block h-full rounded-full" style={{ width: `${(headline(r).mbps / top) * 100}%`, background: TONE.down.base }} />
                   </span>
                   <span className="text-zinc-100 tabular-nums">
-                    {headline(r).atLeast || !r.down6 ? "≥ " : ""}
+                    {headline(r).atLeast || stoppedEarly(r) ? "≥ " : ""}
                     {mbps(headline(r).mbps)} down
                   </span>
                 </span>
                 <span className="hidden text-zinc-300 tabular-nums sm:block">
                   {r.up ? `${r.up.atLeast ? "≥ " : ""}${mbps(r.up.mbps)} up` : "– up"}
                 </span>
-                <span className="hidden text-zinc-300 tabular-nums sm:block">{ms(r.idle.p50)}</span>
+                <span className="hidden text-zinc-300 tabular-nums sm:block">{r.idle ? ms(r.idle.p50) : r.minRttMs != null ? ms(r.minRttMs) : "–"}</span>
                 <span className={`hidden tabular-nums sm:block ${r.sqmHint ? "text-amber-300" : "text-zinc-400"}`}>
                   {(headline(r).loaded?.p50 ?? 0) >= PING_FLOOR_MS ? "lag 3 s+" : r.lagDown != null ? `lag +${Math.max(0, Math.round(r.lagDown))}` : ""}
                 </span>

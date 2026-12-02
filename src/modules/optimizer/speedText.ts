@@ -65,15 +65,32 @@ export function downloadTime(gb: number, v: number): string {
   return rest === 0 ? `about ${h} h` : `about ${h} h ${rest} min`;
 }
 
-export const LINK_WORD: Record<LinkKind, string> = { cable: "Cable", wifi: "Wi-Fi", vpn: "VPN", other: "Other" };
+export const LINK_WORD: Record<LinkKind, string> = {
+  cable: "Cable",
+  wifi: "Wi-Fi",
+  vpn: "VPN",
+  other: "Other",
+};
 
-/** The download headline: the whole line, or one connection when the test stopped before that. */
+/** A result from M-Lab, which measures one connection each way and has no ping step. */
+export function isMlab(r: SpeedResult): boolean {
+  return r.server === "M-Lab";
+}
+
+/** The download headline: the whole line, or one connection when the test stopped before that (or on M-Lab). */
 export function headline(r: SpeedResult): Throughput {
   return r.down6 ?? r.down1;
 }
 
+/** A Cloudflare test that stopped before the whole line was measured, so the headline is a floor. */
+export function stoppedEarly(r: SpeedResult): boolean {
+  return !r.down6 && !isMlab(r);
+}
+
 /** One download against the whole line. */
 export function connectionsVerdict(r: SpeedResult): string {
+  if (isMlab(r))
+    return `One connection, which is what M-Lab measures, gets ${speedWords(r.down1)}. Launchers that download over several connections, like most game stores, may get more.`;
   if (!r.down6) return `One download gets ${speedWords(r.down1)}. The test stopped before it measured the whole line.`;
   const one = r.down1.mbps;
   const all = r.down6.mbps;
@@ -96,14 +113,24 @@ export function lagVerdict(r: SpeedResult): string | null {
 
 /** What the link between this PC and the router allows, and whether it was the cap. */
 export function linkVerdict(r: SpeedResult): { head: string; sub: string } | null {
-  if (r.link === "vpn") return { head: "Measured through a VPN.", sub: "The result is the VPN's speed, not your line's." };
-  if (r.linkMbps == null || r.linkMbps <= 0 || !r.down6) return null;
+  if (r.link === "vpn")
+    return {
+      head: "Measured through a VPN.",
+      sub: "The result is the VPN's speed, not your line's.",
+    };
+  // M-Lab's one connection says the link is the cap when it fills it, but not that the line is when it doesn't.
+  const whole = r.down6 ?? (isMlab(r) ? r.down1 : null);
+  if (r.linkMbps == null || r.linkMbps <= 0 || !whole) return null;
   const word = r.link === "wifi" ? "Wi-Fi" : r.link === "cable" ? "cable" : "network";
-  const pct = Math.round((r.down6.mbps / r.linkMbps) * 100);
+  const pct = Math.round((whole.mbps / r.linkMbps) * 100);
   if (pct >= 85) {
     const what = r.link === "wifi" ? "the Wi-Fi link" : r.link === "cable" ? "the cable or port" : "this link";
-    return { head: `Your ${word} link is ${linkSpeed(r.linkMbps)}: ${what} is the cap.`, sub: "A faster plan wouldn't show up until this link is faster." };
+    return {
+      head: `Your ${word} link is ${linkSpeed(r.linkMbps)}: ${what} is the cap.`,
+      sub: "A faster plan wouldn't show up until this link is faster.",
+    };
   }
+  if (!r.down6) return null;
   return {
     head: `${LINK_WORD[r.link]} at ${linkSpeed(r.linkMbps)}: the test reached ${pct}% of it.`,
     sub: r.link === "wifi" ? "Wi-Fi rarely gets near its link speed; a cable usually does better." : "The line, not this PC, sets the limit.",
@@ -113,14 +140,21 @@ export function linkVerdict(r: SpeedResult): { head: string; sub: string } | nul
 /** Other programs on this PC during the download. */
 export function otherVerdict(t: Throughput): { head: string; sub: string } {
   const sub = "Counted by Windows on this PC. FX can't see other devices on your network.";
-  if (t.otherMbps == null) return { head: "Other traffic wasn't counted.", sub: "Windows didn't report this adapter's totals." };
+  if (t.otherMbps == null)
+    return {
+      head: "Other traffic wasn't counted.",
+      sub: "Windows didn't report this adapter's totals.",
+    };
   if (t.otherMbps < 1) return { head: "No other traffic from this PC.", sub };
-  return { head: `Other programs used about ${mbps(t.otherMbps)} Mbps.`, sub: `${sub} Close them for a fairer result.` };
+  return {
+    head: `Other programs used about ${mbps(t.otherMbps)} Mbps.`,
+    sub: `${sub} Close them for a fairer result.`,
+  };
 }
 
 /** Ping table rows: [label, stats, loaded]. */
 export function pingRows(r: SpeedResult): [string, PingStats, boolean][] {
-  const rows: [string, PingStats, boolean][] = [["Idle", r.idle, false]];
+  const rows: [string, PingStats, boolean][] = r.idle ? [["Idle", r.idle, false]] : [];
   if (r.down1.loaded) rows.push(["Downloading, 1 connection", r.down1.loaded, true]);
   if (r.down6?.loaded) rows.push(["Downloading, 6 connections", r.down6.loaded, true]);
   if (r.up?.loaded) rows.push(["Uploading", r.up.loaded, true]);
