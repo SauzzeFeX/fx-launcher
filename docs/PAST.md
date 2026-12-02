@@ -2,6 +2,15 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## Speed test: Cloudflare removed, M-Lab only (2026-12-02)
+- **Why:** Cloudflare's test server refused every live run from FX (403), and getting past that would mean evading the refusal. The user wrote "if cloudfare will never work then remove it" (cut off; acted on as written).
+- **Engine:** `server.rs` (the Cloudflare HTTP test) deleted; `run.rs` runs M-Lab's ndt7 only (`Plan {rule, down1, up}`: Standard bounded by time, Light 100 MB down and 45 MB up). Idle pings, the 6-connection download, upload lag and the HTTP pinger are gone, with their tests. Refusals (403, 429) still stop the run, are never retried, and a Retry-After becomes the cooldown. `speed_preflight` and `speed_start` take no server; `speed_start` always checks M-Lab consent.
+- **Old results:** stored rows keep `server: "Cloudflare"`, `idle`, `lagUp` and `down6`; they still read, show (6-connection download, ping table), compare in history (by `down6`) and export.
+- **Interface:** no server picker or "Use M-Lab instead"; the intro, mode line, consent text and running line name M-Lab. Gallery fixtures default to M-Lab runs, with older Cloudflare rows in history and the "live" state showing an old Cloudflare result.
+- **Kept:** "Show my public address" still asks Cloudflare (`/cdn-cgi/trace`, `/meta`).
+- **Tests:** cargo test 378 passed, 21 ignored (new: locate error, upload refusal keeps the download, Stop, a game starting); clippy no new warnings; tsc, import audit and the gallery check pass.
+- **Review (independent subagent):** no regressions in reading old results, consent, cooldown, Stop or halt. Fixed: the graph's idle-ping dots (unreachable now) removed; the gallery history now has enough M-Lab runs for its pattern lines, since patterns compare only the newest run's server. Logged in CURRENT.md, not fixed: an upload refusal's Retry-After doesn't extend the cooldown (pre-existing); the orphan `speed:server` setting.
+
 ## Speed test: M-Lab as a second server (2026-12-02)
 - **Why:** Cloudflare's test server kept refusing FX (403 on the first download). The user chose "add M-Lab", then "Picker, remembered".
 - **Interface:** a "Test server" picker (Cloudflare or M-Lab) above the "Data" picker; the pick is stored as `speed:server` by `speed_preflight(server)`. Before the first M-Lab test a one-time panel says M-Lab publishes each test's IP address, date and time, kept indefinitely, with **Read M-Lab's privacy policy** (`speed_mlab_privacy`, fixed address) and **Agree and start** / **Cancel**; consent is `speed:mlab_consent`, and `speed_start` refuses M-Lab without it. A refusal (`refusedBy`) offers "Use <other server> instead", which only switches the pick.
