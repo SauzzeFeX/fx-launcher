@@ -160,6 +160,16 @@ The user approved every recommended default on 2026-12-01 and asked for all of i
 - PRIVACY.md gains rows for Cloudflare (speed test and connection info, only on click), each status source, and the Battle.net key; README gets a line per feature.
 - Hand checks owed afterwards: medium-integrity runs of the speed test, PC check and status (the agent shell is elevated); FX's byte count within about 5% of the interface delta; C: against a known disk tool; temp file gone after a kill; a WoW realm response with a real key.
 
+## Speed test: M-Lab as a second server: plan (proposed 2026-12-02, not approved)
+The user chose "add M-Lab" on 2026-12-02 after Cloudflare refused FX again (403 on the first download, even with the lighter plan). No code until the user approves this plan.
+- **Which server runs (the user decides; recommended: a remembered picker):** a Cloudflare / M-Lab choice beside the Standard / Light toggle, remembered. A Cloudflare refusal says so and offers "Use M-Lab instead". Other options: M-Lab only after a Cloudflare refusal (every run would hit Cloudflare first), or M-Lab as the default.
+- **Consent first:** before the first M-Lab test, a one-time note: "M-Lab publishes every test's IP address, date and time as open data, kept indefinitely." Test or Cancel. Nothing is sent to M-Lab, not even the server lookup, before Test. PRIVACY.md gets a row and README's known sites list gains M-Lab. M-Lab's acceptable use policy must be read before shipping (not read yet).
+- **How ndt7 works (from its spec):** `locate.measurementlab.net/v2/nearest/ndt/ndt7` returns nearby servers with one-time URLs (no key; 204 = no capacity, 503 = location unknown; on failure try the next server, never the same one again). Download and upload are separate WebSocket tests (`net.measurementlab.ndt.v7`), one TCP connection each, about 10 s each, measured by time, not bytes. A meaningful User-Agent and a 5 to 10 s handshake timeout.
+- **What changes in the results:** M-Lab measures one connection each way, so there is no 6-connection download or 4-connection upload; the result says "M-Lab, one connection". Lag under load comes from the server's own TCP figures (RTT against MinRTT during the download), or reads "not measured". Kept apart from Cloudflare's HTTP pings in history and comparisons. Wording names the server; the Cloudflare "cut short" text isn't reused.
+- **Data used:** time-bound, so a fast line can use more than 1 GB per test. Light on M-Lab stops each direction early at its byte cap (FX closes the connection) and says the result is from a shorter test.
+- **Stored per run:** the server ('cloudflare' | 'mlab') and the site code from the server name. Never the IP, provider, city or the one-time URL.
+- **Build:** a WebSocket crate (`tokio-tungstenite`) using the same TLS setup as reqwest, so no second TLS stack; behind the existing `Server` trait. Tests use a local ndt7 stand-in only. No live M-Lab run from the agent shell (it would publish this PC's IP); the one live run is the user's.
+
 ## Debloat: deferred items
 The Debloat page is built (PAST.md, "Debloat toolset"). Left for later:
 
