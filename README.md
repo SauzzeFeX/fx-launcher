@@ -49,7 +49,7 @@ FX Launcher puts your **Steam, Battle.net and Epic** games, plus any app you lik
 - **PC Health.** Checks driver, power plan, Game Mode, memory, refresh rate, background apps and storage, explains each problem, and fixes the safe ones in one click.
 - **Debloat Windows.** Turn off ads, nags, tracking and AI extras, startup programs and built-in apps, each explained and each with an undo. FX tells you when Windows turns something back on.
 - **Free up space.** Finds leftovers that are safe to delete and maps what's using each drive. Looking never deletes anything.
-- **Internet speed test** (on click): download on 1 and 6 connections, upload, and ping while the line is busy, with a Light mode for metered connections and a history that spots evening slowdowns. Pick Cloudflare's test server or M-Lab's (one connection each way; asks once first, since M-Lab publishes each test's IP address and time). Built; no full live run has completed yet, see the roadmap. Plus **Your connection**: adapter, router and provider times, DNS servers, and your public address only when you click Show.
+- **Internet speed test** (on click): download on 1 and 6 connections, upload, and ping while the line is busy, with a Light mode for metered connections and a history that spots evening slowdowns. Pick Cloudflare's test server or M-Lab's (one connection each way; asks once first, since M-Lab publishes each test's IP address and time). M-Lab's test runs live end to end; Cloudflare's server currently refuses FX, and FX offers M-Lab instead. Plus **Your connection**: adapter, router and provider times, DNS servers, and your public address only when you click Show.
 - **PC speed check** (optional): whether your graphics link, memory, drives and processor run as fast as their own parts should. Writes about 1 GB to each tested drive; fans will spin up.
 - **Game servers** (optional, off by default): whether your games' online services are up, from each company's public status page, plus Valve relay reachability from your PC and WoW realms with your own free Battle.net key.
 
@@ -85,7 +85,7 @@ Only games started from FX or the dock are measured. Measuring is opt-in and FX 
 ## Roadmap
 
 <p align="center">
-  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 7 steps done, including the Marquee redesign and search that finds settings; a polish pass proposed. Performance insight: 8 steps done, including the PC speed check; per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane, Wi-Fi self-test, Your connection and game server status done; scans vs stalls gathering evidence; the scan hold built and gathering evidence; the speed test built, with no full live run completed yet; network judge planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
+  <img src=".github/assets/roadmap.svg" alt="FX Launcher roadmap. Interface: 7 steps done, including the Marquee redesign and search that finds settings; a polish pass proposed. Performance insight: 8 steps done, including the PC speed check; per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane, Wi-Fi self-test, Your connection and game server status done; scans vs stalls gathering evidence; the scan hold built and gathering evidence; the speed test done, running live on M-Lab; network judge planned. Learning from your play: each game's normal range is being learned now; four steps wait on it." width="100%">
 </p>
 
 FX grows in four tracks. Each step is built, tested and reviewed on its own, and anything that changes your PC has to prove it's safe before it ships. Open a track below to see what each step does and why it matters. The full working record is in [`docs/CURRENT.md`](docs/CURRENT.md).
@@ -117,9 +117,9 @@ PC performance varies from session to session even when nothing changes. FX firs
 | ✅ | **Wi-Fi self-test** | Proved that FX can pause background Wi-Fi scans without admin, that scans really stop, and that Windows undoes the pause by itself when FX closes. | No Wi-Fi setting ships until its undo is proven. That proof is now in, so the scan hold can use it. |
 | ✅ | **Your connection** | Shows the adapter and link, Wi-Fi signal, router and provider times, DNS servers and IPv6. Your public address only when you click Show, and never saved. | Tells you whether lag starts on your PC, your Wi-Fi, your router or past it. |
 | ✅ | **Game server status** | Optional, off by default: whether your games' online services are up, from each company's public status page, plus Valve relay reachability and WoW realms with your own free Battle.net key. A dot on the game's card in the library. | "Is it me or the servers?" answered before you queue. |
+| ✅ | **Speed test** | Download on 1 and 6 connections, upload, and how much ping rises while the line is busy, with a Light mode for metered plans and a history that spots evening slowdowns. Runs only when you click Start. | Lag under load ("bufferbloat") hurts games more than raw speed, and most speed tests don't show it. *Runs live on M-Lab (one connection each way, asks once first). Cloudflare's test server still refuses FX, even with a lighter Standard, so a refusal offers M-Lab instead; a refusal partway keeps what was already measured.* |
 | 🟢 | **Scans vs stalls** | Quietly records, in each session, how many Wi-Fi scans landed inside waits for game data. Stored only: not shown and not acted on yet. | FX acts only if scans really hurt on *your* PC. *Built; gathering evidence from real play over Wi-Fi.* |
 | 🟢 | **Wi-Fi scan hold** | Pauses background scans while a boosted game plays over Wi-Fi, without admin. Lets go when the game closes, Wi-Fi disconnects or you switch it off; Windows undoes it by itself if FX closes. Off by default. Never used while a Strict (anti-cheat) game started from FX is running. | Can remove a common cause of lag spikes on Wi-Fi. *Built; not proven yet. **Save Wi-Fi log** (PC Health → Network) saves numbers and the Wi-Fi adapter model, with no network or game names, for you to share.* |
-| 🔴 | **Speed test** | Download on 1 and 6 connections, upload, and how much ping rises while the line is busy, with a Light mode for metered plans and a history that spots evening slowdowns. Runs only when you click Start. | Lag under load ("bufferbloat") hurts games more than raw speed, and most speed tests don't show it. *Built and tested against local stand-ins. No full live run has completed yet: Cloudflare's test server keeps refusing FX, even with a lighter Standard, so M-Lab is now a second server to pick (one connection each way, asks once first); its first live run is the next step. A refusal partway keeps what was already measured, and offers the other server.* |
 | ⚪ | **Network judge** | Shows "Did it help?" for network changes, before against after. | Every network change has to prove itself, like every other change. |
 
 </details>
@@ -159,7 +159,7 @@ PC performance varies from session to session even when nothing changes. FX firs
 
 </details>
 
-<sub>✅ done · 🟢 in progress · 🔴 blocked · ⚪ planned · 🟡 proposed, awaiting approval</sub>
+<sub>✅ done · 🟢 in progress · ⚪ planned · 🟡 proposed, awaiting approval</sub>
 
 ## Safety
 

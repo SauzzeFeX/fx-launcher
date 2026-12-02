@@ -35,15 +35,15 @@ const lanes = [
     ['PCS', 'done', 'PC speed', 'check'],
     ['NEXT', 'proposed', 'Per-frame', 'CPU vs GPU'],
   ]},
-  { title: 'Network', sub: '5 done · 2 gathering data · 1 blocked', frac: 5.5 / 9, y: 460, stops: [
+  { title: 'Network', sub: '6 done · 2 gathering data', frac: 6.5 / 9, y: 460, stops: [
     ['W1', 'done', 'Wi-Fi', 'sensing'],
     ['W2', 'done', 'Connection', 'lane'],
     ['W0', 'done', 'Wi-Fi', 'self-test'],
     ['CONN', 'done', 'Your', 'connection'],
     ['SRV', 'done', 'Game server', 'status'],
+    ['NET', 'done', 'Speed', 'test'],
     ['W3', 'active', 'Scans vs', 'stalls'],
     ['W4', 'active', 'Wi-Fi', 'scan hold'],
-    ['NET', 'blocked', 'Speed', 'test'],
     ['W5', 'planned', 'Network', 'judge'],
   ]},
   { title: 'Learning from your play', sub: 'learning now · 4 waiting on it', frac: 0.5 / 5, y: 592, stops: [
@@ -89,7 +89,7 @@ const css = `
 let s = '';
 s += `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">\n`;
 s += `<title id="t">FX Launcher roadmap</title>\n`;
-s += `<desc id="d">Four tracks. Interface: 7 steps done, including the Marquee redesign and search that finds settings; a polish pass proposed. Performance insight: 8 steps done, including the PC speed check; per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane, Wi-Fi self-test, Your connection and game server status done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; the speed test is built, and blocked until a full live run completes; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
+s += `<desc id="d">Four tracks. Interface: 7 steps done, including the Marquee redesign and search that finds settings; a polish pass proposed. Performance insight: 8 steps done, including the PC speed check; per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane, Wi-Fi self-test, Your connection and game server status done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; the speed test is done and runs live on M-Lab; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>\n`;
 s += `<style>${css}\n</style>\n<defs>
   <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d3b0"/><stop offset="1" stop-color="#c9814f"/></linearGradient>
   <linearGradient id="gt" gradientUnits="userSpaceOnUse" x1="${X0}" y1="0" x2="${X1}" y2="0"><stop offset="0" stop-color="#edb98b"/><stop offset="1" stop-color="#c9814f"/></linearGradient>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="690" viewBox="0 0 1280 690" role="img" aria-labelledby="t d">
 <title id="t">FX Launcher roadmap</title>
-<desc id="d">Four tracks. Interface: 7 steps done, including the Marquee redesign and search that finds settings; a polish pass proposed. Performance insight: 8 steps done, including the PC speed check; per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane, Wi-Fi self-test, Your connection and game server status done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; the speed test is built, and blocked until a full live run completes; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>
+<desc id="d">Four tracks. Interface: 7 steps done, including the Marquee redesign and search that finds settings; a polish pass proposed. Performance insight: 8 steps done, including the PC speed check; per-frame CPU vs GPU proposed. Network: Wi-Fi sensing, connection lane, Wi-Fi self-test, Your connection and game server status done; scans vs stalls is gathering evidence; the scan hold is built, off by default, and gathering evidence through Wi-Fi logs players can share; the speed test is done and runs live on M-Lab; network judge planned. Learning from your play: the per-game normal range is being learned now; regression alerts, safe fixes with auto-undo, A/B tests and learning what works wait on it.</desc>
 <style>
   .lane { animation: fadeUp .7s ease-out backwards; }
   .pop { transform-box: fill-box; transform-origin: center; animation: pop .55s cubic-bezier(.34,1.56,.64,1) backwards; }
@@ -53,9 +53,8 @@
     <text x="50" y="104" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="17" fill="#bcb1a2">What's done, what's being built now, and what's next.</text>
   </g>
   <g class="lane" style="animation-delay:.15s" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="14" fill="#e3d9ca">
-    <g transform="translate(746 84)"><circle r="7" fill="url(#g)"/><path d="M-2.916666666666667 0.2916666666666667l2.041666666666667 2.041666666666667l3.791666666666667 -4.083333333333334" fill="none" stroke="#111110" stroke-width="1.5166666666666668" stroke-linecap="round" stroke-linejoin="round"/><text x="14" y="5">Done</text></g>
-    <g transform="translate(815.6 84)"><circle r="7" fill="#064e3b" stroke="#6ee7b7" stroke-width="1.4583333333333335"/><circle r="2.3333333333333335" fill="#a7f3d0"/><text x="14" y="5">In progress</text></g>
-    <g transform="translate(937 84)"><circle r="7" fill="#450a0a" stroke="#f87171" stroke-width="1.4583333333333335"/><path d="M0 -2.916666666666667V0.5833333333333334" stroke="#fecaca" stroke-width="1.5166666666666668" stroke-linecap="round"/><circle cy="2.916666666666667" r="0.875" fill="#fecaca"/><text x="14" y="5">Blocked</text></g>
+    <g transform="translate(837.8 84)"><circle r="7" fill="url(#g)"/><path d="M-2.916666666666667 0.2916666666666667l2.041666666666667 2.041666666666667l3.791666666666667 -4.083333333333334" fill="none" stroke="#111110" stroke-width="1.5166666666666668" stroke-linecap="round" stroke-linejoin="round"/><text x="14" y="5">Done</text></g>
+    <g transform="translate(907.4 84)"><circle r="7" fill="#064e3b" stroke="#6ee7b7" stroke-width="1.4583333333333335"/><circle r="2.3333333333333335" fill="#a7f3d0"/><text x="14" y="5">In progress</text></g>
     <g transform="translate(1028.8 84)"><circle r="7" fill="#1e1c19" stroke="#7d7266" stroke-width="1.2833333333333334"/><text x="14" y="5">Planned</text></g>
     <g transform="translate(1120.6 84)"><circle r="7" fill="#2a2620" stroke="#d9cbb5" stroke-width="1.2833333333333334"/><circle r="1.75" fill="#f7f0e4"/><text x="14" y="5">Awaiting OK</text></g>
   </g>
@@ -169,12 +168,12 @@
   <g class="lane" style="animation-delay:0.56s">
     <rect x="24" y="400" width="1232" height="120" rx="18" fill="#ffffff" fill-opacity="0.022" stroke="#ffffff" stroke-opacity="0.06"/>
     <text x="48" y="454" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="650" fill="#f7f0e4">Network</text>
-    <text x="48" y="477" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13" fill="#bcb1a2">5 done · 2 gathering data · 1 blocked</text>
+    <text x="48" y="477" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13" fill="#bcb1a2">6 done · 2 gathering data</text>
     <rect x="48" y="488" width="180" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.08"/>
-    <rect class="bar" style="animation-delay:0.86s" x="48" y="488" width="110" height="5" rx="2.5" fill="url(#gl)"/>
-    <line x1="310" y1="460" x2="970" y2="460" stroke="url(#gt)" stroke-width="4" stroke-linecap="round" class="shine"/>
-    <path class="comet" pathLength="1000" d="M310 460H970" stroke="#ffffff" stroke-width="4" stroke-linecap="round" fill="none" filter="url(#soft)" style="animation-delay:1.8s"/>
-    <line class="flow" x1="970" y1="460" x2="1190" y2="460" stroke="#5a5249" stroke-opacity="1" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
+    <rect class="bar" style="animation-delay:0.86s" x="48" y="488" width="130" height="5" rx="2.5" fill="url(#gl)"/>
+    <line x1="310" y1="460" x2="1080" y2="460" stroke="url(#gt)" stroke-width="4" stroke-linecap="round" class="shine"/>
+    <path class="comet" pathLength="1000" d="M310 460H1080" stroke="#ffffff" stroke-width="4" stroke-linecap="round" fill="none" filter="url(#soft)" style="animation-delay:1.8s"/>
+    <line class="flow" x1="1080" y1="460" x2="1190" y2="460" stroke="#5a5249" stroke-opacity="1" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
     <g transform="translate(310 460)">
       <g class="pop" style="animation-delay:1.51s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#111110" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
@@ -201,23 +200,22 @@
     <text class="lbl" style="animation-delay:1.79s" x="750" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#7d7266" letter-spacing="0.5">SRV</text>
     <text class="lbl" style="animation-delay:1.89s" x="750" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#ede4d6"><tspan x="750">Game server</tspan><tspan x="750" dy="17">status</tspan></text>
     <g transform="translate(860 460)">
-      <circle class="pulse" r="12" fill="none" stroke="#6ee7b7" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#6ee7b7" stroke-width="2"/>
-      <g class="pop" style="animation-delay:1.86s"><circle r="12" fill="#064e3b" stroke="#6ee7b7" stroke-width="2.5"/><circle r="4" fill="#a7f3d0"/></g>
+      <g class="pop" style="animation-delay:1.86s"><circle r="12" fill="url(#g)"/><path d="M-5 0.5l3.5 3.5l6.5 -7" fill="none" stroke="#111110" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <g transform="translate(860 424)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#065f46" stroke="#6ee7b7" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">W3 · NOW</text></g></g>
-    <text class="lbl" style="animation-delay:1.96s" x="860" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#ede4d6"><tspan x="860">Scans vs</tspan><tspan x="860" dy="17">stalls</tspan></text>
+    <text class="lbl" style="animation-delay:1.86s" x="860" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#7d7266" letter-spacing="0.5">NET</text>
+    <text class="lbl" style="animation-delay:1.96s" x="860" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#ede4d6"><tspan x="860">Speed</tspan><tspan x="860" dy="17">test</tspan></text>
     <g transform="translate(970 460)">
       <circle class="pulse" r="12" fill="none" stroke="#6ee7b7" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#6ee7b7" stroke-width="2"/>
       <g class="pop" style="animation-delay:1.93s"><circle r="12" fill="#064e3b" stroke="#6ee7b7" stroke-width="2.5"/><circle r="4" fill="#a7f3d0"/></g>
     </g>
-    <g transform="translate(970 424)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#065f46" stroke="#6ee7b7" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">W4 · NOW</text></g></g>
-    <text class="lbl" style="animation-delay:2.03s" x="970" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#ede4d6"><tspan x="970">Wi-Fi</tspan><tspan x="970" dy="17">scan hold</tspan></text>
+    <g transform="translate(970 424)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#065f46" stroke="#6ee7b7" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">W3 · NOW</text></g></g>
+    <text class="lbl" style="animation-delay:2.03s" x="970" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#ede4d6"><tspan x="970">Scans vs</tspan><tspan x="970" dy="17">stalls</tspan></text>
     <g transform="translate(1080 460)">
-      <circle class="breathe" r="19" fill="#ef4444" fill-opacity="0.25" filter="url(#soft)"/>
-      <g class="pop" style="animation-delay:2.00s"><circle r="12" fill="#450a0a" stroke="#f87171" stroke-width="2.5"/><path d="M0 -5V1" stroke="#fecaca" stroke-width="2.6" stroke-linecap="round"/><circle cy="5" r="1.5" fill="#fecaca"/></g>
+      <circle class="pulse" r="12" fill="none" stroke="#6ee7b7" stroke-width="2"/><circle class="pulse b" r="12" fill="none" stroke="#6ee7b7" stroke-width="2"/>
+      <g class="pop" style="animation-delay:2.00s"><circle r="12" fill="#064e3b" stroke="#6ee7b7" stroke-width="2.5"/><circle r="4" fill="#a7f3d0"/></g>
     </g>
-    <text class="lbl" style="animation-delay:2.00s" x="1080" y="434" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#fca5a5" letter-spacing="0.5">NET</text>
-    <text class="lbl" style="animation-delay:2.10s" x="1080" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#ede4d6"><tspan x="1080">Speed</tspan><tspan x="1080" dy="17">test</tspan></text>
+    <g transform="translate(1080 424)"><g class="bob"><rect x="-37.8" y="-12" width="75.6" height="20" rx="10" fill="#065f46" stroke="#6ee7b7" stroke-opacity="0.6" filter="url(#glow)"/><text y="3" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.6">W4 · NOW</text></g></g>
+    <text class="lbl" style="animation-delay:2.10s" x="1080" y="493" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#ede4d6"><tspan x="1080">Wi-Fi</tspan><tspan x="1080" dy="17">scan hold</tspan></text>
     <g transform="translate(1190 460)">
       <g class="pop" style="animation-delay:2.07s"><circle r="12" fill="#1e1c19" stroke="#7d7266" stroke-width="2.2"/></g>
     </g>
@@ -258,7 +256,7 @@
     <text class="lbl" style="animation-delay:2.42s" x="1190" y="566" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="11.5" fill="#7d7266" letter-spacing="0.5">P5</text>
     <text class="lbl" style="animation-delay:2.52s" x="1190" y="625" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13.5" fill="#bcb1a2"><tspan x="1190">Learns what</tspan><tspan x="1190" dy="17">works for you</tspan></text>
   </g>
-  <text x="1240" y="672" text-anchor="end" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#5a5249">Updated 1 Dec 2026 · details below</text>
+  <text x="1240" y="672" text-anchor="end" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#5a5249">Updated 2 Dec 2026 · details below</text>
 </g>
 <rect x="0.5" y="0.5" width="1279" height="689" rx="23.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
 </svg>
