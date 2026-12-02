@@ -67,8 +67,14 @@ export function downloadTime(gb: number, v: number): string {
 
 export const LINK_WORD: Record<LinkKind, string> = { cable: "Cable", wifi: "Wi-Fi", vpn: "VPN", other: "Other" };
 
+/** The download headline: the whole line, or one connection when the test stopped before that. */
+export function headline(r: SpeedResult): Throughput {
+  return r.down6 ?? r.down1;
+}
+
 /** One download against the whole line. */
 export function connectionsVerdict(r: SpeedResult): string {
+  if (!r.down6) return `One download gets ${speedWords(r.down1)}. The test stopped before it measured the whole line.`;
   const one = r.down1.mbps;
   const all = r.down6.mbps;
   const head = `One download gets ${speedWords(r.down1)}; the whole line carries ${r.down6.atLeast ? "at least " : ""}${mbps(all)}.`;
@@ -78,7 +84,8 @@ export function connectionsVerdict(r: SpeedResult): string {
 
 /** The busy-line verdict: how much ping rises while the line is full. */
 export function lagVerdict(r: SpeedResult): string | null {
-  const down = r.down6.loaded;
+  // The 1-connection download's pings when the test stopped before the 6-connection one.
+  const down = headline(r).loaded;
   if (r.lagDown == null || !down) return null;
   if (down.p50 >= PING_FLOOR_MS) return "Ping goes to 3 s or more while downloading: voice and games will lag badly whenever the line is busy.";
   const lag = Math.round(r.lagDown);
@@ -90,7 +97,7 @@ export function lagVerdict(r: SpeedResult): string | null {
 /** What the link between this PC and the router allows, and whether it was the cap. */
 export function linkVerdict(r: SpeedResult): { head: string; sub: string } | null {
   if (r.link === "vpn") return { head: "Measured through a VPN.", sub: "The result is the VPN's speed, not your line's." };
-  if (r.linkMbps == null || r.linkMbps <= 0) return null;
+  if (r.linkMbps == null || r.linkMbps <= 0 || !r.down6) return null;
   const word = r.link === "wifi" ? "Wi-Fi" : r.link === "cable" ? "cable" : "network";
   const pct = Math.round((r.down6.mbps / r.linkMbps) * 100);
   if (pct >= 85) {
@@ -115,8 +122,8 @@ export function otherVerdict(t: Throughput): { head: string; sub: string } {
 export function pingRows(r: SpeedResult): [string, PingStats, boolean][] {
   const rows: [string, PingStats, boolean][] = [["Idle", r.idle, false]];
   if (r.down1.loaded) rows.push(["Downloading, 1 connection", r.down1.loaded, true]);
-  if (r.down6.loaded) rows.push(["Downloading, 6 connections", r.down6.loaded, true]);
-  if (r.up.loaded) rows.push(["Uploading", r.up.loaded, true]);
+  if (r.down6?.loaded) rows.push(["Downloading, 6 connections", r.down6.loaded, true]);
+  if (r.up?.loaded) rows.push(["Uploading", r.up.loaded, true]);
   return rows;
 }
 

@@ -63,25 +63,30 @@ impl Refusal {
     }
 }
 
+impl Refusal {
+    /// `kept`: what the run does with what it measured before the refusal.
+    fn words(self, kept: &str) -> String {
+        let what = match (self.status, self.on) {
+            (429, _) => "said FX asked too often",
+            (_, Req::Ping) => "turned a ping away",
+            (_, Req::Download) => "turned a download away",
+            (_, Req::Upload) => "turned an upload away",
+        };
+        let wait = match self.retry_after_s {
+            Some(s) if s >= 120 => format!("It asked FX to wait {} minutes before trying again.", s.div_ceil(60)),
+            Some(s) => format!("It asked FX to wait {s} seconds before trying again."),
+            None => "Try again later.".into(),
+        };
+        format!("Cloudflare's test server {what} (code {}), so the test stopped{kept} {wait}", self.status)
+    }
+}
+
 impl Stop {
     pub fn text(self) -> String {
         match self {
             Stop::User => "Stopped. Nothing was saved.".into(),
             Stop::Halt(why) | Stop::Failed(why) => why.into(),
-            Stop::Refused(r) => {
-                let what = match (r.status, r.on) {
-                    (429, _) => "said FX asked too often",
-                    (_, Req::Ping) => "turned a ping away",
-                    (_, Req::Download) => "turned a download away",
-                    (_, Req::Upload) => "turned an upload away",
-                };
-                let wait = match r.retry_after_s {
-                    Some(s) if s >= 120 => format!("It asked FX to wait {} minutes before trying again.", s.div_ceil(60)),
-                    Some(s) => format!("It asked FX to wait {s} seconds before trying again."),
-                    None => "Try again later.".into(),
-                };
-                format!("Cloudflare's test server {what} (code {}), so the test stopped. Nothing was saved. {wait}", r.status)
-            }
+            Stop::Refused(r) => r.words(". Nothing was saved."),
         }
     }
 }
@@ -105,7 +110,8 @@ pub struct Plan {
 impl Plan {
     pub fn of(mode: Mode) -> Plan {
         match mode {
-            Mode::Standard => Plan { rule: RULE, down1: 450_000_000, down6: 900_000_000, up: 600_000_000, pings: 20 },
+            // About what Cloudflare's own test asks for at most (about 1 GB down, 0.3 GB up).
+            Mode::Standard => Plan { rule: RULE, down1: 250_000_000, down6: 700_000_000, up: 300_000_000, pings: 20 },
             Mode::Light => Plan { rule: RULE, down1: 30_000_000, down6: 70_000_000, up: 45_000_000, pings: 20 },
         }
     }
@@ -137,7 +143,9 @@ const PING_TIMEOUT: Duration = Duration::from_secs(2);
 /// Loaded pings wait longer: on a badly queued line the answer is the result.
 /// One that runs out is kept at this value, a floor, not left out.
 const LOADED_TIMEOUT: Duration = Duration::from_secs(3);
-const PING_EVERY: Duration = Duration::from_millis(250);
+/// As Cloudflare's own test: a loaded ping every 400 ms, at most 20 per phase.
+const PING_EVERY: Duration = Duration::from_millis(400);
+const LOADED_MAX: usize = 20;
 /// No new bytes for this long fails the run.
 const STALL_S: f64 = 5.0;
 /// Idle pings give up after this long.
@@ -222,12 +230,15 @@ async fn steps(cx: &Cx, id: u64, mode: Mode) -> Result<SpeedResult, Stop> {
 
     let down1 = transfer(cx, &pinger, &mut live, Dir::Down, 1, plan.down1, Phase::Down1, (10.0, 35.0)).await?;
     live.down1_mbps = Some(down1.mbps);
-    let down6 = transfer(cx, &pinger, &mut live, Dir::Down, 6, plan.down6, Phase::Down6, (35.0, 65.0)).await?;
-    live.down6_mbps = Some(down6.mbps);
-    let up = transfer(cx, &pinger, &mut live, Dir::Up, 4, plan.up, Phase::Up, (65.0, 100.0)).await?;
+    // A refusal after the first download keeps what was measured; later parts are skipped.
+    let mut cut_short = None;
+    let down6 = next_part(&pinger, &mut cut_short, transfer(cx, &pinger, &mut live, Dir::Down, 6, plan.down6, Phase::Down6, (35.0, 65.0))).await?;
+    live.down6_mbps = down6.as_ref().map(|t| t.mbps);
+    let up = next_part(&pinger, &mut cut_short, transfer(cx, &pinger, &mut live, Dir::Up, 4, plan.up, Phase::Up, (65.0, 100.0))).await?;
 
-    let lag = |t: &Throughput| t.loaded.as_ref().map(|l| r1(math::busy_lag(&idle, l)));
-    let (lag_down, lag_up) = (lag(&down6), lag(&up));
+    let lag = |t: Option<&Throughput>| t?.loaded.as_ref().map(|l| r1(math::busy_lag(&idle, l)));
+    // Without the 6-connection download, the busy-line lag comes from the 1-connection one.
+    let (lag_down, lag_up) = (lag(down6.as_ref().or(Some(&down1))), lag(up.as_ref()));
     let sqm_hint = [lag_down, lag_up].into_iter().flatten().any(|l| l >= math::SQM_FROM_MS);
     Ok(SpeedResult {
         v: 1,
@@ -245,12 +256,45 @@ async fn steps(cx: &Cx, id: u64, mode: Mode) -> Result<SpeedResult, Stop> {
         lag_down,
         lag_up,
         sqm_hint,
-        bytes_total: down1.bytes + down6.bytes + up.bytes,
+        bytes_total: live.bytes_used,
         seconds_total: r1(started.elapsed().as_secs_f64()),
         down1,
         down6,
         up,
+        cut_short,
     })
+}
+
+/// Runs a part after the first download, unless the server already refused:
+/// then it and every later part are skipped (never started, so no request goes
+/// out) and the reason is noted. Any other stop still ends the run.
+async fn next_part(
+    pinger: &Pinger,
+    cut_short: &mut Option<String>,
+    part: impl std::future::Future<Output = Result<Throughput, Stop>>,
+) -> Result<Option<Throughput>, Stop> {
+    let note = |r: Refusal, cut_short: &mut Option<String>| {
+        // For the dev log: which request, which code, any Retry-After. Nothing about the user.
+        eprintln!("speed test refused, kept what was measured: {r:?}");
+        *cut_short = Some(r.words(" early. What was measured before that is kept."));
+    };
+    if cut_short.is_none() {
+        // A refusal the last ping of the part before caught, after that part's result was in.
+        if let Some(r) = pinger.refusal() {
+            note(r, cut_short);
+        }
+    }
+    if cut_short.is_some() {
+        return Ok(None);
+    }
+    match part.await {
+        Ok(t) => Ok(Some(t)),
+        Err(Stop::Refused(r)) => {
+            note(r, cut_short);
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 async fn connect_time(addr: SocketAddr) -> Option<f64> {
@@ -274,6 +318,8 @@ struct Pinger {
     site: Mutex<Option<String>>,
     /// The server answered with an error (not a refusal) at least once.
     server_err: AtomicBool,
+    /// The first refusal a ping got, kept so no later part starts after it.
+    refusal: Mutex<Option<Refusal>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -282,11 +328,15 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Pinger {
     fn new(server: Arc<dyn Server>) -> Result<Pinger, Stop> {
-        Ok(Pinger { client: client()?, url: server.ping_url(), server, last: Mutex::new(None), site: Mutex::new(None), server_err: AtomicBool::new(false) })
+        Ok(Pinger { client: client()?, url: server.ping_url(), server, last: Mutex::new(None), site: Mutex::new(None), server_err: AtomicBool::new(false), refusal: Mutex::new(None) })
     }
 
     fn site(&self) -> Option<String> {
         lock(&self.site).clone()
+    }
+
+    fn refusal(&self) -> Option<Refusal> {
+        *lock(&self.refusal)
     }
 
     /// One ping in ms; None when it timed out, failed, or opened a new connection.
@@ -302,6 +352,7 @@ impl Pinger {
         let ttfb = ms(t0.elapsed());
         let status = resp.status();
         if let Some(r) = Refusal::of(status, resp.headers(), Req::Ping) {
+            lock(&self.refusal).get_or_insert(r);
             return Err(Stop::Refused(r));
         }
         if !status.is_success() {
@@ -355,7 +406,7 @@ async fn idle_pings(cx: &Cx, p: &Pinger, live: &mut Live) -> Result<Vec<f64>, St
     Ok(out)
 }
 
-/// Pings every 250 ms on the warm connection while a transfer runs.
+/// Pings every 400 ms on the warm connection while a transfer runs, at most 20.
 struct Loaded {
     stop: Arc<AtomicBool>,
     refused: Arc<Mutex<Option<Stop>>>,
@@ -370,7 +421,7 @@ impl Loaded {
         let out = Arc::new(Mutex::new(Vec::new()));
         let (s, r, o) = (stop.clone(), refused.clone(), out.clone());
         let task = tokio::spawn(async move {
-            while !s.load(Relaxed) {
+            while !s.load(Relaxed) && lock(&o).len() < LOADED_MAX {
                 let began = Instant::now();
                 match p.once(LOADED_TIMEOUT).await {
                     Ok(Some(ms)) => lock(&o).push(ms),
@@ -381,7 +432,7 @@ impl Loaded {
                         return;
                     }
                 }
-                // Wait out the rest of the 250 ms, a little at a time so the phase's end isn't held up.
+                // Wait out the rest of the 400 ms, a little at a time so the phase's end isn't held up.
                 while !s.load(Relaxed) && began.elapsed() < PING_EVERY {
                     sleep((PING_EVERY.saturating_sub(began.elapsed())).min(Duration::from_millis(50))).await;
                 }
@@ -582,15 +633,20 @@ async fn transfer(
     let (how, end, if_end) = loop {
         tick.tick().await;
         // Streams that ended first, so their last bytes are in this reading.
+        let mut failed = None;
         while let Some(r) = set.try_join_next() {
-            r.map_err(|_| Stop::Failed(BROKE))??;
-        }
-        if let Some(stop) = loaded.refused() {
-            return Err(stop);
+            if let Err(e) = r.map_err(|_| Stop::Failed(BROKE)).and_then(|r| r) {
+                failed = Some(e);
+                break;
+            }
         }
         let t = t0.elapsed().as_secs_f64();
         let per: Vec<u64> = lanes.iter().map(|l| l.load(Relaxed)).collect();
         let total: u64 = per.iter().sum();
+        live.bytes_used = base + total;
+        if let Some(stop) = failed.or_else(|| loaded.refused()) {
+            return Err(stop);
+        }
         points.push(Point { t, bytes: total });
         for (lp, b) in lane_points.iter_mut().zip(&per) {
             lp.push(Point { t, bytes: *b });
@@ -618,7 +674,6 @@ async fn transfer(
         live.lanes = lane_points.iter().map(|lp| r1(math::mbps(lp, a, t))).collect();
         live.samples = math::samples(&points, t).into_iter().map(r1).collect();
         live.loaded_pings = loaded.pings();
-        live.bytes_used = base + total;
         live.progress = r1(span.0 + (span.1 - span.0) * (t / rule.max).max(total as f64 / cap.max(1) as f64).min(1.0));
         (cx.report)(live);
     };
@@ -678,6 +733,11 @@ mod tests {
 
     /// `fail`: a status line every request gets instead of the data.
     fn stand(fail: Option<&'static str>, slow: bool) -> Stand {
+        stand_on(fail, None, slow)
+    }
+
+    /// `fail_up`: a status line uploads get, after their body is read.
+    fn stand_on(fail: Option<&'static str>, fail_up: Option<&'static str>, slow: bool) -> Stand {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let (requests, received) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
@@ -687,14 +747,14 @@ mod tests {
                 let Ok(conn) = conn else { continue };
                 let (rq, rc) = (rq.clone(), rc.clone());
                 std::thread::spawn(move || {
-                    let _ = serve(conn, cid, fail, slow, &rq, &rc);
+                    let _ = serve(conn, cid, fail, fail_up, slow, &rq, &rc);
                 });
             }
         });
         Stand { port, requests, received }
     }
 
-    fn serve(conn: std::net::TcpStream, cid: usize, fail: Option<&str>, slow: bool, rq: &AtomicU64, rc: &AtomicU64) -> std::io::Result<()> {
+    fn serve(conn: std::net::TcpStream, cid: usize, fail: Option<&str>, fail_up: Option<&str>, slow: bool, rq: &AtomicU64, rc: &AtomicU64) -> std::io::Result<()> {
         let mut w = conn.try_clone()?;
         let mut r = BufReader::new(conn);
         loop {
@@ -737,6 +797,10 @@ mod tests {
                     rc.fetch_add(n as u64, Relaxed);
                     let mut crlf = [0u8; 2];
                     r.read_exact(&mut crlf)?;
+                }
+                if let Some(f) = fail_up {
+                    w.write_all(format!("HTTP/1.1 {f}\r\ncontent-length: 0\r\n\r\n").as_bytes())?;
+                    continue;
                 }
             }
             let bytes: usize = target.split("bytes=").nth(1).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -781,15 +845,44 @@ mod tests {
         let plan = Plan { rule: QUICK, down1: 3_000_000, down6: 6_000_000, up: 4_000_000, pings: 5 };
         let r = rt().block_on(run(&cx(s.port, plan), 1, Mode::Light)).unwrap();
         // A fast local server runs out of data before the speed settles: "at least".
-        assert_eq!((r.down1.bytes, r.down6.bytes, r.up.bytes), (3_000_000, 6_000_000, 4_000_000));
+        let (down6, up) = (r.down6.as_ref().unwrap(), r.up.as_ref().unwrap());
+        assert_eq!((r.down1.bytes, down6.bytes, up.bytes), (3_000_000, 6_000_000, 4_000_000));
         assert_eq!(s.received.load(Relaxed), 4_000_000, "the stand-in got every upload byte, chunked");
-        assert_eq!(r.down6.per_conn.len(), 6);
-        assert_eq!(r.up.conns, 4);
+        assert_eq!(down6.per_conn.len(), 6);
+        assert_eq!(up.conns, 4);
         assert_eq!(r.site.as_deref(), Some("TST"));
         assert_eq!(r.idle.n, 5);
         assert_eq!(r.bytes_total, 13_000_000);
-        assert!(r.down6.mbps > 0.0 && r.up.mbps > 0.0);
+        assert!(down6.mbps > 0.0 && up.mbps > 0.0);
         assert!(r.connect_ms.is_some());
+        assert_eq!(r.cut_short, None);
+    }
+
+    #[test]
+    fn a_refusal_after_the_downloads_keeps_them() {
+        let s = stand_on(None, Some("429 Too Many Requests\r\nretry-after: 30"), false);
+        let plan = Plan { rule: QUICK, down1: 3_000_000, down6: 6_000_000, up: 4_000_000, pings: 5 };
+        let r = rt().block_on(run(&cx(s.port, plan), 1, Mode::Light)).unwrap();
+        assert_eq!((r.down1.bytes, r.down6.as_ref().map(|t| t.bytes)), (3_000_000, Some(6_000_000)));
+        assert_eq!(r.up, None);
+        assert_eq!(r.lag_up, None);
+        assert!(r.bytes_total >= 9_000_000, "counts what moved, the refused upload included");
+        assert_eq!(
+            r.cut_short.as_deref(),
+            Some("Cloudflare's test server said FX asked too often (code 429), so the test stopped early. What was measured before that is kept. It asked FX to wait 30 seconds before trying again.")
+        );
+    }
+
+    #[test]
+    fn a_refusal_a_ping_caught_skips_the_next_part() {
+        // The last busy-line ping of a part can be refused after that part's result is in.
+        let p = Pinger::new(Arc::new(Cloudflare::at("http://127.0.0.1:9", "127.0.0.1", 9))).unwrap();
+        *lock(&p.refusal) = Some(Refusal { status: 403, on: Req::Ping, retry_after_s: None });
+        let mut cut_short = None;
+        let part = async { panic!("a refused run must not start another part") };
+        let r = rt().block_on(next_part(&p, &mut cut_short, part)).unwrap();
+        assert!(r.is_none());
+        assert!(cut_short.unwrap().starts_with("Cloudflare's test server turned a ping away (code 403), so the test stopped early."));
     }
 
     #[test]
@@ -876,7 +969,9 @@ mod tests {
             link: conn.link,
         };
         let r = rt().block_on(run(&c, 1, Mode::Light)).unwrap();
-        for (name, t) in [("down1", &r.down1), ("down6", &r.down6), ("up", &r.up)] {
+        println!("cut short: {:?}", r.cut_short);
+        for (name, t) in [("down1", Some(&r.down1)), ("down6", r.down6.as_ref()), ("up", r.up.as_ref())] {
+            let Some(t) = t else { continue };
             println!(
                 "{name}: {} Mbps, {} bytes counted, adapter {:?} bytes, other {:?} Mbps, {:?}, {}s",
                 t.mbps, t.bytes, t.if_bytes, t.other_mbps, t.ended, t.seconds

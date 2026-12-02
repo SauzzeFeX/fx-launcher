@@ -99,10 +99,13 @@ export interface SpeedResult {
   /** Lag high enough that the SQM / Smart Queue hint shows. */
   sqmHint: boolean;
   down1: Throughput;
-  down6: Throughput;
-  up: Throughput;
+  /** null when the server refused this part, or an earlier one. */
+  down6: Throughput | null;
+  up: Throughput | null;
   bytesTotal: number;
   secondsTotal: number;
+  /** Why the run ended before every part was measured; null for a whole run. */
+  cutShort: string | null;
 }
 
 /** A running test, about 10 times a second. */

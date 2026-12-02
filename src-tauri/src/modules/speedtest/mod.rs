@@ -175,10 +175,14 @@ pub struct SpeedResult {
     /// The busy-line lag is high enough that a router's SQM / Smart Queue setting would help.
     pub sqm_hint: bool,
     pub down1: Throughput,
-    pub down6: Throughput,
-    pub up: Throughput,
+    /// None when the server refused this part, or an earlier one.
+    pub down6: Option<Throughput>,
+    pub up: Option<Throughput>,
     pub bytes_total: u64,
     pub seconds_total: f64,
+    /// Why the run ended before every part was measured; None for a whole run.
+    #[serde(default)]
+    pub cut_short: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -284,7 +288,7 @@ pub fn history(db: &crate::db::Db) -> anyhow::Result<History> {
     let runs = runs(db)?;
     let past: Vec<Past> = runs
         .iter()
-        .map(|r| Past { link: r.result.link.as_str().into(), hour: Some(r.result.hour), down: Some(r.result.down6.mbps), lag: r.result.lag_down })
+        .map(|r| Past { link: r.result.link.as_str().into(), hour: Some(r.result.hour), down: r.result.down6.as_ref().map(|t| t.mbps), lag: r.result.lag_down })
         .collect();
     Ok(History { patterns: math::patterns(&past), runs, keep: crate::db::SPEED_KEEP })
 }
@@ -341,10 +345,11 @@ mod tests {
             lag_up: None,
             sqm_hint: lag >= math::SQM_FROM_MS,
             down1: throughput(down / 3.0),
-            down6: throughput(down),
-            up: throughput(40.0),
+            down6: Some(throughput(down)),
+            up: Some(throughput(40.0)),
             bytes_total: 3,
             seconds_total: 30.0,
+            cut_short: None,
         }
     }
 
@@ -363,6 +368,21 @@ mod tests {
         assert_eq!(h.patterns[0].kind, "evening");
         let json = serde_json::to_string(&h.runs[0].result).unwrap();
         assert!(json.contains("\"lagDown\":5.0") && json.contains("\"link\":\"cable\""));
+    }
+
+    #[test]
+    fn older_results_and_cut_short_ones_read_back() {
+        let mut v = serde_json::to_value(result(LinkKind::Cable, 1, 900.0, 5.0)).unwrap();
+        v.as_object_mut().unwrap().remove("cutShort");
+        let old: SpeedResult = serde_json::from_value(v).unwrap();
+        assert_eq!(old.cut_short, None, "saved before cutShort existed");
+        let db = crate::db::Db::open_in_memory().unwrap();
+        let mut cut = result(LinkKind::Cable, 1, 900.0, 5.0);
+        (cut.down6, cut.up, cut.lag_down) = (None, None, None);
+        cut.cut_short = Some("stopped early".into());
+        save(&db, &cut).unwrap();
+        let h = history(&db).unwrap();
+        assert_eq!(h.runs[0].result, cut);
     }
 
     #[test]
@@ -393,13 +413,14 @@ mod tests {
             }
         }
         let mut r = result(LinkKind::Wifi, 1, 1.0, 1.0);
-        r.down6.loaded = r.idle.clone().into();
+        r.down6.as_mut().unwrap().loaded = r.idle.clone().into();
+        r.cut_short = Some("stopped early".into());
         let mut found = std::collections::BTreeSet::new();
         keys(&serde_json::to_value(&r).unwrap(), &mut found);
         let allowed = [
             // SpeedResult
             "v mode at hour link linkMbps wifiSignal server site dnsMs connectMs idle lagDown lagUp sqmHint",
-            "down1 down6 up bytesTotal secondsTotal",
+            "down1 down6 up bytesTotal secondsTotal cutShort",
             // Throughput
             "conns mbps perConn bytes seconds fromS toS warmupS steady spreadPct ended atLeast",
             "p10 p50 p90 perSecond samples ifBytes otherMbps loaded",

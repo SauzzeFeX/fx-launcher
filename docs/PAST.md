@@ -2,6 +2,14 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## Speed test: lighter Standard, keep what was measured (2026-12-01)
+- **Why:** the user's own Standard run was refused partway (after several seconds of download), which fits a volume or request-rate limit. The user chose "lighter + keep partial".
+- **Lighter:** Standard caps went from 450 / 900 / 600 MB (1.95 GB) to 250 / 700 / 300 MB (1.25 GB), about what Cloudflare's own client asks for at most. Loaded pings every 400 ms instead of 250, at most 20 per part (`LOADED_MAX`), in both modes. Light's caps unchanged (145 MB).
+- **Keep partial:** `down6` and `up` are now optional and `cutShort` holds the reason. A refusal during Download · 6 or Upload keeps what was measured, skips the rest and saves the run; a refusal before the first download finishes still stops with nothing saved. Older saved results read back unchanged. The UI falls back to the one-connection download, shows "Not measured" for skipped parts and the refusal note in amber; gallery "history" state shows a cut-short run, and "errors" now carries the full-stop refusal.
+- **Review fixes (independent review):** a refusal caught by the last busy-line ping of a part, after that part's result is in, is now remembered by the pinger, so the next part never starts (`next_part`); data used counts the last moment before a refusal; without the 6-connection download, busy-line lag and the SQM hint come from the 1-connection download's pings.
+- **Tests:** `a_refusal_after_the_downloads_keeps_them` (a stand-in that refuses uploads with 429 and Retry-After), `a_refusal_a_ping_caught_skips_the_next_part`, `older_results_and_cut_short_ones_read_back`; the stored-fields test now allows `cutShort`.
+- **Checks:** 370 Rust tests, clippy at baseline (10), `tsc`, import audit, gallery check; speed states looked at (cut-short history, healthy, errors).
+
 ## User fixes: reel strip, artwork, speed graph, refusal details (2026-12-01)
 - **Reel strip:** frames about twice as tall (`clamp(64px,11cqw,132px)`), names in 14 px, bigger arrows and counter. Looked at in the gallery at 1280x800 and 900x700.
 - **Change artwork:** the reel's big picture used FX's wide art whenever there was one, so a picked cover never showed there. Now uploading, picking a cover or Use Icon also drops the wide art and marks it declined (`hero_path = ''`), so the big frame shows the user's picture, and fill-missing doesn't fetch the wide art back. Auto-fetch brings it back. Applies from the next pick, so a cover picked earlier has to be picked again once. Test `a_declined_wide_art_is_not_missing`.

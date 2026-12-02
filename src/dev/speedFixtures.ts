@@ -80,7 +80,10 @@ function throughput(conns: number, mbps: number, secs: number, loaded: PingStats
   };
 }
 
-function result(at: number, hour: number, link: "cable" | "wifi", down: number, up: number, idle: number, lag: number): SpeedResult {
+/** A whole run: every part measured. */
+type Whole = SpeedResult & { down6: Throughput; up: Throughput };
+
+function result(at: number, hour: number, link: "cable" | "wifi", down: number, up: number, idle: number, lag: number): Whole {
   const idleStats = ping(idle, 1.2);
   const down6 = throughput(6, down, 8.1, ping(idle + lag, 6.5, 32), link === "cable" ? 12 : 0);
   const upT = throughput(4, up, 7.6, ping(idle + lag * 0.66, 5.2, 30));
@@ -106,6 +109,7 @@ function result(at: number, hour: number, link: "cable" | "wifi", down: number, 
     up: upT,
     bytesTotal: down1.bytes + down6.bytes + upT.bytes,
     secondsTotal: 31.2,
+    cutShort: null,
   };
 }
 
@@ -137,7 +141,7 @@ export const SPEED_PREFLIGHT: SpeedPreflight = {
   whyNot: null,
   suggested: "standard",
   modes: [
-    { mode: "standard", bytes: 1_950_000_000 },
+    { mode: "standard", bytes: 1_250_000_000 },
     { mode: "light", bytes: 145_000_000 },
   ],
 };
@@ -161,7 +165,7 @@ export const SPEED_RUNNING: SpeedStatus = {
   idleMs: 11.1,
   loadedPings: [64.2, 78.9, 88.1, 90.4, 91.7, 89.8, 92.3, 90.9, 93.1, 91.2, 90.4, 92.8, 89.9, 91.6, 90.7, 92.2, 91.4, 90.1],
   bytesUsed: 812_000_000,
-  bytesPlanned: 1_950_000_000,
+  bytesPlanned: 1_250_000_000,
   link: "cable",
   site: "SEA",
   down1Mbps: 310.1,
@@ -235,10 +239,24 @@ export const SPEED_RESULT_CAPPED: SpeedResult = {
   secondsTotal: 9.8,
 };
 
+const cut = result(NOW - 20 * 60, 19, "cable", 905, 38, 11, 74);
+/** The server refused the upload: the downloads are kept, the upload isn't measured. */
+export const SPEED_RESULT_CUT: SpeedResult = {
+  ...cut,
+  up: null,
+  lagUp: null,
+  bytesTotal: cut.down1.bytes + cut.down6.bytes + 21_000_000,
+  secondsTotal: 22.6,
+  cutShort:
+    "Cloudflare's test server said FX asked too often (code 429), so the test stopped early. What was measured before that is kept. Try again later.",
+};
+
+export const SPEED_DONE_CUT: SpeedStatus = { state: "done", id: 12, runId: 12, result: SPEED_RESULT_CUT };
 export const SPEED_DONE_ROUGH: SpeedStatus = { state: "done", id: 11, runId: 11, result: SPEED_RESULT_ROUGH };
 
 export const SPEED_HISTORY_EMPTY: SpeedHistory = { runs: [], patterns: [], keep: 50 };
 export const SPEED_HISTORY_ROUGH: SpeedHistory = { ...SPEED_HISTORY, runs: [{ id: 11, result: SPEED_RESULT_ROUGH }, ...SPEED_HISTORY.runs] };
+export const SPEED_HISTORY_CUT: SpeedHistory = { ...SPEED_HISTORY, runs: [{ id: 12, result: SPEED_RESULT_CUT }, ...SPEED_HISTORY.runs] };
 export const SPEED_HISTORY_CAPPED: SpeedHistory = { ...SPEED_HISTORY, runs: [{ id: 10, result: SPEED_RESULT_CAPPED }, ...SPEED_HISTORY.runs] };
 
 /** Windows says the connection is metered: Light comes first. */

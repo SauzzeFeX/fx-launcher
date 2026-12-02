@@ -48,6 +48,8 @@ import {
   SPEED_DONE_ROUGH,
   SPEED_FIXTURES,
   SPEED_HISTORY_CAPPED,
+  SPEED_DONE_CUT,
+  SPEED_HISTORY_CUT,
   SPEED_HISTORY_EMPTY,
   SPEED_HISTORY_ROUGH,
   SPEED_PREFLIGHT_COOLDOWN,
@@ -1040,8 +1042,8 @@ for (const [state, patch] of Object.entries(SPACE_STATES) as [GalleryState, (f: 
 }
 
 // Speed test UI, per state: empty = idle on a metered line with no history; healthy = a test just done;
-// learning = running; history = stopped by the server, in the cooldown; live = blocked by a game, a capped
-// result last; worse = a rough Wi-Fi result (CGNAT, partial public info); errors = the reads fail.
+// learning = running; history = cut short by the server (what was measured kept), in the cooldown; live = blocked by a game, a capped
+// result last; worse = a rough Wi-Fi result (CGNAT, partial public info); errors = the reads fail after a run the server refused.
 const SPEED_STATES: Partial<Record<GalleryState, (f: Fixture) => void>> = {
   empty: (f) => {
     f.responses.speed_status = { state: "idle" };
@@ -1052,8 +1054,9 @@ const SPEED_STATES: Partial<Record<GalleryState, (f: Fixture) => void>> = {
     f.responses.speed_status = SPEED_RUNNING;
   },
   history: (f) => {
-    f.responses.speed_status = SPEED_STOPPED;
+    f.responses.speed_status = SPEED_DONE_CUT;
     f.responses.speed_preflight = SPEED_PREFLIGHT_COOLDOWN;
+    f.responses.speed_history = SPEED_HISTORY_CUT;
   },
   live: (f) => {
     f.responses.speed_status = { state: "idle" };
@@ -1068,6 +1071,7 @@ const SPEED_STATES: Partial<Record<GalleryState, (f: Fixture) => void>> = {
     f.responses.connection_times = CONNECTION_TIMES_CGNAT;
   },
   errors: (f) => {
+    f.responses.speed_status = SPEED_STOPPED;
     f.reject.push("speed_preflight", "speed_history", "connection_info");
   },
 };

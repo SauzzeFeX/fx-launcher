@@ -23,6 +23,7 @@ import {
   bytes,
   connectionsVerdict,
   downloadTime,
+  headline,
   lagVerdict,
   linkSpeed,
   linkVerdict,
@@ -328,14 +329,15 @@ function TestDial({ status, shown, fresh, children }: { status: SpeedStatus; sho
     );
   }
   const r = shown?.result;
+  const down = r ? headline(r) : null;
   return (
     <Dial
-      value={r ? r.down6.mbps : 0}
+      value={down ? down.mbps : 0}
       scale={1000}
       tone="down"
-      big={r ? mbps(r.down6.mbps) : "0"}
-      unit={r?.down6.atLeast ? "Mbps · at least" : "Mbps"}
-      label={r ? (fresh ? "Download · whole line" : "Last test · download") : "Download speed shows here"}
+      big={down ? mbps(down.mbps) : "0"}
+      unit={down?.atLeast ? "Mbps · at least" : "Mbps"}
+      label={r ? (fresh ? (r.down6 ? "Download · whole line" : "Download · 1 connection") : "Last test · download") : "Download speed shows here"}
       state={status.state === "stopped" ? "Stopped" : fresh ? "Done" : "Ready"}
       stateTone={status.state === "stopped" ? "stopped" : fresh ? "done" : "ready"}
       live={false}
@@ -442,9 +444,10 @@ function Results({ shown, onDelete }: { shown: Shown; onDelete: (id: number) => 
   const r = shown.result;
   const lag = lagVerdict(r);
   const link = linkVerdict(r);
-  const other = otherVerdict(r.down6);
-  const lagCard =
-    r.lagDown == null || !r.down6.loaded ? "–" : r.down6.loaded.p50 >= PING_FLOOR_MS ? "3 s or more" : `+${Math.max(0, Math.round(r.lagDown))} ms`;
+  const down = headline(r);
+  const busy = down.loaded ?? null;
+  const other = otherVerdict(down);
+  const lagCard = r.lagDown == null || !busy ? "–" : busy.p50 >= PING_FLOOR_MS ? "3 s or more" : `+${Math.max(0, Math.round(r.lagDown))} ms`;
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-1">
@@ -454,21 +457,26 @@ function Results({ shown, onDelete }: { shown: Shown; onDelete: (id: number) => 
         </span>
       </div>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <Stat label="Download" value={speedWords(r.down6)} sub={`${mbs(r.down6.mbps)} MB/s · ${steadiness(r.down6)}`} />
-        <Stat label="Upload" value={speedWords(r.up)} sub={`${mbs(r.up.mbps)} MB/s · ${steadiness(r.up)}`} />
+        <Stat label="Download" value={speedWords(down)} sub={`${mbs(down.mbps)} MB/s · ${r.down6 ? steadiness(down) : "1 connection only"}`} />
+        {r.up ? (
+          <Stat label="Upload" value={speedWords(r.up)} sub={`${mbs(r.up.mbps)} MB/s · ${steadiness(r.up)}`} />
+        ) : (
+          <Stat label="Upload" value="–" sub="Not measured: the test stopped early" />
+        )}
         <Stat label="Ping, quiet line" value={ms(r.idle.p50)} sub={`Jitter ${ms(r.idle.jitter)}`} />
         <Stat
           label="Busy-line lag"
           value={lagCard}
-          sub={r.down6.loaded ? `${loadedMs(r.down6.loaded.p50)} while downloading` : "Not measured"}
+          sub={busy ? `${loadedMs(busy.p50)} while downloading` : "Not measured"}
           warn={r.sqmHint}
         />
       </div>
 
       <ul className={`grid gap-1.5 text-body text-zinc-200 ${CARD}`}>
+        {r.cutShort && <li className="text-amber-200">{r.cutShort}</li>}
         <li>
-          A 60 GB game: {downloadTime(60, r.down6.mbps)}
-          {r.down6.atLeast ? " or less" : ""}.
+          A 60 GB game: {downloadTime(60, down.mbps)}
+          {down.atLeast || !r.down6 ? " or less" : ""}.
         </li>
         <li>{connectionsVerdict(r)}</li>
         {lag && <li>{lag}</li>}
@@ -535,18 +543,19 @@ const PHASES = [
 
 function PhaseGraph({ r }: { r: SpeedResult }) {
   const [phase, setPhase] = useState<(typeof PHASES)[number]["key"]>("down6");
-  const p = PHASES.find((x) => x.key === phase) ?? PHASES[1];
-  const t: Throughput = r[p.key];
+  const have = PHASES.filter((x) => r[x.key]);
+  const p = have.find((x) => x.key === phase) ?? have.find((x) => x.key === "down6") ?? have[0];
+  const t: Throughput = r[p.key] ?? r.down1;
   const span = Math.max(1, Math.ceil(t.samples.length / 10));
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap gap-1 px-1" role="group" aria-label="Which part of the test to graph">
-        {PHASES.map((x) => (
+        {have.map((x) => (
           <button
             key={x.key}
-            aria-pressed={x.key === phase}
+            aria-pressed={x.key === p.key}
             onClick={() => setPhase(x.key)}
-            className={`rounded-md px-3 py-1 text-small transition-colors ${x.key === phase ? "bg-white/[0.08] text-zinc-100" : "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300"}`}
+            className={`rounded-md px-3 py-1 text-small transition-colors ${x.key === p.key ? "bg-white/[0.08] text-zinc-100" : "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300"}`}
           >
             {x.label}
           </button>
@@ -600,6 +609,15 @@ function Details({ r }: { r: SpeedResult }) {
             <tbody className="text-zinc-200 select-text">
               {PHASES.map((p) => {
                 const t = r[p.key];
+                if (!t)
+                  return (
+                    <tr key={p.key} className="border-t border-white/[0.05]">
+                      <td className="py-1 pr-4 whitespace-nowrap text-zinc-400">{p.label}</td>
+                      <td colSpan={7} className="py-1 text-zinc-500">
+                        Not measured: the test stopped early
+                      </td>
+                    </tr>
+                  );
                 return (
                   <tr key={p.key} className="border-t border-white/[0.05]">
                     <td className="py-1 pr-4 whitespace-nowrap text-zinc-400">
@@ -624,7 +642,7 @@ function Details({ r }: { r: SpeedResult }) {
             </tbody>
           </table>
           <p className="pt-2 text-small text-zinc-500">
-            Counted: seconds into each part; the first {r.down6.warmupS} s are warm-up and not counted. Data includes the warm-up. MB/s is Mbps divided by 8.
+            Counted: seconds into each part; the first {r.down1.warmupS} s are warm-up and not counted. Data includes the warm-up. MB/s is Mbps divided by 8.
           </p>
         </div>
 
@@ -667,6 +685,7 @@ function Details({ r }: { r: SpeedResult }) {
           <span className={EYEBROW}>Each second, Mbps</span>
           {PHASES.map((p) => {
             const t = r[p.key];
+            if (!t) return null;
             return (
               <div key={p.key} className="grid gap-0.5 text-small">
                 <span className="text-zinc-400">
@@ -747,7 +766,7 @@ const History = memo(function History({
   const runs = history?.runs ?? [];
   const cable = runs.find((r) => r.result.link === "cable");
   const wifi = runs.find((r) => r.result.link === "wifi");
-  const top = Math.max(1, ...runs.map((r) => r.result.down6.mbps));
+  const top = Math.max(1, ...runs.map((r) => headline(r.result).mbps));
   return (
     <section data-find="speed-history" className="grid gap-3">
       <h2 className={HEADING}>Speed test history</h2>
@@ -761,7 +780,7 @@ const History = memo(function History({
       ))}
       {cable && wifi && (
         <p className="px-1 text-body text-zinc-300">
-          Latest on cable: {speedWords(cable.result.down6)} down. Latest on Wi-Fi: {speedWords(wifi.result.down6)} down.
+          Latest on cable: {speedWords(headline(cable.result))} down. Latest on Wi-Fi: {speedWords(headline(wifi.result))} down.
         </p>
       )}
       {runs.length > 0 && (
@@ -779,20 +798,19 @@ const History = memo(function History({
                 <span className="text-zinc-400">{LINK_WORD[r.link]}</span>
                 <span className="flex items-center gap-2">
                   <span className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.06] sm:block">
-                    <span className="block h-full rounded-full" style={{ width: `${(r.down6.mbps / top) * 100}%`, background: TONE.down.base }} />
+                    <span className="block h-full rounded-full" style={{ width: `${(headline(r).mbps / top) * 100}%`, background: TONE.down.base }} />
                   </span>
                   <span className="text-zinc-100 tabular-nums">
-                    {r.down6.atLeast ? "≥ " : ""}
-                    {mbps(r.down6.mbps)} down
+                    {headline(r).atLeast || !r.down6 ? "≥ " : ""}
+                    {mbps(headline(r).mbps)} down
                   </span>
                 </span>
                 <span className="hidden text-zinc-300 tabular-nums sm:block">
-                  {r.up.atLeast ? "≥ " : ""}
-                  {mbps(r.up.mbps)} up
+                  {r.up ? `${r.up.atLeast ? "≥ " : ""}${mbps(r.up.mbps)} up` : "– up"}
                 </span>
                 <span className="hidden text-zinc-300 tabular-nums sm:block">{ms(r.idle.p50)}</span>
                 <span className={`hidden tabular-nums sm:block ${r.sqmHint ? "text-amber-300" : "text-zinc-400"}`}>
-                  {r.down6.loaded && r.down6.loaded.p50 >= PING_FLOOR_MS ? "lag 3 s+" : r.lagDown != null ? `lag +${Math.max(0, Math.round(r.lagDown))}` : ""}
+                  {(headline(r).loaded?.p50 ?? 0) >= PING_FLOOR_MS ? "lag 3 s+" : r.lagDown != null ? `lag +${Math.max(0, Math.round(r.lagDown))}` : ""}
                 </span>
               </button>
               <DeleteButton label="Delete" onDelete={() => onDelete(id)} />
