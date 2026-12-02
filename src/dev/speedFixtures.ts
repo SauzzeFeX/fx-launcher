@@ -172,6 +172,24 @@ export const SPEED_RUNNING: SpeedStatus = {
   down6Mbps: null,
 };
 
+/**
+ * A live download for `?sim=speed` (state=learning): what a fast line looks like
+ * to the graph, in invented numbers. A ramp, a dip about every 0.4 s, a peak that
+ * keeps rising past the dial's 1,000, and the 12 s phase starting over.
+ */
+export function simSpeed(tick: number): SpeedStatus {
+  const n = tick % 121;
+  const v = Array.from({ length: n }, (_, i) => {
+    const ramp = Math.min(1, (i + 1) / 14);
+    const rise = 1020 + i * 2.2 + 40 * Math.sin(i / 6);
+    const dip = i % 4 === 3 ? 0.8 : 1;
+    const wobble = ((i * 7919) % 13) - 6;
+    return Math.round(ramp * rise * dip + wobble * 4);
+  });
+  const mbps = n ? v.slice(-10).reduce((a, b) => a + b, 0) / Math.min(10, n) : 0;
+  return { ...(SPEED_RUNNING as Extract<SpeedStatus, { state: "running" }>), phase: "down6", phaseS: n / 10, samples: v, mbps: Math.round(mbps), progress: 35 + (30 * n) / 120 };
+}
+
 export const SPEED_DONE: SpeedStatus = { state: "done", id: 9, runId: 9, result: SPEED_RESULT };
 
 export const SPEED_STOPPED: SpeedStatus = { state: "stopped", id: 10, why: "Cloudflare's test server said FX asked too often (code 429), so the test stopped. Nothing was saved. Try again later." };

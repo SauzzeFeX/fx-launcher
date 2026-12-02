@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useMotionOn } from "../../lib/motionOn";
 import "./speed.css";
 
@@ -228,17 +228,99 @@ export function smooth(v: number[], k = 2): number[] {
   });
 }
 
-/** A curve through the points (Catmull-Rom as cubic Béziers), kept inside 0..h. */
-function curve(pts: (readonly [number, number])[], h: number): string {
-  if (!pts.length) return "";
+type P = readonly [number, number];
+
+/**
+ * A curve through the points (Catmull-Rom as cubic Béziers), kept inside 0..h.
+ * `upTo` (live drawing) ends it part-way: the whole first n points, then
+ * the next segment as far as the fraction, cut from the final curve so
+ * nothing already drawn changes as it grows. Returns the path and its end.
+ */
+export function curve(pts: P[], h: number, upTo?: number): { d: string; end: P | null } {
+  if (!pts.length) return { d: "", end: null };
+  const last = upTo === undefined ? pts.length - 1 : Math.max(0, Math.min(pts.length - 1, upTo));
+  const whole = Math.floor(last);
+  const frac = last - whole;
   const f = (n: number) => n.toFixed(1);
-  const cy = (n: number) => f(Math.max(0, Math.min(h, n)));
-  let d = `M ${f(pts[0][0])} ${f(pts[0][1])}`;
-  for (let i = 0; i < pts.length - 1; i++) {
+  const cl = (n: number) => Math.max(0, Math.min(h, n));
+  let d = `M ${f(pts[0][0])} ${f(cl(pts[0][1]))}`;
+  let end: P = [pts[0][0], cl(pts[0][1])];
+  const segs = frac > 0 ? whole + 1 : whole;
+  for (let i = 0; i < segs; i++) {
     const [p0, p1, p2, p3] = [pts[i - 1] ?? pts[i], pts[i], pts[i + 1], pts[i + 2] ?? pts[i + 1]];
-    d += ` C ${f(p1[0] + (p2[0] - p0[0]) / 6)} ${cy(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${cy(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
+    let a: P = [p1[0] + (p2[0] - p0[0]) / 6, cl(p1[1] + (p2[1] - p0[1]) / 6)];
+    let b: P = [p2[0] - (p3[0] - p1[0]) / 6, cl(p2[1] - (p3[1] - p1[1]) / 6)];
+    let e: P = [p2[0], cl(p2[1])];
+    if (i === whole) {
+      // de Casteljau: the first `frac` of this segment.
+      const t = frac;
+      const lerp = (u: P, v: P): P => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t];
+      const s: P = [p1[0], cl(p1[1])];
+      const q0 = lerp(s, a);
+      const q1 = lerp(a, b);
+      const q2 = lerp(b, e);
+      const r0 = lerp(q0, q1);
+      const r1 = lerp(q1, q2);
+      [a, b, e] = [q0, r0, lerp(r0, r1)];
+    }
+    d += ` C ${f(a[0])} ${f(a[1])} ${f(b[0])} ${f(b[1])} ${f(e[0])} ${f(e[1])}`;
+    end = e;
   }
-  return d;
+  return { d, end };
+}
+
+/** Samples kept behind the newest while live: the drawn curve's last segment
+ * reaches two points ahead, and each point's half-second average needs two
+ * more, so nothing drawn changes when the next sample comes. */
+const LIVE_LAG = 4;
+
+/**
+ * While a phase runs (and motion is on): where the line ends, in samples,
+ * moving every frame at the samples' own pace (10 a second) and a little
+ * faster or slower to stay about one sample behind what has arrived, so a
+ * late tick (two samples at once) doesn't make it jump or stall; and the
+ * scale's top, easing to a new peak instead of jumping.
+ */
+function useLiveDraw(shown: number[], on: boolean): { upTo: number; top: number } | null {
+  const [, redraw] = useState(0);
+  const vals = useRef(shown);
+  const st = useRef({ upTo: 0, top: 0, last: 0, len: 0 });
+  useLayoutEffect(() => {
+    vals.current = shown;
+  });
+  useEffect(() => {
+    if (!on) return;
+    st.current = { upTo: 0, top: 0, last: 0, len: 0 };
+    let raf = 0;
+    let drawn = { upTo: -1, top: -1 };
+    const step = (now: number) => {
+      const s = st.current;
+      const v = vals.current;
+      const dt = s.last ? Math.min(0.1, (now - s.last) / 1000) : 0;
+      s.last = now;
+      if (v.length < s.len) Object.assign(s, { upTo: 0, top: 0 }); // the next phase
+      s.len = v.length;
+      const end = Math.max(0, v.length - 1 - LIVE_LAG);
+      const behind = end - s.upTo;
+      s.upTo = Math.min(end, s.upTo + dt * 10 * Math.max(0.2, Math.min(4, behind)));
+      let peak = 1;
+      for (let i = 0; i <= Math.min(v.length - 1, Math.ceil(s.upTo)); i++) peak = Math.max(peak, v[i]);
+      const want = peak * 1.25;
+      s.top = s.top && Math.abs(want - s.top) > want * 0.001 ? s.top + (want - s.top) * (1 - Math.exp(-dt / 0.25)) : want;
+      // Caught up and at rest (a stalled line, or the last sample in): nothing to redraw.
+      if (Math.abs(s.upTo - drawn.upTo) > 0.001 || s.top !== drawn.top) {
+        drawn = { upTo: s.upTo, top: s.top };
+        redraw((n) => n + 1);
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(raf);
+      st.current = { upTo: 0, top: 0, last: 0, len: 0 }; // the next live start begins clean
+    };
+  }, [on]);
+  return on ? st.current : null;
 }
 
 /**
@@ -275,14 +357,15 @@ export function Graph({
   const H = 200;
   const pingView = pings != null;
   const shown = smooth(samples);
-  const top = pingView ? Math.max(1, ...pings) * 1.4 : Math.max(1, band?.mid ?? 0, ...shown) * 1.25;
+  const drawing = useLiveDraw(shown, live && motion && !pingView);
+  // Before the first live frame the eased top is still 0: use the plain one.
+  const top = pingView ? Math.max(1, ...pings) * 1.4 : drawing && drawing.top > 0 ? drawing.top : Math.max(1, band?.mid ?? 0, ...shown) * 1.25;
   const y = (v: number) => H - (Math.min(v, top) / top) * (H - 16);
   const x = (i: number) => (Math.min((i + 1) / 10, spanS) / spanS) * W;
   const pts = shown.map((v, i) => [x(i), y(v)] as const);
-  const line = curve(pts, H);
-  const area = pts.length > 1 ? `${line} L ${pts[pts.length - 1][0].toFixed(1)} ${H} L ${pts[0][0].toFixed(1)} ${H} Z` : "";
+  const { d: line, end: last } = curve(pts, H, drawing?.upTo);
+  const area = line && last && last[0] > pts[0][0] ? `${line} L ${last[0].toFixed(1)} ${H} L ${pts[0][0].toFixed(1)} ${H} Z` : "";
   const warmW = pingView ? 0 : (Math.min(warmupS, spanS) / spanS) * W;
-  const last = pts[pts.length - 1];
   const bandTop = band ? y(band.mid * 1.05) : 0;
   const bandBottom = band ? y(band.mid * 0.95) : 0;
   return (
@@ -319,8 +402,10 @@ export function Graph({
             />
           )}
           {!pingView && area && <path d={area} fill={c.glow} opacity={0.22} />}
+          {/* The glow is a wider faint stroke under the line, not a filter, so redrawing it every frame stays cheap. */}
+          {!pingView && line && <path d={line} fill="none" stroke={c.glow} strokeWidth={7} strokeOpacity={0.35} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
           {!pingView && line && (
-            <path d={line} fill="none" stroke={c.base} strokeWidth={2.2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" style={{ filter: `drop-shadow(0 0 4px ${c.glow})` }} />
+            <path data-graph-line d={line} fill="none" stroke={c.base} strokeWidth={2.2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           )}
         </svg>
         {warmW > 0 && <span className="absolute top-2 left-2 font-mono text-[10px] tracking-[0.06em] text-zinc-400 uppercase">Warm-up · not counted</span>}
@@ -339,12 +424,12 @@ export function Graph({
             />
           ))}
         {live && last && !pingView && (
-          <span aria-hidden="true" className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2" style={{ left: `${(last[0] / W) * 100}%`, top: `${(last[1] / H) * 100}%` }}>
+          <span data-graph-head aria-hidden="true" className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2" style={{ left: `${(last[0] / W) * 100}%`, top: `${(last[1] / H) * 100}%` }}>
             <span className="absolute inset-0 rounded-full" style={{ background: c.base }} />
             {motion && <span className="absolute inset-0 animate-ping rounded-full border" style={{ borderColor: c.base }} />}
           </span>
         )}
-        <span className="absolute right-2.5 bottom-2 font-mono text-[10px] text-zinc-400">
+        <span data-graph-scale className="absolute right-2.5 bottom-2 font-mono text-[10px] text-zinc-400">
           {pingView ? `0–${Math.round(top)} ms` : `0–${Math.round(top).toLocaleString("en-US")} Mbps · ${spanS} s`}
         </span>
       </div>

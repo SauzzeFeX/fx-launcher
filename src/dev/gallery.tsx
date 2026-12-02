@@ -6,6 +6,7 @@
 // tab: health|sessions|changes|network|boost (view=optimizer), clean|map (module:space), settings|startup|apps|skip (module:debloat)  expand: good,details  window=dock (dock=closed, docklite=1)  perf=1: Performance Mode.
 // docklite=1 on the main window: the dock's plain look is saved, so Settings offers the full look again.
 // theme=<preset id>, e.g. marquee. search=<text>: the search dropdown open with that typed. card=<report id>: the card a finished check leaves. category=<item id>: the category dialog.
+// sim=speed: a live download on the speed graph (pair with tab=network&scroll=speed-test) to judge its motion.
 // Free up space: tab=games (module:space) shows the Games tab; the admin items sit at the end of tab=clean.
 // Unmocked commands: red banner, <html data-unmocked>, console "[gallery] status". Shots: scripts/gallery-shots.mjs.
 // Search finds features: findcheck=1 opens every setting and tool search knows (src/lib/features.ts), as search does, and fails on one that never shows.
@@ -238,6 +239,15 @@ async function main() {
       const el = await waitFor(() => document.querySelector(`[data-find="${CSS.escape(scrollTo)}"]`));
       await sleep(400); // let the fixtures' answers render first, so the page is its full height
       el?.scrollIntoView({ block: "start" });
+    }
+    // ?sim=speed: a live download every 100 ms, late now and then (two samples in one event), as the backend sends them.
+    if (!DEMO && q.get("sim") === "speed") {
+      const { simSpeed } = await import("./speedFixtures");
+      let tick = 0;
+      window.setInterval(() => {
+        tick += tick % 17 === 16 ? 2 : 1;
+        void emit("speed-progress", simSpeed(tick));
+      }, 100);
     }
   }
   if (DEMO) demoLabel();

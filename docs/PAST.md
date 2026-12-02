@@ -2,6 +2,12 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## Speed graph: smooth while live (2026-12-02)
+- **Bug (user: "Speed graph" is the choppy animation):** the live line moved in 100 ms steps, sometimes two at once (a late tick carries two samples); its newest points redrew as the half-second average filled in; the scale jumped to each new peak (19 jumps of up to 7% in 6 s).
+- **Fix (`useLiveDraw`, `curve` in `SpeedDial.tsx`):** while a phase runs, the line's end moves every frame at the samples' own pace, speeding up or slowing a little to stay four samples behind the newest, so drawn parts are final and a late tick neither jumps nor stalls. The last segment is cut part-way along the curve. The scale eases to a new peak. The glow is an underlay stroke instead of a CSS drop-shadow (cheaper per frame). Motion off or not live: drawn as before.
+- **Measured** in headless Edge on the gallery's new `?sim=speed` (a simulated download, late ticks included), over 6 s: head moves 60 → 1075 frames; drawn points moved up to 10.1 px → at most 0.3 px (scale easing); scale jumps 19 → 0. No NaN across a phase restart.
+- **Review fixes (independent review):** the first live frame no longer draws with a zero scale (NaN), and the loop stops re-rendering once the line has caught up and the scale is at rest.
+
 ## Battle.net: Diablo IV and Overwatch start without a Play click (2026-12-02)
 - **Bug:** Play showed Running for a second, brought Battle.net to the front and went back to Play now. FX started `Diablo IV.exe`, which only opens Battle.net with the game selected and exits; FX then saw nothing running and ended the session (0 playtime). Battle.net itself was fine.
 - **Fix:** Battle.net items whose product is `fenris` (Diablo IV) or `pro` (Overwatch) now start as `Battle.net.exe --exec="launch Fen"` / `"launch Pro"` (the route Lutris uses; the case-sensitive ids match Battle.net's own client log). No PID is returned, so the session is found by the game's exe and install folder, with the usual 180 s to appear. WoW keeps its direct launch, which works. Items with their own arguments or a launch URI are unchanged, since Battle.net's command can't pass arguments on.
