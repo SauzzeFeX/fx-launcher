@@ -2,6 +2,11 @@
 
 Moved from CURRENT.md on 2026-11-30. Newest first within each area. Live rules, decisions and the work queue stay in CURRENT.md.
 
+## Battle.net: Diablo IV and Overwatch start without a Play click (2026-12-02)
+- **Bug:** Play showed Running for a second, brought Battle.net to the front and went back to Play now. FX started `Diablo IV.exe`, which only opens Battle.net with the game selected and exits; FX then saw nothing running and ended the session (0 playtime). Battle.net itself was fine.
+- **Fix:** Battle.net items whose product is `fenris` (Diablo IV) or `pro` (Overwatch) now start as `Battle.net.exe --exec="launch Fen"` / `"launch Pro"` (the route Lutris uses; the case-sensitive ids match Battle.net's own client log). No PID is returned, so the session is found by the game's exe and install folder, with the usual 180 s to appear. WoW keeps its direct launch, which works. Items with their own arguments or a launch URI are unchanged, since Battle.net's command can't pass arguments on.
+- **Tests:** `launches_through_battle_net_only_where_the_exe_cant`. 371 Rust tests, clippy at baseline (10). Built in a separate worktree while the user played, so the running FX didn't restart. The real launch is the user's hand check.
+
 ## Speed test: lighter Standard, keep what was measured (2026-12-01)
 - **Why:** the user's own Standard run was refused partway (after several seconds of download), which fits a volume or request-rate limit. The user chose "lighter + keep partial".
 - **Lighter:** Standard caps went from 450 / 900 / 600 MB (1.95 GB) to 250 / 700 / 300 MB (1.25 GB), about what Cloudflare's own client asks for at most. Loaded pings every 400 ms instead of 250, at most 20 per part (`LOADED_MAX`), in both modes. Light's caps unchanged (145 MB).

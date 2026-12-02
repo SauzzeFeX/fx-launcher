@@ -176,6 +176,25 @@ fn spawn_target(item: &Item) -> anyhow::Result<Option<u32>> {
     if !p.exists() {
         return Err(anyhow::anyhow!("{path} no longer exists"));
     }
+    if let Some((bnet, id)) = crate::versions::bnet_launch(item) {
+        // The game's own exe would only open Battle.net. Returns no PID: the
+        // game is found by its install folder once Battle.net starts it.
+        use std::os::windows::process::CommandExt;
+        let arg = format!("--exec=\"launch {id}\"");
+        let mut cmd = Command::new(&bnet);
+        cmd.raw_arg(&arg);
+        if let Some(d) = bnet.parent() {
+            cmd.current_dir(d);
+        }
+        return match cmd.spawn() {
+            Ok(_) => Ok(None),
+            Err(e) if e.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED) => {
+                win::shell_open(&bnet.to_string_lossy(), Some(&arg), None)?;
+                Ok(None)
+            }
+            Err(e) => Err(e.into()),
+        };
+    }
     let workdir = item
         .working_dir
         .clone()

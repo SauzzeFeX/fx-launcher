@@ -616,6 +616,33 @@ pub fn open_store(item: &Item) -> Result<(), String> {
     }
 }
 
+/// Battle.net program ids for products whose own exe doesn't start the game:
+/// run directly, it only opens Battle.net with the game selected. The ids are
+/// case sensitive and match Battle.net's own logs ("Game Family Added: id=").
+/// WoW's exe starts the game itself, so it isn't listed.
+const PROGRAM_IDS: &[(&str, &str)] = &[("fenris", "Fen"), ("pro", "Pro")];
+
+/// The Battle.net program id that starts `item`, given its installed product
+/// codes. Items with their own arguments keep their direct launch, since
+/// Battle.net's launch command can't pass them on.
+fn bnet_program(item: &Item, products: &[String]) -> Option<&'static str> {
+    if item.source != "battlenet" || item.launch_uri.is_some() || item.args.as_deref().is_some_and(|a| !a.trim().is_empty()) {
+        return None;
+    }
+    products.iter().find_map(|p| PROGRAM_IDS.iter().find(|(code, _)| code == p).map(|(_, id)| *id))
+}
+
+/// Battle.net and the program id to ask it to launch, for games whose exe
+/// only opens Battle.net. Battle.net then starts the game without a Play click.
+pub fn bnet_launch(item: &Item) -> Option<(PathBuf, &'static str)> {
+    if item.source != "battlenet" {
+        return None;
+    }
+    let products: Vec<String> = bnet_rows(item, &product_db()).into_iter().map(|r| r.product).collect();
+    let id = bnet_program(item, &products)?;
+    Some((bnet_exe()?, id))
+}
+
 fn bnet_exe() -> Option<PathBuf> {
     let pdb = product_db();
     pdb.iter()
@@ -761,6 +788,26 @@ mod tests {
             last_played: None,
             added_at: 0,
         }
+    }
+
+    #[test]
+    fn launches_through_battle_net_only_where_the_exe_cant() {
+        let mut it = item(Path::new(r"D:\Games\Northwind"), "Northwind.exe");
+        let codes = |c: &[&str]| c.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Diablo IV and Overwatch: exact, case-sensitive program ids.
+        assert_eq!(bnet_program(&it, &codes(&["fenris"])), Some("Fen"));
+        assert_eq!(bnet_program(&it, &codes(&["pro"])), Some("Pro"));
+        // WoW's own exe starts the game; unknown products keep the direct launch.
+        assert_eq!(bnet_program(&it, &codes(&["wow", "wow_classic"])), None);
+        assert_eq!(bnet_program(&it, &[]), None);
+        // The item's own arguments can't go through Battle.net: keep them.
+        it.args = Some("-dx12".into());
+        assert_eq!(bnet_program(&it, &codes(&["fenris"])), None);
+        it.args = Some("  ".into());
+        assert_eq!(bnet_program(&it, &codes(&["fenris"])), Some("Fen"));
+        // Other stores never go through Battle.net.
+        it.source = "steam".into();
+        assert_eq!(bnet_program(&it, &codes(&["fenris"])), None);
     }
 
     #[test]
