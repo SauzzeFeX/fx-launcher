@@ -35,3 +35,7 @@ walkdir = "2.5.1"
 window-vibrancy = "0.8.1"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Threading", "Win32_System_Performance", "Win32_Graphics_Dxgi", "Wdk_System_SystemInformation", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_XboxController", "Win32_NetworkManagement_WiFi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_Diagnostics_Etw", "Win32_System_Time", "Win32_Networking_WinSock", "Win32_Networking_NetworkListManager", "Win32_Security_Cryptography", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_System_Ioctl", "Win32_System_IO"] }
 winreg = "0.56.0"
+# M-Lab's ndt7 test: a WebSocket over reqwest's upgraded connection (reqwest does the TLS), so no TLS features here.
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+# split() and the Sink/Stream helpers for that WebSocket. Already in Cargo.lock.
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }

@@ -232,6 +232,7 @@ pub fn run() {
             // Speed test and connection
             modules::speedtest::cmds::speed_preflight,
             modules::speedtest::cmds::speed_start,
+            modules::speedtest::cmds::speed_mlab_consent,
             modules::speedtest::cmds::speed_stop,
             modules::speedtest::cmds::speed_status,
             modules::speedtest::cmds::speed_history,

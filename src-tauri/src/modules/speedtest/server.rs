@@ -1,13 +1,15 @@
-//! The test server. Cloudflare only for now, behind a small trait so another
-//! server could be added later. Cloudflare's replies carry the visitor's IP
+//! Cloudflare's test server, behind a small trait for HTTP test servers.
+//! (M-Lab, the other server, speaks ndt7 over a WebSocket: see `ndt7`.)
+//! Cloudflare's replies carry the visitor's IP
 //! address and location in their headers; FX reads only the two it needs
 //! (`server-timing` and `colo`, the site code) and never looks at the rest.
 
 use reqwest::header::HeaderMap;
 
+use super::ServerKind;
+
 pub trait Server: Send + Sync {
-    /// "Cloudflare"
-    fn name(&self) -> &'static str;
+    fn kind(&self) -> ServerKind;
     /// The host name, for the DNS lookup and connect time.
     fn host(&self) -> &str;
     fn port(&self) -> u16;
@@ -48,8 +50,8 @@ impl Cloudflare {
 }
 
 impl Server for Cloudflare {
-    fn name(&self) -> &'static str {
-        "Cloudflare"
+    fn kind(&self) -> ServerKind {
+        ServerKind::Cloudflare
     }
     fn host(&self) -> &str {
         &self.host
