@@ -205,15 +205,19 @@ export default function SpeedTest() {
       setStarting(false);
     }
   };
+  const agreeing = useRef(false);
   const agree = async () => {
+    if (agreeing.current) return;
+    agreeing.current = true;
     try {
       await speedApi.mlabConsent(true);
+      setPre((p) => (p ? { ...p, mlabConsent: true } : p));
+      await start(true);
     } catch (e) {
       setStartErr(errorText(e));
-      return;
+    } finally {
+      agreeing.current = false;
     }
-    setPre((p) => (p ? { ...p, mlabConsent: true } : p));
-    await start(true);
   };
   const stop = () => {
     speedApi.stop().catch((e) => setStartErr(errorText(e)));
@@ -264,9 +268,9 @@ export default function SpeedTest() {
 
   const whyNot = starting
     ? "Starting…"
-    : preErr && !pre
+    : preErr && (!pre || pre.server !== server)
       ? "Can't start until FX can check your connection. Reopen this tab to try again."
-      : !pre
+      : !pre || pre.server !== server
         ? "Checking your connection…"
         : pre.canStart
           ? null
@@ -297,7 +301,7 @@ export default function SpeedTest() {
             {status.state === "running" ? (
               <>
                 <span className="text-body text-zinc-100" aria-live="polite">
-                  {PHASE_WORDS[status.phase]}
+                  {status.phase === "up" && status.server === "mlab" ? "Uploading on 1 connection…" : PHASE_WORDS[status.phase]}
                 </span>
                 <span
                   className="h-1 overflow-hidden rounded-full bg-white/[0.08]"
@@ -336,7 +340,7 @@ export default function SpeedTest() {
 
         {asking && !running && <MlabConsent onAgree={agree} onCancel={() => setAsking(false)} onError={setStartErr} />}
         {!running && pre && <ServerPicker server={server} onChange={pickServer} />}
-        {!running && pre && pre.modes.length > 1 && <ModePicker pre={pre} mode={chosen} onChange={setMode} />}
+        {!running && pre && pre.server === server && pre.modes.length > 1 && <ModePicker pre={pre} mode={chosen} onChange={setMode} />}
         {preErr && <LoadError what="the speed test" error={preErr} />}
         {startErr && (
           <p role="alert" className="px-1 text-body text-rose-300">
@@ -480,7 +484,7 @@ function TestDial({ status, shown, fresh, children }: { status: SpeedStatus; sho
         scale={up ? 50 : 1000}
         tone={up ? "up" : "down"}
         big={pinging ? (ping != null ? String(Math.round(ping)) : "–") : mbps(status.mbps)}
-        unit={pinging ? "ms ping" : "Mbps"}
+        unit={pinging ? (status.server === "mlab" ? "" : "ms ping") : "Mbps"}
         label={
           pinging
             ? status.server === "mlab"
@@ -593,8 +597,8 @@ function Live({ live }: { live: SpeedLive }) {
         tone={tone}
         band={null}
         live
-        title={pinging ? "Idle ping" : (steps.find((s) => s.phase === live.phase)?.label ?? "")}
-        note={pinging ? `${live.idlePings.length} pings` : `${live.phaseS.toFixed(1)} s`}
+        title={pinging ? (mlab ? "Finding the test server" : "Idle ping") : (steps.find((s) => s.phase === live.phase)?.label ?? "")}
+        note={pinging ? (mlab ? "" : `${live.idlePings.length} pings`) : `${live.phaseS.toFixed(1)} s`}
       />
       {!pinging && (
         <div className="grid gap-3 sm:grid-cols-2">
