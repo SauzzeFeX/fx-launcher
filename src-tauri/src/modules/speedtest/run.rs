@@ -44,6 +44,8 @@ pub enum Stop {
 /// Which request a refusal came back on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Req {
+    /// M-Lab's request for a test server.
+    Locate,
     Ping,
     Download,
     Upload,
@@ -76,6 +78,7 @@ impl Refusal {
     fn words(self, kept: &str) -> String {
         let what = match (self.status, self.on) {
             (429, _) => "said FX asked too often",
+            (_, Req::Locate) => "turned FX away",
             (_, Req::Ping) => "turned a ping away",
             (_, Req::Download) => "turned a download away",
             (_, Req::Upload) => "turned an upload away",
@@ -85,7 +88,11 @@ impl Refusal {
             Some(s) => format!("It asked FX to wait {s} seconds before trying again."),
             None => "Try again later.".into(),
         };
-        format!("{}'s test server {what} (code {}), so the test stopped{kept} {wait}", self.by.name(), self.status)
+        let who = match self.on {
+            Req::Locate => self.by.name().to_string(),
+            _ => format!("{}'s test server", self.by.name()),
+        };
+        format!("{who} {what} (code {}), so the test stopped{kept} {wait}", self.status)
     }
 }
 
@@ -352,6 +359,8 @@ async fn mlab_steps(cx: &Cx, l: &ndt7::Locate, live: &mut Live) -> Result<Parts,
                 opened = Some((t, ws, connect_ms, dns_ms));
                 break;
             }
+            // Too many requests: M-Lab is limiting this connection, so no other server is asked.
+            Err(Stop::Refused(r)) if r.status == 429 => return Err(Stop::Refused(r)),
             Err(Stop::Refused(r)) => refusal = Some(r),
             Err(_) => {}
         }
@@ -1243,6 +1252,11 @@ mod tests {
                     *e.status_mut() = http::StatusCode::FORBIDDEN;
                     return Err(e);
                 }
+                if path.ends_with("access_token=slow") {
+                    let mut e = ErrorResponse::new(None);
+                    *e.status_mut() = http::StatusCode::TOO_MANY_REQUESTS;
+                    return Err(e);
+                }
                 resp.headers_mut().insert("sec-websocket-protocol", http::HeaderValue::from_static(PROTO));
                 Ok(resp)
             };
@@ -1347,6 +1361,23 @@ mod tests {
             }
             let got = s.seen.received.load(Relaxed);
             assert!(got <= up.bytes && up.bytes - got <= up.bytes / 100, "counted {} vs received {got}: only framing apart", up.bytes);
+        }
+
+        #[test]
+        fn mlab_too_many_requests_asks_no_other_server() {
+            let s = stand(&["slow", "ok"], "200 OK", false);
+            let stop = rt().block_on(run(&cx(&s, WHOLE), 1, Mode::Standard)).unwrap_err();
+            assert_eq!(stop, Stop::Refused(Refusal { by: ServerKind::Mlab, status: 429, on: Req::Download, retry_after_s: None }));
+            assert_eq!(lock(&s.seen.asked).len(), 1);
+        }
+
+        #[test]
+        fn mlab_locate_limit_is_a_refusal() {
+            let s = stand(&["ok"], "429 Too Many Requests", false);
+            let stop = rt().block_on(run(&cx(&s, WHOLE), 1, Mode::Standard)).unwrap_err();
+            assert_eq!(stop, Stop::Refused(Refusal { by: ServerKind::Mlab, status: 429, on: Req::Locate, retry_after_s: None }));
+            assert!(stop.text().starts_with("M-Lab said FX asked too often (code 429), so the test stopped."), "{}", stop.text());
+            assert!(lock(&s.seen.asked).is_empty());
         }
 
         #[test]

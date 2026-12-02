@@ -42,10 +42,10 @@ const UP_FOR: Duration = Duration::from_secs(10);
 /// what's been sent, up to 1 MB (ndt7's rule, and ndt7-client-go's top size).
 const MIN_MSG: usize = 1 << 13;
 const MAX_MSG: usize = 1 << 20;
-/// The server may send messages up to 16 MB.
-const MAX_IN: usize = 1 << 25;
+/// The server may send messages up to 16 MB (2^24 bytes).
+const MAX_IN: usize = 1 << 24;
 
-pub const BUSY: &str = "M-Lab has no free test server right now, or this connection reached M-Lab's daily test limit. Nothing was saved. Try again later, or use Cloudflare.";
+pub const BUSY: &str = "M-Lab has no free test server right now. Nothing was saved. Try again later, or use Cloudflare.";
 pub const NO_SERVER: &str = "FX couldn't get a test server from M-Lab. Nothing was saved. Try again in a few minutes.";
 pub const DOWN: &str = "M-Lab's nearby test servers didn't answer. Nothing was saved. Try again in a few minutes.";
 
@@ -130,14 +130,18 @@ pub async fn locate(l: &Locate) -> Result<Vec<Target>, Stop> {
         .user_agent(UA)
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::limited(3))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| Stop::Failed(NO_NET))?;
     let resp = c.get(&l.url).send().await.map_err(|e| Stop::Failed(if e.is_connect() || e.is_timeout() { NO_NET } else { NO_SERVER }))?;
+    // 403 or 429 (M-Lab's daily limit): a refusal, never retried.
+    if let Some(r) = Refusal::of(resp.status(), resp.headers(), Req::Locate, ServerKind::Mlab) {
+        return Err(Stop::Refused(r));
+    }
     match resp.status().as_u16() {
         200 => {}
-        // No capacity, or the daily limit: never retried.
-        204 | 429 => return Err(Stop::Failed(BUSY)),
+        // No free server right now.
+        204 => return Err(Stop::Failed(BUSY)),
         _ => return Err(Stop::Failed(NO_SERVER)),
     }
     let body = resp.text().await.map_err(|_| Stop::Failed(NO_SERVER))?;
@@ -286,20 +290,27 @@ impl Readings {
     }
 }
 
-/// The server closed, or the connection ended after it said it was done.
-fn ended(e: &WsError) -> bool {
+/// M-Lab's server ends each part after about 10 s, and may drop the
+/// connection as it does. A dropped connection after this long is that end.
+const NEAR_END: Duration = Duration::from_secs(9);
+
+/// The server closed, or the connection ended after it said it was done, or
+/// dropped at the part's end (`since`: when the part started).
+fn ended(e: &WsError, since: Instant) -> bool {
     matches!(e, WsError::ConnectionClosed | WsError::AlreadyClosed | WsError::Protocol(ProtocolError::ResetWithoutClosingHandshake))
+        || (matches!(e, WsError::Io(_)) && since.elapsed() >= NEAR_END)
 }
 
 /// Reads until the server ends the download, or `cap` bytes came in.
 /// Pings are answered as the messages are read.
 pub async fn download(mut ws: Ws, lane: Arc<AtomicU64>, cap: u64, seen: Arc<Readings>) -> Result<(), Stop> {
+    let t0 = Instant::now();
     while let Some(m) = ws.next().await {
         match m {
             Ok(Message::Text(t)) => seen.note(t.as_str()),
             Ok(Message::Close(_)) => break,
             Ok(_) => {}
-            Err(e) if ended(&e) => break,
+            Err(e) if ended(&e, t0) => break,
             Err(_) => return Err(Stop::Failed(BROKE)),
         }
         if lane.load(Relaxed) >= cap {
@@ -314,13 +325,13 @@ pub async fn download(mut ws: Ws, lane: Arc<AtomicU64>, cap: u64, seen: Arc<Read
 /// the upload. Reads at the same time, so pings are answered.
 pub async fn upload(ws: Ws, lane: Arc<AtomicU64>, cap: u64) -> Result<(), Stop> {
     let (mut tx, mut rx) = ws.split();
+    let t0 = Instant::now();
     let send = async {
-        let t0 = Instant::now();
         let mut size = MIN_MSG;
         while t0.elapsed() < UP_FOR && lane.load(Relaxed) < cap {
             match tx.send(Message::Binary(Bytes::from_static(&noise()[..size]))).await {
                 Ok(()) => {}
-                Err(e) if ended(&e) => return Ok(()),
+                Err(e) if ended(&e, t0) => return Ok(()),
                 Err(_) => return Err(Stop::Failed(BROKE)),
             }
             if size < MAX_MSG && size as u64 <= lane.load(Relaxed) / 16 {
@@ -335,7 +346,7 @@ pub async fn upload(ws: Ws, lane: Arc<AtomicU64>, cap: u64) -> Result<(), Stop> 
             match m {
                 Ok(Message::Close(_)) => break,
                 Ok(_) => {}
-                Err(e) if ended(&e) => break,
+                Err(e) if ended(&e, t0) => break,
                 Err(_) => return Err(Stop::Failed(BROKE)),
             }
         }

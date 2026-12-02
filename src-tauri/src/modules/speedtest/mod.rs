@@ -233,11 +233,19 @@ struct Inner {
     next: u64,
     status: Status,
     stop: Option<Arc<AtomicBool>>,
-    /// When the last test ended, and on which server: the wait is per server.
-    ended: Option<(Instant, ServerKind)>,
+    /// Per server (Cloudflare, M-Lab): when its last test ended and how long
+    /// to wait after it. A run on one server doesn't clear the other's wait.
+    ended: [Option<(Instant, Duration)>; 2],
 }
 
-static STATE: Mutex<Inner> = Mutex::new(Inner { next: 1, status: Status::Idle, stop: None, ended: None });
+static STATE: Mutex<Inner> = Mutex::new(Inner { next: 1, status: Status::Idle, stop: None, ended: [None, None] });
+
+fn slot(server: ServerKind) -> usize {
+    match server {
+        ServerKind::Cloudflare => 0,
+        ServerKind::Mlab => 1,
+    }
+}
 
 fn state() -> std::sync::MutexGuard<'static, Inner> {
     STATE.lock().unwrap_or_else(|p| p.into_inner())
@@ -249,9 +257,9 @@ pub fn status() -> Status {
 
 /// Seconds until another test may start on `server`.
 pub fn cooldown_left(server: ServerKind) -> u32 {
-    match state().ended {
-        Some((e, s)) if s == server => COOLDOWN.saturating_sub(e.elapsed()).as_secs_f64().ceil() as u32,
-        _ => 0,
+    match state().ended[slot(server)] {
+        Some((e, wait)) => wait.saturating_sub(e.elapsed()).as_secs_f64().ceil() as u32,
+        None => 0,
     }
 }
 
@@ -274,11 +282,12 @@ fn progress(live: &Live) {
     }
 }
 
-fn end(status: Status, server: ServerKind) {
+/// `wait`: at least COOLDOWN; longer when the server asked for it.
+fn end(status: Status, server: ServerKind, wait: Duration) {
     let mut s = state();
     s.status = status;
     s.stop = None;
-    s.ended = Some((Instant::now(), server));
+    s.ended[slot(server)] = Some((Instant::now(), wait.max(COOLDOWN)));
 }
 
 /// Presses Stop on the running test, if any.
@@ -342,6 +351,16 @@ pub fn save(db: &crate::db::Db, r: &SpeedResult) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The only test that touches the run state.
+    #[test]
+    fn each_server_keeps_its_own_wait() {
+        end(Status::Idle, ServerKind::Mlab, Duration::from_secs(600));
+        end(Status::Idle, ServerKind::Cloudflare, Duration::ZERO);
+        assert!(cooldown_left(ServerKind::Mlab) > 590, "a Cloudflare run leaves M-Lab's wait, Retry-After and all, alone");
+        let cf = cooldown_left(ServerKind::Cloudflare);
+        assert!(cf > 50 && cf <= 60, "never shorter than the cool-down: {cf}");
+    }
 
     fn throughput(mbps: f64) -> Throughput {
         Throughput {

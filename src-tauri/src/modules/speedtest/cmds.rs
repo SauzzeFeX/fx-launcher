@@ -2,6 +2,7 @@
 //! the end of a test come as `speed-progress` events carrying a `Status`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -42,8 +43,16 @@ fn game_running(state: &AppState) -> bool {
 }
 
 fn cooldown_text(s: u32) -> String {
-    format!("You can run another test in {s} seconds, so the test server isn't asked too often.")
+    let when = match s {
+        0..120 => format!("{s} seconds"),
+        120..7200 => format!("{} minutes", s.div_ceil(60)),
+        _ => format!("{} hours", s.div_ceil(3600)),
+    };
+    format!("You can run another test on this server in {when}, so it isn't asked too often.")
 }
+
+/// The longest Retry-After FX honours (FX forgets the wait when it closes anyway).
+const MAX_WAIT_S: u64 = 24 * 3600;
 
 /// Why a test on `server` can't start now, or None.
 fn why_not(state: &AppState, server: ServerKind) -> Option<String> {
@@ -175,6 +184,7 @@ pub async fn speed_start(app: AppHandle, state: State<'_, AppState>, mode: Mode,
         // Held until the test ends, panics included.
         let _claim = claim;
         let out = tauri::async_runtime::spawn(async move { run::run(&cx, id, mode).await }).await;
+        let mut wait = Duration::ZERO;
         let status = match out {
             // Stop pressed as the last phase ended: still nothing is saved.
             Ok(Ok(_)) if stopped.load(std::sync::atomic::Ordering::Relaxed) => Status::Stopped { id, why: run::Stop::User.text(), refused_by: None },
@@ -184,6 +194,7 @@ pub async fn speed_start(app: AppHandle, state: State<'_, AppState>, mode: Mode,
                     run::Stop::Refused(r) => {
                         // For the dev log: which server, request, code, any Retry-After. Nothing about the user.
                         eprintln!("speed test refused: {r:?}");
+                        wait = Duration::from_secs(r.retry_after_s.unwrap_or(0).min(MAX_WAIT_S));
                         Some(r.by)
                     }
                     _ => None,
@@ -192,7 +203,7 @@ pub async fn speed_start(app: AppHandle, state: State<'_, AppState>, mode: Mode,
             }
             Err(_) => Status::Stopped { id, why: CRASHED.into(), refused_by: None },
         };
-        super::end(status.clone(), server);
+        super::end(status.clone(), server, wait);
         let _ = app.emit(EVENT, status);
     });
     Ok(id)
